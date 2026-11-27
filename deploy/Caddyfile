@@ -1,0 +1,14 @@
+# النطاق من deploy/.env (HASAD_DOMAIN). Caddy يستخرج شهادة Let's Encrypt ويجددها تلقائيًا
+{$HASAD_DOMAIN} {
+	encode gzip zstd
+	request_body {
+		max_size 70MB
+	}
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+	reverse_proxy app:3000
+}

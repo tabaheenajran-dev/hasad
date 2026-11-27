@@ -107,7 +107,7 @@ export function createApp(db, { clock = () => Date.now(), uploads = process.env.
   function startSession(res, userId) {
     const token = randomBytes(24).toString('hex');
     db.prepare('INSERT INTO sessions (token,user_id,created_at) VALUES (?,?,?)').run(token, userId, clock());
-    res.setHeader('Set-Cookie', `sid=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=604800`);
+    res.setHeader('Set-Cookie', `sid=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=604800${DEMO ? '' : '; Secure'}`); // الوضع الحقيقي خلف HTTPS
   }
   const wallets = (uid) => q('SELECT currency, balance FROM wallets WHERE user_id=?', uid);
   const staffOnly = (user) => d.requireRole(user, 'staff');
@@ -136,7 +136,11 @@ export function createApp(db, { clock = () => Date.now(), uploads = process.env.
       startSession(res, d.findUserByPhone(db, b.phone).id); return { ok: true };
     }],
     // دخول الموظفين برقم الجوال ورمز. في الوضع التجريبي لا رسائل نصية، فيُعاد الرمز في الرد ليُعرض على الشاشة
-    ['POST', /^\/api\/staff\/code$/, ({ b, now }) => { const r = d.requestStaffCode(db, b.phone, now); return { sent: true, demo_code: DEMO && r.code ? r.code : undefined }; }],
+    ['POST', /^\/api\/staff\/code$/, ({ b, now }) => {
+      const r = d.requestStaffCode(db, b.phone, now);
+      // مؤقتًا حتى يُربط مزوّد الرسائل: في الوضع الحقيقي يُكتب الرمز في سجل الخادم فقط (يراه من يدخل الخادم)، ولا يُعاد في الرد
+      if (!DEMO && r.code) console.log(`[رمز دخول موظف] ${String(b.phone).replace(/[\s-]/g, '')}: ${r.code} (صالح 10 دقائق)`);
+      return { sent: true, demo_code: DEMO && r.code ? r.code : undefined }; }],
     ['POST', /^\/api\/staff\/login$/, ({ b, res, now }) => { const u = d.verifyStaffCode(db, b.phone, b.code, now); startSession(res, u.id); return { ok: true, role: u.role }; }],
     ['GET', /^\/api\/branches$/, ({ user }) => ({ governorates: d.GOVERNORATES, branches: d.listBranches(db, user) })],
     ['POST', /^\/api\/branches$/, ({ user, b, now }) => ({ id: d.createBranch(db, user, b, now) })],
@@ -337,11 +341,16 @@ export function createApp(db, { clock = () => Date.now(), uploads = process.env.
 // تشغيل مباشر
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const dbPath = process.env.HASAD_DB || path.join(ROOT, '..', 'hasad-demo.sqlite');
+  const live = process.env.HASAD_MODE === 'live';
   const fresh = !existsSync(dbPath);
   const db = openDb(dbPath);
-  if (fresh) seed(db, Date.now());
+  if (live && !db.prepare('SELECT COUNT(*) n FROM users').get().n) { // لا بيانات تجريبية في الوضع الحقيقي
+    console.error('قاعدة البيانات فارغة. هيّئها مرة واحدة: node server/init-live.js --name "اسم المدير" --phone 09XXXXXXXX');
+    process.exit(1);
+  }
+  if (fresh && !live) seed(db, Date.now());
   const app = createApp(db);
   setInterval(() => { try { const n = Date.now(); d.closeDueAuctions(db, n); d.cancelUnfundedPastDeadline(db, n); } catch (e) { console.error(e); } }, 5000).unref();
   const port = +(process.env.PORT || 3000);
-  app.listen(port, () => console.log(`حصاد البلد (وضع تجريبي) يعمل على http://localhost:${port}`));
+  app.listen(port, () => console.log(`حصاد البلد (${live ? 'الوضع الحقيقي' : 'وضع تجريبي'}) يعمل على المنفذ ${port}`));
 }

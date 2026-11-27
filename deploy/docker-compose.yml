@@ -1,0 +1,28 @@
+# حصاد البلد على خادم واحد: التطبيق خلف Caddy الذي يستخرج شهادة HTTPS تلقائيًا
+services:
+  app:
+    build: ..
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      - hasad-data:/data          # قاعدة البيانات والصور والنسخ الاحتياطية
+    expose:
+      - "3000"
+  caddy:
+    image: caddy:2.10
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    env_file: .env
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      - app
+volumes:
+  hasad-data:
+  caddy-data:
+  caddy-config:
