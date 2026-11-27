@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#142a21">
+<meta name="description" content="حصاد البلد: سوق مزادات وحصص وتوريد للحبوب والأعلاف والأغنام والذبائح">
+<title>حصاد البلد</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png">
+<link rel="apple-touch-icon" href="/icons/apple-180.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="حصاد البلد">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div class="layout">
+  <aside class="sidebar">
+    <a class="brand" href="#/"><span class="brandmark" aria-hidden="true"></span><div><b>حصاد البلد</b><small>مركز التوريد والتجميع</small></div></a>
+    <nav id="nav" aria-label="أقسام التطبيق"></nav>
+    <div class="sidefoot" id="sidefoot"></div>
+  </aside>
+  <div class="workspace">
+    <div class="net-bar" id="netbar" role="status" hidden>لا اتصال بالإنترنت. تظهر الصفحات المحفوظة، والبيع والشراء يعودان عند رجوع الاتصال.</div>
+    <div class="demo-bar">وضع تجريبي — الأرصدة والأسعار افتراضية، ولا تُستقبل أموال حقيقية</div>
+    <header class="topbar">
+      <a class="brand" href="#/"><span class="brandmark" aria-hidden="true"></span><b>حصاد البلد</b></a>
+      <div class="crumb">حصاد البلد <span>/</span> <b id="crumb"></b></div>
+      <div class="who" id="who"></div>
+    </header>
+    <main id="app" class="wrap" tabindex="-1" aria-live="polite"></main>
+  </div>
+</div>
+<nav class="tabbar" id="tabbar" aria-label="التنقل السريع"></nav>
+<div class="install" id="install" hidden><span class="brandmark" aria-hidden="true"></span><div><b>ثبّت حصاد البلد على هاتفك</b><small id="installHint">يفتح من الشاشة الرئيسية كأي تطبيق.</small></div><button class="btn sm" type="button" data-act="install" id="installBtn">ثبّت</button><button class="btn sm ghost" type="button" data-act="installLater" aria-label="لاحقًا">لاحقًا</button></div>
+<div id="toast" class="toast" role="status" hidden></div>
+<script type="module" src="/app.js"></script>
+</body>
+</html>

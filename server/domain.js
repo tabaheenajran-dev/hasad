@@ -1,0 +1,1669 @@
+import { createHash, randomInt } from 'node:crypto';
+// منطق الأعمال. كل دالة تأخذ الوقت «now» من الخادم، ولا تثق بأي وقت أو مبلغ يحسبه العميل.
+import { tx } from './db.js';
+
+export const HOLD_MS = 15 * 60 * 1000; // مدة الحجز المؤقت
+export const ESCROW_ID = 1;  // حساب أمانات الفرص (تجريبي)
+export const REVENUE_ID = 2; // إيرادات المنصة
+
+export class AppError extends Error {
+  constructor(code, message, status = 400) { super(message); this.code = code; this.status = status; }
+}
+const fail = (code, msg, status) => { throw new AppError(code, msg, status); };
+const one = (db, sql, ...p) => db.prepare(sql).get(...p);
+const all = (db, sql, ...p) => db.prepare(sql).all(...p);
+const run = (db, sql, ...p) => db.prepare(sql).run(...p);
+const isInt = (n) => Number.isSafeInteger(n);
+const need = (cond, code, msg, status) => { if (!cond) fail(code, msg, status); };
+
+const ROLE = {
+  manage: ['admin', 'ops'],
+  weigh: ['admin', 'ops', 'warehouse'],
+  money: ['admin', 'accountant'],
+  staff: ['admin', 'ops', 'warehouse', 'accountant'],
+};
+export function requireRole(user, group) {
+  need(user, 'UNAUTHENTICATED', 'سجّل الدخول أولًا', 401);
+  need(ROLE[group].includes(user.role), 'FORBIDDEN', 'لا تملك صلاحية هذا الإجراء', 403);
+}
+const requireUser = (user) => {
+  need(user, 'UNAUTHENTICATED', 'سجّل الدخول أولًا', 401);
+  need(user.role !== 'system', 'FORBIDDEN', 'حساب نظام', 403);
+};
+
+export function audit(db, actor, action, entity, entityId, detail, now) {
+  run(db, 'INSERT INTO audit_log (actor_id, action, entity, entity_id, detail, at) VALUES (?,?,?,?,?,?)',
+    actor?.id ?? null, action, entity, entityId ?? null, detail ? JSON.stringify(detail) : null, now);
+}
+function event(db, oppId, status, note, now) {
+  run(db, 'INSERT INTO opportunity_events (opportunity_id, status, note, at) VALUES (?,?,?,?)', oppId, status, note ?? null, now);
+}
+
+// ───────── التسجيل وأنواع الحسابات ─────────
+export const ACCOUNT_TYPES = { feed_trader: 'تاجر علف', grain_trader: 'تاجر حبوب', sheep_trader: 'تاجر أغنام', breeder: 'مربّي', butcher: 'جزار', buyer: 'مشتري' };
+const DEMO_GRANT = 10_000_00; // رصيد افتراضي للتجربة فقط
+export function registerUser(db, d, now, { demo = true } = {}) {
+  const name = String(d.name ?? '').trim().replace(/\s+/g, ' ');
+  const phone = String(d.phone ?? '').replace(/[\s-]/g, '');
+  need(name.length >= 3 && name.length <= 60, 'INVALID', 'اكتب اسمك الكامل.');
+  need(/^\+?\d{9,15}$/.test(phone), 'INVALID', 'رقم الجوال غير صحيح. اكتبه بالأرقام فقط.');
+  need(Object.hasOwn(ACCOUNT_TYPES, d.account_type), 'INVALID', 'اختر نوع الحساب.');
+  return tx(db, () => {
+    need(!one(db, 'SELECT id FROM users WHERE phone=?', phone), 'PHONE_TAKEN', 'هذا الرقم مسجّل. ادخل به بدل إنشاء حساب جديد.', 409);
+    const r = run(db, "INSERT INTO users (name,phone,role,kind,account_type,created_at) VALUES (?,?, 'user', ?,?,?)", name, phone, ACCOUNT_TYPES[d.account_type], d.account_type, now);
+    const id = Number(r.lastInsertRowid);
+    if (demo) move(db, { userId: id, currency: 'USD', amount: DEMO_GRANT, kind: 'demo_topup', idem: `topup:${id}:welcome`, now });
+    audit(db, { id }, 'user.register', 'user', id, { account_type: d.account_type }, now);
+    return one(db, 'SELECT * FROM users WHERE id=?', id);
+  });
+}
+export function findUserByPhone(db, phone) {
+  // دخول المستخدمين العاديين فقط: الموظفون يدخلون برمز من صفحة الموظفين
+  return one(db, "SELECT * FROM users WHERE phone=? AND role='user' AND deleted_at IS NULL", String(phone ?? '').replace(/[\s-]/g, '')) ?? fail('NOT_FOUND', 'لا حساب بهذا الرقم. سجّل حسابًا جديدًا.', 404);
+}
+
+// ───────── الأرصدة: كل حركة مرة واحدة (idempotent) ─────────
+export function balance(db, userId, currency) {
+  return one(db, 'SELECT balance FROM wallets WHERE user_id=? AND currency=?', userId, currency)?.balance ?? 0;
+}
+function move(db, { userId, currency, amount, kind, refType, refId, idem, now }) {
+  if (one(db, 'SELECT id FROM ledger WHERE idem_key=?', idem)) return false; // سُجّلت من قبل
+  run(db, 'INSERT OR IGNORE INTO wallets (user_id, currency, balance) VALUES (?,?,0)', userId, currency);
+  const next = balance(db, userId, currency) + amount;
+  if (next < 0) fail('INSUFFICIENT_FUNDS', 'الرصيد غير كافٍ', 402);
+  run(db, 'UPDATE wallets SET balance=? WHERE user_id=? AND currency=?', next, userId, currency);
+  run(db, 'INSERT INTO ledger (user_id,currency,amount,kind,ref_type,ref_id,idem_key,created_at) VALUES (?,?,?,?,?,?,?,?)',
+    userId, currency, amount, kind, refType ?? null, refId ?? null, idem, now);
+  return true;
+}
+export function topUpDemo(db, userId, currency, amount, idem, now) {
+  return tx(db, () => move(db, { userId, currency, amount, kind: 'demo_topup', idem: `topup:${userId}:${idem}`, now }));
+}
+
+// ───────── الفرص والحصص ─────────
+const getOpp = (db, id) => one(db, 'SELECT * FROM opportunities WHERE id=?', id) ?? fail('NOT_FOUND', 'الفرصة غير موجودة', 404);
+const confirmedShares = (db, oppId) =>
+  one(db, "SELECT COALESCE(SUM(shares),0) n FROM reservations WHERE opportunity_id=? AND status='confirmed'", oppId).n;
+
+export function expireHolds(db, now) {
+  run(db, "UPDATE reservations SET status='expired' WHERE status='held' AND expires_at<=?", now);
+}
+export function availableShares(db, oppId, now) {
+  const o = getOpp(db, oppId);
+  const taken = one(db, `SELECT COALESCE(SUM(shares),0) n FROM reservations WHERE opportunity_id=?
+    AND (status='confirmed' OR (status='held' AND expires_at>?))`, oppId, now).n;
+  return o.shares_total - taken;
+}
+
+export function createOpportunity(db, actor, d, now) {
+  requireRole(actor, 'manage');
+  for (const k of ['asset_cost', 'shares_total', 'share_price', 'est_expenses', 'fee_bps', 'quantity_milli', 'funding_deadline'])
+    need(isInt(d[k]) && d[k] >= 0, 'INVALID', `قيمة غير صحيحة: ${k}`);
+  need(d.shares_total > 0 && d.share_price > 0 && d.quantity_milli > 0, 'INVALID', 'الحصص والسعر والكمية يجب أن تكون موجبة');
+  need(d.shares_total * d.share_price >= d.asset_cost, 'INVALID', 'عدد الحصص × سعر الحصة يجب أن يغطي تكلفة شراء الأصل');
+  need(d.fee_bps <= 2000, 'INVALID', 'رسوم المنصة خارج الحد');
+  need(d.funding_deadline > now, 'INVALID', 'موعد إغلاق التمويل يجب أن يكون لاحقًا');
+  return tx(db, () => {
+    const a = run(db, `INSERT INTO assets (code,kind,title,quantity_milli,unit,location,owner_type,status,created_at)
+      VALUES (?,?,?,?,?,?, 'platform','planned',?)`, d.asset_code, d.kind, d.asset_title ?? d.title, d.quantity_milli, d.unit, d.location ?? null, now);
+    const assetId = Number(a.lastInsertRowid);
+    const r = run(db, `INSERT INTO opportunities (asset_id,title,description,currency,asset_cost,shares_total,share_price,
+      est_expenses,est_sale,fee_bps,manager,sale_method,distribution_rule,if_not_funded,funding_deadline,status,created_at)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?, 'draft', ?)`,
+      assetId, d.title, d.description ?? null, d.currency, d.asset_cost, d.shares_total, d.share_price, d.est_expenses,
+      d.est_sale ?? null, d.fee_bps, d.manager ?? null, d.sale_method ?? null, d.distribution_rule ?? null, d.if_not_funded ?? null,
+      d.funding_deadline, now);
+    const id = Number(r.lastInsertRowid);
+    event(db, id, 'draft', 'أُنشئت الفرصة', now);
+    audit(db, actor, 'opportunity.create', 'opportunity', id, { asset_code: d.asset_code }, now);
+    return id;
+  });
+}
+
+export function publishOpportunity(db, actor, oppId, now) {
+  requireRole(actor, 'manage');
+  return tx(db, () => {
+    const o = getOpp(db, oppId);
+    need(o.status === 'draft', 'BAD_STATE', 'الفرصة ليست مسودة');
+    run(db, "UPDATE opportunities SET status='open' WHERE id=?", oppId);
+    event(db, oppId, 'open', 'اعتُمدت ونُشرت', now);
+    audit(db, actor, 'opportunity.publish', 'opportunity', oppId, null, now);
+  });
+}
+
+// حجز مؤقت: لا يخصم مالًا، ويُعيد الحصص تلقائيًا عند انتهاء المهلة
+export function reserveShares(db, user, oppId, shares, idem, now) {
+  requireUser(user);
+  need(isInt(shares) && shares > 0, 'INVALID', 'عدد الحصص غير صحيح');
+  need(typeof idem === 'string' && idem.length >= 8, 'INVALID', 'مفتاح الطلب مفقود');
+  return tx(db, () => {
+    const dup = one(db, 'SELECT * FROM reservations WHERE user_id=? AND idem_key=?', user.id, idem);
+    if (dup) return dup; // إعادة إرسال بسبب ضعف الاتصال
+    expireHolds(db, now);
+    const o = getOpp(db, oppId);
+    need(o.status === 'open', 'BAD_STATE', 'الفرصة غير متاحة للمشاركة');
+    need(now < o.funding_deadline, 'FUNDING_CLOSED', 'انتهت مهلة التمويل');
+    need(availableShares(db, oppId, now) >= shares, 'SOLD_OUT', 'الحصص المتاحة لا تكفي');
+    const r = run(db, `INSERT INTO reservations (opportunity_id,user_id,shares,status,expires_at,idem_key,created_at)
+      VALUES (?,?,?, 'held', ?,?,?)`, oppId, user.id, shares, now + HOLD_MS, idem, now);
+    return one(db, 'SELECT * FROM reservations WHERE id=?', Number(r.lastInsertRowid));
+  });
+}
+
+// تأكيد المشاركة: يخصم المبلغ مرة واحدة ويحوّله إلى حساب الأمانات
+export function confirmReservation(db, user, resId, now) {
+  requireUser(user);
+  return tx(db, () => {
+    const r = one(db, 'SELECT * FROM reservations WHERE id=?', resId);
+    need(r && r.user_id === user.id, 'NOT_FOUND', 'الحجز غير موجود', 404);
+    if (r.status === 'confirmed') return { reservation: r, duplicate: true };
+    need(r.status === 'held' && r.expires_at > now, 'HOLD_EXPIRED', 'انتهت مهلة الحجز');
+    const o = getOpp(db, r.opportunity_id);
+    need(o.status === 'open', 'BAD_STATE', 'الفرصة غير متاحة للمشاركة');
+    const cost = r.shares * o.share_price;
+    move(db, { userId: user.id, currency: o.currency, amount: -cost, kind: 'share_purchase', refType: 'reservation', refId: r.id, idem: `res:${r.id}:pay`, now });
+    move(db, { userId: ESCROW_ID, currency: o.currency, amount: cost, kind: 'share_purchase', refType: 'reservation', refId: r.id, idem: `res:${r.id}:escrow`, now });
+    run(db, "UPDATE reservations SET status='confirmed' WHERE id=?", r.id);
+    if (confirmedShares(db, o.id) === o.shares_total) {
+      run(db, "UPDATE opportunities SET status='funded' WHERE id=?", o.id);
+      event(db, o.id, 'funded', 'اكتمل التمويل', now);
+    }
+    return { reservation: one(db, 'SELECT * FROM reservations WHERE id=?', r.id), duplicate: false };
+  });
+}
+
+// إلغاء فرصة لم يكتمل تمويلها: يُعاد كامل المبلغ لكل مشارك
+export function cancelOpportunity(db, actor, oppId, now, reason = 'أُلغيت الفرصة') {
+  if (actor) requireRole(actor, 'manage');
+  return tx(db, () => {
+    const o = getOpp(db, oppId);
+    need(['draft', 'open'].includes(o.status), 'BAD_STATE', 'لا يمكن إلغاء فرصة اكتمل تمويلها');
+    for (const r of all(db, "SELECT * FROM reservations WHERE opportunity_id=? AND status='confirmed'", oppId)) {
+      const cost = r.shares * o.share_price;
+      move(db, { userId: ESCROW_ID, currency: o.currency, amount: -cost, kind: 'refund', refType: 'reservation', refId: r.id, idem: `res:${r.id}:refund-out`, now });
+      move(db, { userId: r.user_id, currency: o.currency, amount: cost, kind: 'refund', refType: 'reservation', refId: r.id, idem: `res:${r.id}:refund-in`, now });
+      run(db, "UPDATE reservations SET status='refunded' WHERE id=?", r.id);
+    }
+    run(db, "UPDATE reservations SET status='expired' WHERE opportunity_id=? AND status='held'", oppId);
+    run(db, "UPDATE opportunities SET status='cancelled' WHERE id=?", oppId);
+    event(db, oppId, 'cancelled', reason, now);
+    audit(db, actor, 'opportunity.cancel', 'opportunity', oppId, { reason }, now);
+  });
+}
+export function cancelUnfundedPastDeadline(db, now) {
+  for (const o of all(db, "SELECT id FROM opportunities WHERE status='open' AND funding_deadline<=?", now))
+    cancelOpportunity(db, null, o.id, now, 'لم يكتمل التمويل قبل الموعد، وأُعيدت المبالغ');
+}
+
+// نقد الفرصة: ما جُمع − تكلفة الأصل − المصاريف والرسوم + حصيلة البيع المحصّلة
+export function opportunityCash(db, oppId) {
+  const o = getOpp(db, oppId);
+  const raised = confirmedShares(db, oppId) * o.share_price;
+  const purchased = !['draft', 'open', 'funded', 'cancelled'].includes(o.status);
+  const spent = one(db, 'SELECT COALESCE(SUM(amount),0) n FROM expenses WHERE opportunity_id=?', oppId).n;
+  return raised - (purchased ? o.asset_cost : 0) - spent + (o.sale_amount ?? 0);
+}
+
+export function purchaseAsset(db, actor, oppId, d, now) {
+  requireRole(actor, 'weigh');
+  return tx(db, () => {
+    const o = getOpp(db, oppId);
+    need(o.status === 'funded', 'BAD_STATE', 'يجب اكتمال التمويل قبل شراء الأصل');
+    let net = null;
+    if (d.weight_gross_kg != null) {
+      need(isInt(d.weight_gross_kg) && isInt(d.weight_tare_kg) && d.weight_gross_kg > d.weight_tare_kg && d.weight_tare_kg >= 0,
+        'INVALID', 'الوزن الإجمالي يجب أن يزيد على الفارغ');
+      net = d.weight_gross_kg - d.weight_tare_kg;
+    }
+    move(db, { userId: ESCROW_ID, currency: o.currency, amount: -o.asset_cost, kind: 'asset_purchase', refType: 'opportunity', refId: o.id, idem: `opp:${o.id}:asset`, now });
+    run(db, `UPDATE assets SET status='purchased', owner_type='participants', weight_gross_kg=?, weight_tare_kg=?, weight_net_kg=?, inspection=? WHERE id=?`,
+      d.weight_gross_kg ?? null, d.weight_tare_kg ?? null, net, d.inspection ?? null, o.asset_id);
+    run(db, "UPDATE opportunities SET status='asset_purchased' WHERE id=?", o.id);
+    event(db, o.id, 'asset_purchased', 'اشتُري الأصل وسُجّل', now);
+    audit(db, actor, 'asset.purchase', 'asset', o.asset_id, { ...d, weight_net_kg: net }, now);
+  });
+}
+
+export function startHolding(db, actor, oppId, note, now) {
+  requireRole(actor, 'manage');
+  return tx(db, () => {
+    const o = getOpp(db, oppId);
+    need(o.status === 'asset_purchased', 'BAD_STATE', 'الأصل لم يُشترَ بعد');
+    run(db, "UPDATE opportunities SET status='holding' WHERE id=?", oppId);
+    run(db, "UPDATE assets SET status='holding' WHERE id=?", o.asset_id);
+    event(db, oppId, 'holding', note || 'الأصل في التخزين أو الرعاية', now);
+  });
+}
+
+export function addExpense(db, actor, oppId, label, amount, idem, now) {
+  requireRole(actor, 'money');
+  need(isInt(amount) && amount > 0, 'INVALID', 'مبلغ غير صحيح');
+  need(label && idem, 'INVALID', 'بيان المصروف ومفتاح الطلب مطلوبان');
+  return tx(db, () => {
+    const o = getOpp(db, oppId);
+    need(['asset_purchased', 'holding', 'listed', 'sold'].includes(o.status), 'BAD_STATE', 'لا تُسجَّل مصاريف في هذه الحالة');
+    if (one(db, 'SELECT id FROM expenses WHERE opportunity_id=? AND idem_key=?', oppId, idem)) return { duplicate: true };
+    // المصروف يُقيَّد عند وقوعه ويُخصم من صافي البيع؛ صرفه من حساب الأمانات يتم مرة واحدة عند التوزيع
+    run(db, "INSERT INTO expenses (opportunity_id,kind,label,amount,idem_key,created_at) VALUES (?, 'expense', ?,?,?,?)", oppId, label, amount, idem, now);
+    audit(db, actor, 'expense.add', 'opportunity', oppId, { label, amount }, now);
+    return { duplicate: false };
+  });
+}
+
+// توزيع صافي الحصيلة بنسبة الملكية، بطريقة الباقي الأكبر حتى لا يضيع أي قرش
+export function distribute(db, actor, oppId, now) {
+  requireRole(actor, 'money');
+  return tx(db, () => {
+    const o = getOpp(db, oppId);
+    need(o.status === 'sold', 'BAD_STATE', 'التوزيع يكون بعد إتمام البيع وتحصيله');
+    const cash = opportunityCash(db, oppId);
+    const pool = Math.max(0, cash);
+    const exp = one(db, "SELECT COALESCE(SUM(amount),0) n FROM expenses WHERE opportunity_id=? AND kind='expense'", oppId).n;
+    const expPaid = Math.max(0, exp + Math.min(0, cash)); // إن لم تكفِ الحصيلة يُصرف المتاح فقط ويظهر العجز في السجل
+    if (expPaid > 0) move(db, { userId: ESCROW_ID, currency: o.currency, amount: -expPaid, kind: 'expenses_settlement', refType: 'opportunity', refId: oppId, idem: `opp:${oppId}:expenses-out`, now });
+    const holders = all(db, `SELECT user_id, SUM(shares) shares FROM reservations
+      WHERE opportunity_id=? AND status='confirmed' GROUP BY user_id ORDER BY user_id`, oppId);
+    const rows = holders.map((h) => {
+      const exact = pool * h.shares;
+      return { ...h, payout: Math.floor(exact / o.shares_total), rem: exact % o.shares_total };
+    });
+    let left = pool - rows.reduce((s, r) => s + r.payout, 0);
+    for (const r of [...rows].sort((a, b) => b.rem - a.rem || a.user_id - b.user_id)) { if (left-- <= 0) break; r.payout += 1; }
+    for (const r of rows) {
+      const cost = r.shares * o.share_price;
+      move(db, { userId: ESCROW_ID, currency: o.currency, amount: -r.payout, kind: 'distribution', refType: 'opportunity', refId: oppId, idem: `opp:${oppId}:dist-out:${r.user_id}`, now });
+      move(db, { userId: r.user_id, currency: o.currency, amount: r.payout, kind: 'distribution', refType: 'opportunity', refId: oppId, idem: `opp:${oppId}:dist-in:${r.user_id}`, now });
+      run(db, 'INSERT INTO distributions (opportunity_id,user_id,shares,cost,payout,created_at) VALUES (?,?,?,?,?,?)', oppId, r.user_id, r.shares, cost, r.payout, now);
+    }
+    run(db, "UPDATE opportunities SET status='distributed' WHERE id=?", oppId);
+    event(db, oppId, 'distributed', 'وُزّع صافي الحصيلة على المشاركين', now);
+    audit(db, actor, 'opportunity.distribute', 'opportunity', oppId, { pool, expenses_paid: expPaid, shortfall: exp - expPaid }, now);
+    return { pool, rows: rows.map(({ user_id, shares, payout }) => ({ user_id, shares, payout })) };
+  });
+}
+
+// ───────── المزادات ─────────
+export const totalFor = (basis, amount, qtyMilli) => (basis === 'lot' ? amount : Math.round((amount * qtyMilli) / 1000));
+const getAuction = (db, id) => one(db, 'SELECT * FROM auctions WHERE id=?', id) ?? fail('NOT_FOUND', 'المزاد غير موجود', 404);
+const topBid = (db, auctionId) => one(db, 'SELECT * FROM bids WHERE auction_id=? ORDER BY amount DESC, id ASC LIMIT 1', auctionId);
+const DURATIONS = [2, 6, 24].map((h) => h * 3600 * 1000);
+
+// نسبة المنصة من مبيعات السوق والمزادات والمواشي. تُثبَّت على الأمر وقت إنشائه وتُخصم من البائع عند السداد.
+// أصول الحصص مستثناة لأنها تدفع رسم المنصة من الفرصة نفسها.
+export const marketCommission = (db) => Number(one(db, "SELECT value FROM settings WHERE key='market_commission_bps'")?.value ?? 0);
+// إظهار النسبة للبائع قبل النشر أو إخفاؤها. المبلغ المخصوم يظهر دائمًا في أمر التسوية
+export const marketCommissionVisible = (db) => (one(db, "SELECT value FROM settings WHERE key='market_commission_visible'")?.value ?? '1') === '1';
+export function setMarketCommission(db, actor, bps, now, visible) {
+  requireRole(actor, 'money');
+  need(isInt(bps) && bps >= 0 && bps <= 3000, 'INVALID', 'النسبة بين 0 و30%.');
+  const old = marketCommission(db);
+  if (typeof visible === 'boolean') {
+    const was = marketCommissionVisible(db);
+    run(db, "INSERT INTO settings (key,value) VALUES ('market_commission_visible', ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", visible ? '1' : '0');
+    if (was !== visible) audit(db, actor, 'market.commission.visibility', 'settings', null, { visible }, now);
+  }
+  run(db, "INSERT INTO settings (key,value) VALUES ('market_commission_bps', ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", String(bps));
+  audit(db, actor, 'market.commission.set', 'settings', null, { bps, old_bps: old }, now);
+}
+// سعر الصرف تحدده الإدارة حسب سعر الدولار. لا قيمة افتراضية: ما لم يُدخل لا يظهر مقابل بالليرة
+export const fxVisible = (db) => (one(db, "SELECT value FROM settings WHERE key='fx_visible'")?.value ?? '1') === '1';
+export const fxRate = (db) => { const r = one(db, 'SELECT rate, at FROM fx_rates ORDER BY id DESC LIMIT 1'); return { rate: r?.rate ?? null, at: r?.at ?? null, visible: fxVisible(db) }; };
+export function setFxRate(db, actor, rate, now, visible) {
+  requireRole(actor, 'money');
+  need(isInt(rate) && rate > 0 && rate <= 100_000_000_00, 'INVALID', 'أدخل سعر الدولار بالليرة السورية، رقمًا أكبر من صفر.');
+  const old = fxRate(db);
+  if (typeof visible === 'boolean' && visible !== old.visible) {
+    run(db, "INSERT INTO settings (key,value) VALUES ('fx_visible', ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", visible ? '1' : '0');
+    audit(db, actor, 'fx.visibility', 'settings', null, { visible }, now);
+  }
+  if (rate !== old.rate) {
+    run(db, 'INSERT INTO fx_rates (rate, set_by, at) VALUES (?,?,?)', rate, actor.id, now);
+    audit(db, actor, 'fx.set', 'settings', null, { rate, old_rate: old.rate }, now);
+  }
+  return fxRate(db);
+}
+export function fxHistory(db, actor) {
+  requireRole(actor, 'staff');
+  return all(db, 'SELECT f.id, f.rate, f.at, u.name AS by_name FROM fx_rates f LEFT JOIN users u ON u.id = f.set_by ORDER BY f.id DESC LIMIT 30');
+}
+const orderBps = (db, a) => (a.opportunity_id ? 0 : marketCommission(db));
+// موظف الفرع يعمل على مراكز فرعه فقط. من لا فرع له (الإدارة العامة) يعمل على الكل
+function branchGuard(db, actor, centerId) {
+  if (actor.branch_id == null) return;
+  const c = one(db, 'SELECT branch_id FROM feed_centers WHERE id=?', centerId);
+  // مخزون لم يُسنَد إلى فرع بعد (تاجر فتحه للتو) يبقى متاحًا حتى تسنده الإدارة العامة
+  need(c && (c.branch_id == null || c.branch_id === actor.branch_id), 'FORBIDDEN', 'هذا المركز يتبع فرعًا آخر.', 403);
+}
+// ───────── النقل: حصاد البلد وسيط ينقل من قرية البائع إلى المركز، ومن المركز إلى قرية المشتري ─────────
+// أساس الأجرة تختاره الإدارة: off بلا نقل، village بالوحدة لكل قرية، km بالكيلومتر للنقلة، trip مبلغ ثابت للنقلة
+export const TRANSPORT_MODES = ['off', 'village', 'km', 'trip'];
+export const transportSettings = (db) => ({ mode: one(db, "SELECT value FROM settings WHERE key='transport_mode'")?.value ?? 'off', rate_km: Number(one(db, "SELECT value FROM settings WHERE key='transport_rate_km'")?.value ?? 0) });
+export function setTransportSettings(db, actor, d, now) {
+  requireRole(actor, 'money');
+  need(TRANSPORT_MODES.includes(d.mode), 'INVALID', 'أساس الأجرة غير معروف.');
+  need(isInt(d.rate_km) && d.rate_km >= 0, 'INVALID', 'أجرة الكيلومتر غير صحيحة.');
+  const old = transportSettings(db);
+  for (const [k, v] of [['transport_mode', d.mode], ['transport_rate_km', d.rate_km]]) run(db, 'INSERT INTO settings (key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value', k, String(v));
+  audit(db, actor, 'transport.settings', 'settings', null, { ...d, old }, now);
+}
+export const listVillages = (db, all$ = false) => all(db, `SELECT v.*, c.name center FROM transport_villages v JOIN feed_centers c ON c.id=v.center_id ${all$ ? '' : 'WHERE v.active=1'} ORDER BY v.center_id, v.name`);
+export function saveVillage(db, actor, d, now) {
+  requireRole(actor, 'money');
+  const name = String(d.name ?? '').trim();
+  need(name.length >= 2 && name.length <= 60, 'INVALID', 'اكتب اسم القرية.');
+  need(one(db, 'SELECT id FROM feed_centers WHERE id=? AND owner_id IS NULL', d.center_id), 'INVALID', 'اختر مركز التجميع.');
+  for (const k of ['fee_head', 'fee_bag', 'fee_ton', 'distance_km', 'fee_trip']) need(isInt(d[k]) && d[k] >= 0, 'INVALID', 'قيمة التعرفة غير صحيحة.');
+  need(d.distance_km <= 2000, 'INVALID', 'المسافة غير صحيحة.');
+  const vals = [name, d.center_id, d.fee_head, d.fee_bag, d.fee_ton, d.distance_km, d.fee_trip, d.active === false ? 0 : 1];
+  let id = d.id;
+  if (id) { need(one(db, 'SELECT id FROM transport_villages WHERE id=?', id), 'NOT_FOUND', 'القرية غير موجودة', 404);
+    need(!one(db, 'SELECT id FROM transport_villages WHERE name=? AND center_id=? AND id<>?', name, d.center_id, id), 'DUPLICATE', 'القرية مضافة لهذا المركز.', 409);
+    run(db, 'UPDATE transport_villages SET name=?, center_id=?, fee_head=?, fee_bag=?, fee_ton=?, distance_km=?, fee_trip=?, active=? WHERE id=?', ...vals, id);
+  } else { need(!one(db, 'SELECT id FROM transport_villages WHERE name=? AND center_id=?', name, d.center_id), 'DUPLICATE', 'القرية مضافة لهذا المركز.', 409);
+    id = Number(run(db, 'INSERT INTO transport_villages (name,center_id,fee_head,fee_bag,fee_ton,distance_km,fee_trip,active,created_at) VALUES (?,?,?,?,?,?,?,?,?)', ...vals, now).lastInsertRowid); }
+  audit(db, actor, 'transport.village.save', 'village', id, d, now);
+  return id;
+}
+// وحدة النقل من العرض: رأس للمواشي، كيس، أو طن
+const transportUnit = (a) => (a.category === 'livestock' || ['head', 'kg'].includes(a.price_basis) ? 'head' : a.price_basis === 'bag' || a.unit === 'كيس' ? 'bag' : a.price_basis === 'ton' || a.unit === 'طن' ? 'ton' : null);
+// أجرة نقلة واحدة لكمية من عرض بين قرية ومركزها
+export function transportFee(db, villageId, a, qtyMilli) {
+  if (!villageId) return 0;
+  return tariffFee(db, one(db, 'SELECT * FROM transport_villages WHERE id=? AND active=1', villageId), a, qtyMilli);
+}
+// الأجرة من سطر تعرفة (قرية أو خط بين محافظتين) بحسب الأساس الذي اختارته الإدارة
+function tariffFee(db, v, a, qtyMilli) {
+  const { mode, rate_km } = transportSettings(db);
+  if (!v || mode === 'off') return 0;
+  if (mode === 'km') return v.distance_km * rate_km;
+  if (mode === 'trip') return v.fee_trip;
+  const unit = transportUnit(a);
+  return unit ? Math.round(((qtyMilli ?? a.quantity_milli) * v[`fee_${unit}`]) / 1000) : 0;
+}
+const villageOf = (db, id, centerId) => { if (id == null || id === '') return null; const v = one(db, 'SELECT * FROM transport_villages WHERE id=? AND active=1', id); need(v && v.center_id === centerId, 'INVALID', 'هذه القرية لا تتبع مركز التسليم المختار.'); return v.id; };
+// المشتري يختار قبل السداد: يستلم من المركز، أو توصيل إلى قريته بأجرة تُضاف إلى ما يدفعه
+// محافظة المركز من فرعه
+export const centerGov = (db, centerId) => one(db, 'SELECT b.governorate g FROM feed_centers c JOIN branches b ON b.id=c.branch_id WHERE c.id=?', centerId)?.g ?? null;
+// الخط بين محافظتين في أي اتجاه سُجّل
+const routeBetween = (db, g1, g2) => (g1 && g2 && g1 !== g2 ? one(db, 'SELECT * FROM transport_routes WHERE active=1 AND ((from_gov=? AND to_gov=?) OR (from_gov=? AND to_gov=?)) ORDER BY (from_gov=?) DESC', g1, g2, g2, g1, g1) : null);
+export const listRoutes = (db, all$ = false) => all(db, `SELECT * FROM transport_routes ${all$ ? '' : 'WHERE active=1'} ORDER BY from_gov, to_gov`);
+export function saveRoute(db, actor, d, now) {
+  requireRole(actor, 'money');
+  need(GOVERNORATES.includes(d.from_gov) && GOVERNORATES.includes(d.to_gov) && d.from_gov !== d.to_gov, 'INVALID', 'اختر محافظتين مختلفتين.');
+  for (const k of ['fee_head', 'fee_bag', 'fee_ton', 'distance_km', 'fee_trip']) need(isInt(d[k]) && d[k] >= 0, 'INVALID', 'قيمة التعرفة غير صحيحة.');
+  need(d.distance_km <= 2000, 'INVALID', 'المسافة غير صحيحة.');
+  const vals = [d.fee_head, d.fee_bag, d.fee_ton, d.distance_km, d.fee_trip, d.active === false ? 0 : 1];
+  // الخط واحد في الاتجاهين: لا يُسجَّل مرتين
+  const ex = one(db, 'SELECT id FROM transport_routes WHERE (from_gov=? AND to_gov=?) OR (from_gov=? AND to_gov=?)', d.from_gov, d.to_gov, d.to_gov, d.from_gov);
+  let id = d.id;
+  if (id) { need(one(db, 'SELECT id FROM transport_routes WHERE id=?', id), 'NOT_FOUND', 'الخط غير موجود', 404); need(!ex || ex.id === id, 'DUPLICATE', 'الخط بين هاتين المحافظتين مسجّل.', 409);
+    run(db, 'UPDATE transport_routes SET from_gov=?, to_gov=?, fee_head=?, fee_bag=?, fee_ton=?, distance_km=?, fee_trip=?, active=? WHERE id=?', d.from_gov, d.to_gov, ...vals, id);
+  } else { need(!ex, 'DUPLICATE', 'الخط بين هاتين المحافظتين مسجّل.', 409);
+    id = Number(run(db, 'INSERT INTO transport_routes (from_gov,to_gov,fee_head,fee_bag,fee_ton,distance_km,fee_trip,active,created_at) VALUES (?,?,?,?,?,?,?,?,?)', d.from_gov, d.to_gov, ...vals, now).lastInsertRowid); }
+  audit(db, actor, 'transport.route.save', 'route', id, d, now);
+  return id;
+}
+export function setOrderDelivery(db, user, orderId, villageId, now, destCenterId) {
+  requireUser(user);
+  return tx(db, () => {
+    const o = one(db, 'SELECT * FROM orders WHERE id=?', orderId);
+    need(o && o.buyer_id === user.id, 'NOT_FOUND', 'الأمر غير موجود', 404);
+    need(['awaiting_payment', 'awaiting_weight'].includes(o.status), 'BAD_STATE', 'يُختار التوصيل قبل السداد');
+    const a = getAuction(db, o.auction_id);
+    need(a.center_id, 'BAD_STATE', 'لا مركز تسليم لهذا العرض');
+    const qty = a.price_basis === 'lot' ? a.quantity_milli : o.quantity_milli;
+    // مركز في محافظة أخرى: تُنقل البضاعة إليه بأجرة الخط بين المحافظتين، ومنه يستلم المشتري أو تُوصَّل إلى قريته
+    let dest = null, routeFee = 0;
+    if (destCenterId != null && destCenterId !== '' && Number(destCenterId) !== a.center_id) {
+      const dc = one(db, 'SELECT id FROM feed_centers WHERE id=? AND owner_id IS NULL AND active=1', destCenterId);
+      const rt = dc && routeBetween(db, centerGov(db, a.center_id), centerGov(db, dc.id));
+      need(rt, 'INVALID', 'لا خط نقل بين محافظة العرض ومحافظة هذا المركز.');
+      dest = dc.id; routeFee = tariffFee(db, rt, a, qty);
+    }
+    const v = villageOf(db, villageId, dest ?? a.center_id), fee = routeFee + transportFee(db, v, a, qty);
+    run(db, 'UPDATE orders SET dest_village_id=?, dest_center_id=?, transport_route=?, transport_buyer=? WHERE id=?', v, dest, routeFee, fee, orderId);
+    audit(db, user, 'order.delivery', 'order', orderId, { village_id: v, center_id: dest, route_fee: routeFee, fee }, now);
+    return one(db, 'SELECT * FROM orders WHERE id=?', orderId);
+  });
+}
+export const SPECIES = ['sheep', 'goat', 'cattle', 'calf', 'camel'];
+// المواشي: تُباع بالرأس أو قطيعًا كاملًا، بعدد صحيح، مع النوع والجنس والعمر والوزن
+function livestockFields(d) {
+  if (d.category !== 'livestock') return { species: null, breed: null, sex: null, age_months: null, avg_weight_kg: null, health_note: null };
+  const opt = (v, max) => v == null || v === '' || (isInt(v) && v > 0 && v <= max);
+  need(SPECIES.includes(d.species), 'INVALID', 'اختر نوع المواشي.');
+  need(['male', 'female', 'mixed'].includes(d.sex), 'INVALID', 'اختر الجنس.');
+  need(['head', 'lot', 'kg'].includes(d.price_basis), 'INVALID', 'المواشي تُباع بالرأس، أو قطيعًا كاملًا، أو بالكيلو قائمًا.');
+  need(d.price_basis !== 'kg' || (d.mode === 'fixed' && isInt(d.avg_weight_kg) && d.avg_weight_kg > 0), 'INVALID', 'البيع بالكيلو للبيع العادي فقط، ويلزمه متوسط وزن الرأس.');
+  need(isInt(d.quantity_milli) && d.quantity_milli % 1000 === 0, 'INVALID', 'أدخل عدد الرؤوس عددًا صحيحًا.');
+  need(opt(d.age_months, 300) && opt(d.avg_weight_kg, 1500), 'INVALID', 'العمر أو الوزن غير صحيح.');
+  const txt = (v, n) => { const t = String(v ?? '').trim(); need(t.length <= n, 'INVALID', 'النص طويل.'); return t || null; };
+  return { species: d.species, breed: txt(d.breed, 40), sex: d.sex, age_months: d.age_months || null, avg_weight_kg: d.avg_weight_kg || null, health_note: txt(d.health_note, 200) };
+}
+function insertAuction(db, sellerId, d, status, now) {
+  if (d.category === 'livestock') d = { ...d, unit: 'رأس' };
+  const lv = livestockFields(d);
+  // التسليم من مركز تجميع تابع للمنصة
+  need(d.center_id == null || one(db, 'SELECT id FROM feed_centers WHERE id=? AND owner_id IS NULL AND active=1', d.center_id), 'INVALID', 'اختر مركز التجميع الذي يُسلَّم منه.');
+  const origin = d.center_id == null ? null : villageOf(db, d.origin_village_id, d.center_id); // قرية البائع إن طلب النقل إلى المركز
+  const mode = d.mode === 'fixed' ? 'fixed' : 'auction';
+  if (mode === 'fixed') d = { ...d, min_increment: 1, reserve_price: null }; // السعر الثابت لا زيادة فيه ولا حد أدنى
+  for (const k of ['quantity_milli', 'start_price', 'min_increment', 'duration_ms'])
+    need(isInt(d[k]) && d[k] > 0, 'INVALID', `قيمة غير صحيحة: ${k}`);
+  need(['ton', 'bag', 'head', 'lot'].includes(d.price_basis) || (d.price_basis === 'kg' && d.category === 'livestock'), 'INVALID', 'أساس السعر غير صحيح');
+  need(d.price_basis !== 'bag' || (isInt(d.bag_weight_kg) && d.bag_weight_kg > 0), 'INVALID', 'حدّد وزن الكيس');
+  need(d.reserve_price == null || (isInt(d.reserve_price) && d.reserve_price >= d.start_price), 'INVALID', 'الحد الأدنى للبيع لا يقل عن سعر البداية');
+  need(d.duration_ms <= (mode === 'fixed' ? 30 : 14) * 24 * 3600 * 1000, 'INVALID', 'مدة العرض طويلة');
+  need(d.title && d.category && d.currency && d.unit, 'INVALID', 'بيانات السلعة ناقصة');
+  need(['USD', 'SYP'].includes(d.currency), 'INVALID', 'العملة: دولار أو ليرة سورية');
+  const r = run(db, `INSERT INTO auctions (seller_id,asset_id,opportunity_id,relisted_from,mode,title,category,quantity_milli,unit,price_basis,
+    bag_weight_kg,location,inspection_at,currency,start_price,reserve_price,min_increment,ends_at,status,created_at,species,breed,sex,age_months,avg_weight_kg,health_note,center_id,origin_village_id)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+    sellerId, d.asset_id ?? null, d.opportunity_id ?? null, d.relisted_from ?? null, mode, d.title, d.category, d.quantity_milli, d.unit, d.price_basis,
+    d.bag_weight_kg ?? null, d.location ?? null, d.inspection_at ?? null, d.currency, d.start_price, d.reserve_price ?? null,
+    d.min_increment, now + d.duration_ms, status, now, lv.species, lv.breed, lv.sex, lv.age_months, lv.avg_weight_kg, lv.health_note, d.center_id ?? null, origin);
+  return Number(r.lastInsertRowid);
+}
+
+export const LIVESTOCK_SELLERS = ['sheep_trader', 'breeder'];
+export function createAuction(db, user, d, now) {
+  requireUser(user);
+  need(d.category !== 'livestock' || LIVESTOCK_SELLERS.includes(user.account_type) || ROLE.manage.includes(user.role), 'FORBIDDEN', 'إضافة المواشي لحساب تاجر الأغنام أو المربّي.', 403);
+  return tx(db, () => {
+    const id = insertAuction(db, user.id, { ...d, asset_id: null, opportunity_id: null, relisted_from: null }, 'pending', now);
+    if (d.urgent) { // البيع المستعجل يُبلَّغ به الأقربون عند الاعتماد. حد يمنع إغراق الناس بالرسائل
+      need(one(db, "SELECT COUNT(*) n FROM auctions WHERE seller_id=? AND urgent=1 AND status IN ('pending','open')", user.id).n < 2, 'LIMIT', 'عندك عرضان مستعجلان قائمان. انتظر بيع أحدهما.');
+      run(db, 'UPDATE auctions SET urgent=1 WHERE id=?', id);
+    }
+    audit(db, user, d.mode === 'fixed' ? 'listing.create' : 'auction.create', 'auction', id, null, now);
+    return id;
+  });
+}
+export function approveAuction(db, actor, auctionId, now) {
+  requireRole(actor, 'manage');
+  return tx(db, () => {
+    const a = getAuction(db, auctionId);
+    need(a.status === 'pending', 'BAD_STATE', 'المزاد ليس بانتظار الاعتماد');
+    run(db, "UPDATE auctions SET status='open', ends_at=? WHERE id=?", now + (a.ends_at - a.created_at), auctionId); // المدة تبدأ من الاعتماد
+    audit(db, actor, 'auction.approve', 'auction', auctionId, null, now);
+    if (a.urgent) notifyUrgent(db, a, now);
+  });
+}
+
+// طرح أصل ممول في سوق المزادات نفسه
+export function listOpportunityForSale(db, actor, oppId, d, now) {
+  requireRole(actor, 'manage');
+  return tx(db, () => {
+    const o = getOpp(db, oppId);
+    need(o.status === 'holding', 'BAD_STATE', 'الأصل ليس جاهزًا للعرض');
+    const asset = one(db, 'SELECT * FROM assets WHERE id=?', o.asset_id);
+    need(!one(db, "SELECT id FROM auctions WHERE asset_id=? AND status IN ('pending','open')", asset.id), 'ASSET_BUSY', 'الدفعة مطروحة في مزاد نشط');
+    const id = insertAuction(db, ESCROW_ID, {
+      // أصل الحصص يُباع كاملًا بالمزاد، ولا نقل على البائع (حساب الأمانات): التوزيع على حصيلة البيع كلها
+      ...d, mode: 'auction', origin_village_id: null, asset_id: asset.id, opportunity_id: o.id, title: d.title ?? asset.title, category: asset.kind,
+      quantity_milli: asset.quantity_milli, unit: asset.unit, location: asset.location, currency: o.currency,
+    }, 'open', now);
+    run(db, "UPDATE opportunities SET status='listed' WHERE id=?", oppId);
+    run(db, "UPDATE assets SET status='listed' WHERE id=?", asset.id);
+    event(db, oppId, 'listed', `عُرض الأصل للبيع في المزاد رقم ${id}`, now);
+    audit(db, actor, 'opportunity.list', 'opportunity', oppId, { auction_id: id }, now);
+    return id;
+  });
+}
+
+export function nextMinimum(db, a) {
+  const top = topBid(db, a.id);
+  return top ? top.amount + a.min_increment : a.start_price;
+}
+
+export function placeBid(db, user, auctionId, amount, idem, now) {
+  requireUser(user);
+  need(isInt(amount) && amount > 0, 'INVALID', 'مبلغ المزايدة غير صحيح');
+  need(typeof idem === 'string' && idem.length >= 8, 'INVALID', 'مفتاح الطلب مفقود');
+  return tx(db, () => {
+    const dup = one(db, 'SELECT * FROM bids WHERE auction_id=? AND bidder_id=? AND idem_key=?', auctionId, user.id, idem);
+    if (dup) return { bid: dup, duplicate: true }; // لا يُسجَّل العرض مرتين
+    const a = getAuction(db, auctionId);
+    need(a.mode === 'auction', 'NOT_AUCTION', 'هذا عرض بسعر ثابت. اشترِ مباشرة دون مزايدة.');
+    need(a.status === 'open' && now < a.ends_at, 'AUCTION_CLOSED', 'أُغلق المزاد');
+    need(a.seller_id !== user.id, 'SELLER_CANNOT_BID', 'لا يزايد البائع على عرضه', 403);
+    const min = nextMinimum(db, a);
+    need(amount >= min, 'BID_TOO_LOW', `أقل مزايدة مقبولة ${min}`);
+    const r = run(db, 'INSERT INTO bids (auction_id,bidder_id,amount,total,idem_key,created_at) VALUES (?,?,?,?,?,?)',
+      auctionId, user.id, amount, totalFor(a.price_basis, amount, a.quantity_milli), idem, now);
+    return { bid: one(db, 'SELECT * FROM bids WHERE id=?', Number(r.lastInsertRowid)), duplicate: false };
+  });
+}
+
+// البيع العادي بسعر ثابت: يشتري المشتري كمية من العرض مباشرة دون مزايدة
+export function buyFixed(db, user, auctionId, qtyMilli, idem, now) {
+  requireUser(user);
+  need(typeof idem === 'string' && idem.length >= 8, 'INVALID', 'مفتاح الطلب مفقود');
+  return tx(db, () => {
+    const dup = one(db, 'SELECT * FROM orders WHERE buyer_id=? AND idem_key=?', user.id, idem);
+    if (dup) return { order: dup, duplicate: true }; // لا يُسجَّل الشراء مرتين عند ضعف الاتصال
+    const a = getAuction(db, auctionId);
+    need(a.mode === 'fixed', 'NOT_FIXED', 'هذا مزاد. قدّم عرضك بالمزايدة.');
+    need(a.status === 'open' && now < a.ends_at, 'AUCTION_CLOSED', 'انتهى العرض');
+    need(a.seller_id !== user.id, 'SELLER_CANNOT_BID', 'لا يشتري البائع من عرضه', 403);
+    const left = a.quantity_milli - a.sold_milli;
+    if (a.price_basis === 'lot') qtyMilli = left; // الدفعة الكاملة لا تُجزَّأ
+    need(isInt(qtyMilli) && qtyMilli > 0, 'INVALID', 'أدخل كمية صحيحة.');
+    need(a.price_basis === 'ton' || qtyMilli % 1000 === 0, 'INVALID', 'أدخل عددًا صحيحًا لهذه الوحدة.');
+    need(qtyMilli <= left, 'SOLD_OUT', 'الكمية المتاحة لا تكفي.');
+    const byKg = a.price_basis === 'kg'; // بالكيلو: الإجمالي بعد وزن التسليم
+    const total = byKg ? 0 : totalFor(a.price_basis, a.start_price, qtyMilli);
+    need(byKg || total > 0, 'INVALID', 'الكمية أقل من أصغر مبلغ يمكن دفعه.');
+    const r = run(db, 'INSERT INTO orders (auction_id,buyer_id,seller_id,currency,total,quantity_milli,idem_key,commission_bps,transport_seller,status,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
+      auctionId, user.id, a.seller_id, a.currency, total, qtyMilli, idem, orderBps(db, a), transportFee(db, a.origin_village_id, a, qtyMilli), byKg ? 'awaiting_weight' : 'awaiting_payment', now);
+    run(db, 'UPDATE auctions SET sold_milli=sold_milli+?, status=? WHERE id=?', qtyMilli, qtyMilli === left ? 'sold' : 'open', auctionId);
+    audit(db, user, 'listing.buy', 'auction', auctionId, { quantity_milli: qtyMilli, total }, now);
+    return { order: one(db, 'SELECT * FROM orders WHERE id=?', Number(r.lastInsertRowid)), duplicate: false };
+  });
+}
+
+function revertOppToHolding(db, a, note, now) {
+  if (!a.opportunity_id) return;
+  run(db, "UPDATE opportunities SET status='holding' WHERE id=?", a.opportunity_id);
+  run(db, "UPDATE assets SET status='holding' WHERE id=?", a.asset_id);
+  event(db, a.opportunity_id, 'holding', note, now);
+}
+
+// الإغلاق: يرسو على أعلى عرض صحيح يستوفي الحد الأدنى، وإلا يُغلق دون بيع
+export function closeAuction(db, auctionId, now) {
+  return tx(db, () => {
+    const a = getAuction(db, auctionId);
+    if (a.status !== 'open') return a;
+    need(now >= a.ends_at, 'NOT_ENDED', 'لم ينتهِ وقت المزاد');
+    if (a.mode === 'fixed') { // انتهت مدة عرض السعر الثابت: يُغلق بما بيع منه
+      run(db, 'UPDATE auctions SET status=? WHERE id=?', a.sold_milli > 0 ? 'sold' : 'unsold', auctionId);
+      return getAuction(db, auctionId);
+    }
+    const top = topBid(db, auctionId);
+    if (!top || (a.reserve_price != null && top.amount < a.reserve_price)) {
+      run(db, "UPDATE auctions SET status='unsold' WHERE id=?", auctionId);
+      revertOppToHolding(db, a, 'أُغلق المزاد دون بيع، ويمكن إعادة الطرح', now);
+    } else {
+      run(db, "UPDATE auctions SET status='sold', winner_bid_id=? WHERE id=?", top.id, auctionId);
+      run(db, "INSERT INTO orders (auction_id,buyer_id,seller_id,currency,total,commission_bps,transport_seller,status,created_at) VALUES (?,?,?,?,?,?,?, 'awaiting_payment', ?)",
+        auctionId, top.bidder_id, a.seller_id, a.currency, top.total, orderBps(db, a), transportFee(db, a.origin_village_id, a, a.quantity_milli), now);
+    }
+    audit(db, null, 'auction.close', 'auction', auctionId, { top: top?.amount ?? null }, now);
+    return getAuction(db, auctionId);
+  });
+}
+export function closeDueAuctions(db, now) {
+  for (const a of all(db, "SELECT id FROM auctions WHERE status='open' AND ends_at<=?", now)) closeAuction(db, a.id, now);
+}
+
+export function relistAuction(db, user, auctionId, d, now) {
+  requireUser(user);
+  return tx(db, () => {
+    const a = getAuction(db, auctionId);
+    need(a.status === 'unsold', 'BAD_STATE', 'إعادة الطرح للعروض المغلقة دون بيع');
+    need(!one(db, "SELECT 1 FROM auctions WHERE relisted_from=? AND status<>'cancelled'", a.id), 'BAD_STATE', 'أُعيد طرح هذا العرض مسبقًا');
+    need(!a.opportunity_id, 'BAD_STATE', 'أصول الفرص يعيد طرحها مسؤول التشغيل من صفحة الفرصة');
+    need(a.seller_id === user.id || ROLE.manage.includes(user.role), 'FORBIDDEN', 'ليس مزادك', 403);
+    return insertAuction(db, a.seller_id, {
+      title: a.title, category: a.category, quantity_milli: a.quantity_milli, unit: a.unit, price_basis: a.price_basis,
+      bag_weight_kg: a.bag_weight_kg, location: a.location, inspection_at: a.inspection_at, currency: a.currency, center_id: a.center_id, origin_village_id: a.origin_village_id,
+      species: a.species, breed: a.breed, sex: a.sex, age_months: a.age_months, avg_weight_kg: a.avg_weight_kg, health_note: a.health_note,
+      start_price: d.start_price ?? a.start_price, reserve_price: d.reserve_price === undefined ? a.reserve_price : d.reserve_price,
+      min_increment: a.min_increment, duration_ms: d.duration_ms, relisted_from: a.id, mode: a.mode,
+    }, 'pending', now);
+  });
+}
+
+// السداد: يُخصم مرة واحدة فقط مهما تكرر الطلب
+export function payOrder(db, user, orderId, now) {
+  requireUser(user);
+  return tx(db, () => payOrderIn(db, user, orderId, now));
+}
+function payOrderIn(db, user, orderId, now) {
+  {
+    const o = one(db, 'SELECT * FROM orders WHERE id=?', orderId);
+    need(o && o.buyer_id === user.id, 'NOT_FOUND', 'أمر التسوية غير موجود', 404);
+    need(o.status !== 'awaiting_weight', 'BAD_STATE', 'الإجمالي يُحسب بعد تسجيل الوزن عند التسليم.');
+    if (o.status !== 'awaiting_payment') { need(o.status !== 'void', 'BAD_STATE', 'أُلغي الأمر'); return { order: o, duplicate: true }; }
+    const commission = Math.round((o.total * o.commission_bps) / 10000);
+    // كلٌّ يدفع نقلته: التوصيل يضاف إلى ما يدفعه المشتري، ونقل البائع إلى المركز يُخصم من ثمنه (ولا يتجاوز ما بقي له)
+    const trSeller = Math.min(o.transport_seller, o.total - commission), transport = trSeller + o.transport_buyer;
+    move(db, { userId: o.buyer_id, currency: o.currency, amount: -(o.total + o.transport_buyer), kind: 'auction_payment', refType: 'order', refId: o.id, idem: `order:${o.id}:pay`, now });
+    move(db, { userId: o.seller_id, currency: o.currency, amount: o.total - commission - trSeller, kind: 'auction_proceeds', refType: 'order', refId: o.id, idem: `order:${o.id}:recv`, now });
+    if (commission > 0) move(db, { userId: REVENUE_ID, currency: o.currency, amount: commission, kind: 'market_commission', refType: 'order', refId: o.id, idem: `order:${o.id}:commission`, now });
+    if (transport > 0) move(db, { userId: REVENUE_ID, currency: o.currency, amount: transport, kind: 'transport_fee', refType: 'order', refId: o.id, idem: `order:${o.id}:transport`, now });
+    run(db, "UPDATE orders SET status='paid', commission=?, transport_seller=? WHERE id=?", commission, trSeller, o.id);
+    const a = getAuction(db, o.auction_id);
+    if (a.opportunity_id) {
+      const opp = getOpp(db, a.opportunity_id);
+      const fee = Math.round((o.total * opp.fee_bps) / 10000);
+      run(db, "UPDATE opportunities SET status='sold', sale_amount=? WHERE id=?", o.total - trSeller, opp.id);
+      run(db, "UPDATE assets SET status='sold' WHERE id=?", a.asset_id);
+      if (fee > 0) { // رسوم المنصة مرة واحدة: الفهرس الفريد يمنع التكرار
+        run(db, "INSERT INTO expenses (opportunity_id,kind,label,amount,idem_key,created_at) VALUES (?, 'platform_fee', 'رسوم المنصة', ?, 'platform_fee', ?)", opp.id, fee, now);
+        move(db, { userId: ESCROW_ID, currency: o.currency, amount: -fee, kind: 'platform_fee', refType: 'opportunity', refId: opp.id, idem: `opp:${opp.id}:fee-out`, now });
+        move(db, { userId: REVENUE_ID, currency: o.currency, amount: fee, kind: 'platform_fee', refType: 'opportunity', refId: opp.id, idem: `opp:${opp.id}:fee-in`, now });
+      }
+      event(db, opp.id, 'sold', 'تم البيع وحُصّلت القيمة', now);
+    }
+    audit(db, user, 'order.pay', 'order', o.id, { total: o.total, commission }, now);
+    return { order: one(db, 'SELECT * FROM orders WHERE id=?', o.id), duplicate: false };
+  }
+}
+
+export function voidUnpaidOrder(db, actor, orderId, now) {
+  requireRole(actor, 'manage');
+  return tx(db, () => {
+    const o = one(db, 'SELECT * FROM orders WHERE id=?', orderId);
+    need(o && ['awaiting_payment', 'awaiting_weight'].includes(o.status), 'BAD_STATE', 'الأمر ليس بانتظار السداد');
+    const a = getAuction(db, o.auction_id);
+    run(db, "UPDATE orders SET status='void' WHERE id=?", orderId);
+    const ro = one(db, "SELECT * FROM request_offers WHERE order_id=? AND status='accepted'", o.id);
+    if (ro) { // أمر من طلب شراء: العرض الداخلي يُلغى ولا يُنشر، والكمية تعود إلى الطلب ليقبل المشتري عرضًا آخر
+      run(db, "UPDATE auctions SET status='cancelled' WHERE id=?", a.id);
+      run(db, "UPDATE request_offers SET status='withdrawn' WHERE id=?", ro.id);
+      run(db, "UPDATE requests SET filled_milli=filled_milli-?, status=CASE WHEN expires_at>? THEN 'open' ELSE 'expired' END WHERE id=?", o.quantity_milli, now, ro.request_id);
+    } else if (a.mode === 'fixed') { // تعود الكمية إلى العرض، ويُفتح من جديد إن بقيت مدته
+      run(db, 'UPDATE auctions SET sold_milli=sold_milli-?, status=? WHERE id=?', o.quantity_milli, now < a.ends_at ? 'open' : (a.sold_milli - o.quantity_milli > 0 ? 'sold' : 'unsold'), a.id);
+    } else {
+      run(db, "UPDATE auctions SET status='unsold', winner_bid_id=NULL WHERE id=?", a.id);
+      revertOppToHolding(db, a, 'تعذّر سداد المشتري، ويمكن إعادة الطرح', now);
+    }
+    audit(db, actor, 'order.void', 'order', orderId, null, now);
+  });
+}
+// الوزن القائم عند التسليم: يسجله موظف المستودع أو التشغيل، فيُحسب الإجمالي. التصحيح ممكن قبل السداد، وكل تسجيل في سجل التدقيق
+export function recordOrderWeight(db, actor, orderId, weightMilli, now) {
+  requireRole(actor, 'weigh');
+  return tx(db, () => {
+    const o = one(db, 'SELECT * FROM orders WHERE id=?', orderId) ?? fail('NOT_FOUND', 'الأمر غير موجود', 404);
+    const a = getAuction(db, o.auction_id);
+    need(a.price_basis === 'kg', 'BAD_STATE', 'هذا الأمر لا يُباع بالوزن');
+    if (a.center_id) branchGuard(db, actor, a.center_id); // الوزن في مركز التسليم، ويسجله موظف فرعه
+    need(['awaiting_weight', 'awaiting_payment'].includes(o.status), 'BAD_STATE', 'لا يُعدَّل الوزن بعد السداد');
+    // الوزن الأول يسجله أمين المستودع. تعديله بعد الحفظ قرار مدير الفرع (التشغيل) أو الإدارة
+    need(o.weight_milli == null || ROLE.manage.includes(actor.role), 'FORBIDDEN', 'الوزن محفوظ. تعديله يحتاج مدير الفرع.', 403);
+    const heads = o.quantity_milli / 1000;
+    need(isInt(weightMilli) && weightMilli > 0 && weightMilli <= heads * 1500_000, 'INVALID', 'الوزن غير صحيح.');
+    const total = Math.round((a.start_price * weightMilli) / 1000);
+    need(total > 0, 'INVALID', 'الوزن غير صحيح.');
+    run(db, "UPDATE orders SET weight_milli=?, total=?, status='awaiting_payment' WHERE id=?", weightMilli, total, orderId);
+    audit(db, actor, 'order.weigh', 'order', orderId, { weight_milli: weightMilli, old_weight_milli: o.weight_milli, total, old_total: o.total }, now);
+    return one(db, 'SELECT * FROM orders WHERE id=?', orderId);
+  });
+}
+export function markDelivered(db, actor, orderId, now) {
+  requireRole(actor, 'weigh');
+  return tx(db, () => {
+    const o = one(db, 'SELECT * FROM orders WHERE id=?', orderId);
+    need(o && o.status === 'paid', 'BAD_STATE', 'التسليم بعد السداد');
+    const a = getAuction(db, o.auction_id);
+    if (o.dest_center_id ?? a.center_id) branchGuard(db, actor, o.dest_center_id ?? a.center_id); // يسلّم موظف فرع المركز الذي يستلم منه المشتري
+    need(a.category !== 'livestock' || o.arrived_at != null, 'BAD_STATE', 'سجّل وصول المواشي إلى المركز قبل تسليمها.');
+    const b = boardingFor(db, o, a, now);
+    // رسم الإيواء يدفعه المشتري نقدًا في المركز عند الاستلام، ويدخل الإيرادات مرة واحدة
+    if (b.fee > 0) move(db, { userId: REVENUE_ID, currency: o.currency, amount: b.fee, kind: 'boarding_fee', refType: 'order', refId: o.id, idem: `order:${o.id}:boarding`, now });
+    run(db, "UPDATE orders SET status='delivered', delivered_at=?, boarding_days=?, boarding_fee=? WHERE id=?", now, b.days, b.fee, orderId);
+    audit(db, actor, 'order.deliver', 'order', orderId, { boarding_days: b.days, boarding_fee: b.fee }, now);
+    return one(db, 'SELECT * FROM orders WHERE id=?', orderId);
+  });
+}
+// إيواء المواشي: عدد الرؤوس × الأيام × رسم اليوم. اليوم يُحسب كاملًا متى بدأ، بعد ساعات الإعفاء
+export function boardingFor(db, o, a, now) {
+  if (a.category !== 'livestock' || o.arrived_at == null) return { days: 0, fee: 0 };
+  const { boarding_fee_head: rate, boarding_free_hours: free } = feedSettings(db);
+  const ms = Math.max(0, (o.delivered_at ?? now) - o.arrived_at - free * 3600 * 1000);
+  const days = Math.ceil(ms / (24 * 3600 * 1000)), heads = a.price_basis === 'lot' ? a.quantity_milli / 1000 : (o.quantity_milli ?? a.quantity_milli) / 1000;
+  return { days, fee: Math.round(days * heads * rate) };
+}
+// وصول المواشي إلى مركز التجميع: يسجله موظف المستودع، ومنه تبدأ مدة الإيواء
+export function recordArrival(db, actor, orderId, now) {
+  requireRole(actor, 'weigh');
+  return tx(db, () => {
+    const o = one(db, 'SELECT * FROM orders WHERE id=?', orderId) ?? fail('NOT_FOUND', 'الأمر غير موجود', 404);
+    const a = getAuction(db, o.auction_id);
+    need(a.category === 'livestock', 'BAD_STATE', 'تسجيل الوصول للمواشي');
+    need(['awaiting_weight', 'awaiting_payment', 'paid'].includes(o.status), 'BAD_STATE', 'الأمر مغلق');
+    need(o.arrived_at == null, 'BAD_STATE', 'سُجّل الوصول من قبل');
+    if (a.center_id) branchGuard(db, actor, a.center_id);
+    run(db, 'UPDATE orders SET arrived_at=? WHERE id=?', now, orderId);
+    audit(db, actor, 'order.arrive', 'order', orderId, null, now);
+    return one(db, 'SELECT * FROM orders WHERE id=?', orderId);
+  });
+}
+
+// ───────── التوريد ومركز التشغيل «أكمل الشحنة» ─────────
+export const SHIP = { grain: { label: 'الحبوب', unit: 'طن' }, feed: { label: 'الأعلاف', unit: 'كيس' }, sheep: { label: 'الأغنام الحية', unit: 'رأس' }, meat: { label: 'الذبائح', unit: 'ذبيحة' } };
+const wholeUnits = (category, milli) => category === 'grain' || milli % 1000 === 0; // الحبوب بالوزن، والباقي بالعدد
+const getShipment = (db, id) => one(db, 'SELECT * FROM shipments WHERE id=?', id) ?? fail('NOT_FOUND', 'العملية غير موجودة', 404);
+const deliveredMilli = (db, id) => one(db, 'SELECT COALESCE(SUM(qty_milli),0) n FROM shipment_deliveries WHERE shipment_id=?', id).n;
+function shipQty(category, v) {
+  need(isInt(v) && v > 0, 'INVALID', 'أدخل كمية صحيحة.');
+  need(wholeUnits(category, v), 'INVALID', 'أدخل عددًا صحيحًا لهذه الوحدة.');
+}
+
+export function createShipment(db, user, d, now) {
+  requireUser(user);
+  need(SHIP[d.category], 'INVALID', 'تعذّر تحديد القسم.');
+  shipQty(d.category, d.goal_milli);
+  const title = String(d.title ?? '').trim(), party = String(d.party ?? '').trim() || user.name;
+  need(title && title.length <= 90 && party.length <= 90, 'INVALID', 'أدخل وصف الطلب واسم العميل.');
+  const r = run(db, 'INSERT INTO shipments (user_id,category,title,party,goal_milli,delivery_at,recurring,created_at) VALUES (?,?,?,?,?,?,?,?)',
+    user.id, d.category, title, party, d.goal_milli, d.delivery_at ?? null, d.recurring ? 1 : 0, now);
+  const id = Number(r.lastInsertRowid);
+  audit(db, user, 'shipment.create', 'shipment', id, { category: d.category, goal_milli: d.goal_milli }, now);
+  return id;
+}
+// تأكيد كمية من مورد أو من مخزون المركز لتغطية العجز
+export function reserveShipment(db, actor, id, qty, source, now) {
+  requireRole(actor, 'manage');
+  return tx(db, () => {
+    const s = getShipment(db, id); shipQty(s.category, qty);
+    need(qty <= s.goal_milli - s.reserved_milli, 'EXCEEDS', 'الكمية تتجاوز الحد المتاح.');
+    run(db, 'UPDATE shipments SET reserved_milli=reserved_milli+? WHERE id=?', qty, id);
+    audit(db, actor, 'shipment.reserve', 'shipment', id, { qty_milli: qty, source: source || null }, now);
+  });
+}
+// الاستلام بعد الوزن والفحص: المقبول يُضاف، والمرفوض يُخصم من المؤكد فيظهر عجز جديد
+export function receiveShipment(db, actor, id, d, now) {
+  requireRole(actor, 'weigh');
+  return tx(db, () => {
+    const s = getShipment(db, id); shipQty(s.category, d.qty_milli);
+    const rejected = d.rejected_milli ?? 0;
+    need(isInt(rejected) && rejected >= 0 && wholeUnits(s.category, rejected), 'INVALID', 'الكمية المرفوضة غير صحيحة.');
+    const name = String(d.name ?? '').trim();
+    need(name && name.length <= 90, 'INVALID', 'أدخل مرجع الدفعة.');
+    need(d.qty_milli + rejected <= s.reserved_milli - s.accepted_milli, 'EXCEEDS', 'إجمالي المقبول والمرفوض يتجاوز الكمية المؤكدة المتاحة.');
+    run(db, 'INSERT INTO shipment_receipts (shipment_id,name,qty_milli,rejected_milli,created_at) VALUES (?,?,?,?,?)', id, name, d.qty_milli, rejected, now);
+    run(db, 'UPDATE shipments SET accepted_milli=accepted_milli+?, reserved_milli=reserved_milli-? WHERE id=?', d.qty_milli, rejected, id);
+    audit(db, actor, 'shipment.receive', 'shipment', id, { name, qty_milli: d.qty_milli, rejected_milli: rejected }, now);
+  });
+}
+export function deliverShipment(db, actor, id, qty, now) {
+  requireRole(actor, 'weigh');
+  return tx(db, () => {
+    const s = getShipment(db, id); shipQty(s.category, qty);
+    need(qty <= s.accepted_milli - deliveredMilli(db, id), 'EXCEEDS', 'الكمية تتجاوز الحد المتاح.');
+    run(db, 'INSERT INTO shipment_deliveries (shipment_id,qty_milli,created_at) VALUES (?,?,?)', id, qty, now);
+    audit(db, actor, 'shipment.deliver', 'shipment', id, { qty_milli: qty }, now);
+  });
+}
+export function viewShipment(db, id) {
+  const s = getShipment(db, id);
+  const delivered = deliveredMilli(db, id);
+  const state = delivered >= s.goal_milli ? ['done', 'تم التسليم'] : delivered > 0 ? ['need', 'تسليم جزئي']
+    : s.accepted_milli >= s.goal_milli ? ['ready', 'جاهز للتسليم'] : s.reserved_milli >= s.goal_milli ? ['need', 'بانتظار الاستلام'] : ['need', 'يحتاج استكمالًا'];
+  return { ...s, unit: SHIP[s.category].unit, delivered_milli: delivered, gap_milli: s.goal_milli - s.reserved_milli, state: state[0], state_label: state[1],
+    receipts: all(db, 'SELECT name,qty_milli,rejected_milli,created_at FROM shipment_receipts WHERE shipment_id=? ORDER BY id', id),
+    deliveries: all(db, 'SELECT qty_milli,created_at FROM shipment_deliveries WHERE shipment_id=? ORDER BY id', id) };
+}
+export function listShipments(db, user) {
+  requireUser(user);
+  const rows = ROLE.staff.includes(user.role) ? all(db, 'SELECT id FROM shipments ORDER BY id DESC') : all(db, 'SELECT id FROM shipments WHERE user_id=? ORDER BY id DESC', user.id);
+  return rows.map((r) => viewShipment(db, r.id));
+}
+
+// ───────── مراكز بيع العلف والحبوب ─────────
+const SELLER_TYPES = ['feed_trader', 'grain_trader']; // من يفتح مخزونًا للبيع في مركز التجميع
+const DAY_MS = 24 * 3600 * 1000;
+const setting = (db, key, def) => Number(one(db, 'SELECT value FROM settings WHERE key=?', key)?.value ?? def);
+const putSetting = (db, key, v) => run(db, 'INSERT INTO settings (key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value', key, String(v));
+// إعدادات مركز التجميع: مهلة استلام الحجز بالساعات، ورسم تخزين يومي للكيس وللطن (صفر = بلا رسوم)
+export const feedSettings = (db) => ({ default_bps: setting(db, 'feed_commission_bps', 0), hold_hours: setting(db, 'feed_hold_hours', 48),
+  storage_fee_bag: setting(db, 'storage_fee_bag', 0), storage_fee_ton: setting(db, 'storage_fee_ton', 0),
+  // إيواء المواشي في المركز: رسم للرأس في اليوم، وساعات مجانية قبل بدء الاحتساب (صفر = بلا رسم / بلا إعفاء)
+  boarding_fee_head: setting(db, 'boarding_fee_head', 0), boarding_free_hours: setting(db, 'boarding_free_hours', 0) });
+export function setFeedSettings(db, actor, d, now) {
+  requireRole(actor, 'money');
+  need(isInt(d.hold_hours) && d.hold_hours >= 1 && d.hold_hours <= 720, 'INVALID', 'مهلة الاستلام بين ساعة و30 يومًا.');
+  need(isInt(d.storage_fee_bag) && d.storage_fee_bag >= 0 && isInt(d.storage_fee_ton) && d.storage_fee_ton >= 0, 'INVALID', 'رسم التخزين غير صحيح.');
+  const old = feedSettings(db);
+  putSetting(db, 'feed_hold_hours', d.hold_hours); putSetting(db, 'storage_fee_bag', d.storage_fee_bag); putSetting(db, 'storage_fee_ton', d.storage_fee_ton);
+  if (d.boarding_fee_head != null || d.boarding_free_hours != null) {
+    need(isInt(d.boarding_fee_head) && d.boarding_fee_head >= 0 && isInt(d.boarding_free_hours) && d.boarding_free_hours >= 0 && d.boarding_free_hours <= 720, 'INVALID', 'رسم الإيواء أو ساعات الإعفاء غير صحيحة.');
+    putSetting(db, 'boarding_fee_head', d.boarding_fee_head); putSetting(db, 'boarding_free_hours', d.boarding_free_hours);
+  }
+  audit(db, actor, 'feed.settings', 'settings', null, { ...d, old }, now);
+}
+// انتهاء مهلة الاستلام: يعود المحجوز إلى المتاح
+export function expireFeedOrders(db, now) {
+  for (const o of all(db, "SELECT id, bags, stock_id FROM feed_orders WHERE status='reserved' AND expires_at IS NOT NULL AND expires_at<=?", now)) {
+    tx(db, () => {
+      run(db, "UPDATE feed_orders SET status='expired' WHERE id=? AND status='reserved'", o.id);
+      run(db, 'UPDATE feed_stock SET bags=bags+? WHERE id=?', o.bags, o.stock_id);
+      audit(db, null, 'feed.order.expired', 'feed_order', o.id, { bags: o.bags }, now);
+    });
+  }
+}
+const dayOf = (ms) => new Date(ms).toISOString().slice(0, 10);
+// رسوم التخزين: سطر يومي لكل تاجر عن بضاعته الموجودة في المركز (المتاح والمحجوز). لا رسوم على بضاعة المنصة
+export function accrueStorage(db, now) {
+  const { storage_fee_bag: fb, storage_fee_ton: ft } = feedSettings(db);
+  const yesterday = dayOf(now - DAY_MS);
+  for (const c of all(db, 'SELECT id FROM feed_centers WHERE owner_id IS NOT NULL AND active=1')) {
+    const last = one(db, 'SELECT MAX(day) d FROM feed_storage WHERE center_id=?', c.id).d;
+    if (last && last >= yesterday) continue;
+    const on = one(db, `SELECT COALESCE(SUM(CASE WHEN s.unit='bag' THEN s.bags + COALESCE(r.n,0) END),0) bag, COALESCE(SUM(CASE WHEN s.unit='ton' THEN s.bags + COALESCE(r.n,0) END),0) ton
+      FROM feed_stock s LEFT JOIN (SELECT stock_id, SUM(bags) n FROM feed_orders WHERE status='reserved' GROUP BY stock_id) r ON r.stock_id=s.id WHERE s.center_id=?`, c.id);
+    // أول مرة: سطر أساس بلا رسم، ثم يُحتسب كل يوم يكتمل بعده (بحد أقصى 60 يومًا عند توقف الخادم)
+    const days = [];
+    if (!last) days.push([yesterday, 0]);
+    else for (let t = Date.parse(last) + DAY_MS, n = 0; dayOf(t) <= yesterday && n < 60; t += DAY_MS, n++) days.push([dayOf(t), on.bag * fb + on.ton * ft]);
+    for (const [day, fee] of days) run(db, 'INSERT OR IGNORE INTO feed_storage (center_id,day,units_bag,units_ton,fee,payout_id) VALUES (?,?,?,?,?,?)', c.id, day, on.bag, on.ton, fee, fee === 0 ? 0 : null);
+  }
+}
+// إعادة بضاعة غير مباعة إلى صاحبها: تُخصم من المتاح فقط، لا من المحجوز
+export function returnFeed(db, actor, stockId, qty, note, now) {
+  requireRole(actor, 'weigh');
+  need(isInt(qty) && qty > 0, 'INVALID', 'أدخل كمية صحيحة.');
+  return tx(db, () => {
+    const st = one(db, 'SELECT s.*, c.owner_id FROM feed_stock s JOIN feed_centers c ON c.id=s.center_id WHERE s.id=?', stockId) ?? fail('NOT_FOUND', 'الصنف غير موجود', 404);
+    branchGuard(db, actor, st.center_id);
+    need(st.owner_id != null, 'BAD_STATE', 'هذه بضاعة المنصة، لا تاجر تُعاد إليه.');
+    need(qty <= st.bags, 'EXCEEDS', `المتاح للإعادة ${st.bags} فقط. المحجوز لا يُعاد قبل إلغائه أو انتهاء مهلته.`);
+    run(db, 'UPDATE feed_stock SET bags=bags-? WHERE id=?', qty, stockId);
+    run(db, "INSERT INTO feed_moves (stock_id,kind,qty,note,actor_id,created_at) VALUES (?, 'return', ?,?,?,?)", stockId, qty, note ?? null, actor.id, now);
+    audit(db, actor, 'feed.return', 'feed_stock', stockId, { qty, product: st.product }, now);
+  });
+}
+
+// نسبة المنصة من مبيعات مراكز التجار المستقلين. القيمة الافتراضية يحددها المدير، ولا نسبة على مراكز المنصة نفسها
+export const defaultFeedCommission = (db) => Number(one(db, "SELECT value FROM settings WHERE key='feed_commission_bps'")?.value ?? 0);
+const validBps = (v) => isInt(v) && v >= 0 && v <= 3000;
+export function setDefaultFeedCommission(db, actor, bps, now) {
+  requireRole(actor, 'money');
+  need(validBps(bps), 'INVALID', 'النسبة بين 0 و30%.');
+  run(db, "INSERT INTO settings (key,value) VALUES ('feed_commission_bps', ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", String(bps));
+  audit(db, actor, 'feed.commission.default', 'settings', null, { bps }, now);
+}
+export function setCenterCommission(db, actor, centerId, bps, now) {
+  requireRole(actor, 'money');
+  need(validBps(bps), 'INVALID', 'النسبة بين 0 و30%.');
+  const c = one(db, 'SELECT * FROM feed_centers WHERE id=?', centerId) ?? fail('NOT_FOUND', 'المركز غير موجود', 404);
+  need(c.owner_id != null, 'BAD_STATE', 'لا نسبة على مراكز المنصة نفسها.');
+  run(db, 'UPDATE feed_centers SET commission_bps=? WHERE id=?', bps, centerId);
+  audit(db, actor, 'feed.commission.set', 'feed_center', centerId, { bps, old_bps: c.commission_bps }, now);
+}
+// كشف مبيعات التجار: المنصة تقبض في مركز التجميع، تخصم نسبتها ورسوم التخزين، وتصرف الباقي. التاجر يرى مراكزه فقط
+export function feedCommissions(db, user) {
+  requireUser(user);
+  const staff = ROLE.staff.includes(user.role);
+  return all(db, `SELECT c.id center_id, c.name, c.commission_bps, u.name owner_name,
+      COALESCE(SUM(CASE WHEN o.status='picked_up' THEN o.total END),0) sales,
+      COALESCE(SUM(CASE WHEN o.status='picked_up' THEN o.commission END),0) commission,
+      COALESCE(SUM(CASE WHEN o.status='picked_up' AND o.commission_settled=0 THEN o.total - o.commission END),0) unpaid_net
+    FROM feed_centers c JOIN users u ON u.id=c.owner_id LEFT JOIN feed_stock s ON s.center_id=c.id LEFT JOIN feed_orders o ON o.stock_id=s.id
+    WHERE c.owner_id IS NOT NULL ${staff ? '' : 'AND c.owner_id=?'} GROUP BY c.id ORDER BY c.id`, ...(staff ? [] : [user.id]))
+    .map((c) => { const storage = one(db, 'SELECT COALESCE(SUM(fee),0) n FROM feed_storage WHERE center_id=? AND payout_id IS NULL', c.center_id).n;
+      return { ...c, storage, due: c.unpaid_net - storage, payouts: all(db, 'SELECT id, net, created_at FROM feed_payouts WHERE center_id=? ORDER BY id DESC LIMIT 5', c.center_id) }; });
+}
+// صرف مستحق التاجر: الثمن ناقص نسبة المنصة ورسوم التخزين، بكشف مرقّم، مرة واحدة لكل طلب
+export function settleFeedCommission(db, actor, centerId, now) {
+  requireRole(actor, 'money');
+  return tx(db, () => {
+    const c = one(db, 'SELECT * FROM feed_centers WHERE id=? AND owner_id IS NOT NULL', centerId) ?? fail('NOT_FOUND', 'لا تاجر لهذا المخزون', 404);
+    const rows = all(db, `SELECT o.id, o.total, o.commission, o.currency FROM feed_orders o JOIN feed_stock s ON s.id=o.stock_id
+      WHERE s.center_id=? AND o.status='picked_up' AND o.commission_settled=0 ORDER BY o.id`, centerId);
+    const storage = one(db, 'SELECT COALESCE(SUM(fee),0) n FROM feed_storage WHERE center_id=? AND payout_id IS NULL', centerId).n;
+    if (!rows.length && !storage) return { orders: 0, total: 0, payout_id: null };
+    const sales = rows.reduce((t, o) => t + o.total, 0), commission = rows.reduce((t, o) => t + o.commission, 0), net = sales - commission - storage;
+    need(net >= 0, 'NEGATIVE_DUE', 'رسوم التخزين تتجاوز المبيعات. يُصرف عند تغطيتها أو تُحصَّل من التاجر.');
+    const pid = Number(run(db, 'INSERT INTO feed_payouts (center_id,sales,commission,storage,net,orders,actor_id,created_at) VALUES (?,?,?,?,?,?,?,?)', centerId, sales, commission, storage, net, rows.length, actor.id, now).lastInsertRowid);
+    run(db, `UPDATE feed_orders SET commission_settled=1, payout_id=? WHERE id IN (${rows.map((o) => o.id).join(',') || 'NULL'})`, pid);
+    run(db, 'UPDATE feed_storage SET payout_id=? WHERE center_id=? AND payout_id IS NULL', pid, centerId);
+    if (storage > 0) move(db, { userId: REVENUE_ID, currency: 'USD', amount: storage, kind: 'storage_fee', refType: 'feed_payout', refId: pid, idem: `feedpayout:${pid}:storage`, now });
+    audit(db, actor, 'feed.trader.payout', 'feed_center', centerId, { payout_id: pid, orders: rows.length, sales, commission, storage, net }, now);
+    return { orders: rows.length, total: net, payout_id: pid };
+  });
+}
+// كشف صرف واحد بتفاصيله، للتاجر صاحبه وللموظفين
+export function getFeedPayout(db, user, id) {
+  requireUser(user);
+  const p = one(db, `SELECT p.*, c.name center, c.owner_id, c.commission_bps, u.name owner_name, a.name actor FROM feed_payouts p JOIN feed_centers c ON c.id=p.center_id
+    JOIN users u ON u.id=c.owner_id LEFT JOIN users a ON a.id=p.actor_id WHERE p.id=?`, id) ?? fail('NOT_FOUND', 'الكشف غير موجود', 404);
+  need(ROLE.staff.includes(user.role) || p.owner_id === user.id, 'FORBIDDEN', 'ليس كشفك', 403);
+  return { ...p,
+    lines: all(db, 'SELECT o.id, o.bags, o.unit_price, o.total, o.commission, o.picked_at, s.product, s.unit, s.bag_kg FROM feed_orders o JOIN feed_stock s ON s.id=o.stock_id WHERE o.payout_id=? ORDER BY o.id', id),
+    storage_days: all(db, 'SELECT day, units_bag, units_ton, fee FROM feed_storage WHERE payout_id=? AND fee>0 ORDER BY day', id) };
+}
+// طلب واحد لإيصال الاستلام: للمشتري، لصاحب البضاعة، وللموظفين
+export function getFeedOrder(db, user, id) {
+  requireUser(user);
+  const o = one(db, `SELECT o.*, s.product, s.unit, s.bag_kg, s.category, c.name center, c.owner_id center_owner, w.name owner_name, u.name buyer, u.phone buyer_phone
+    FROM feed_orders o JOIN feed_stock s ON s.id=o.stock_id JOIN feed_centers c ON c.id=s.center_id JOIN users u ON u.id=o.user_id LEFT JOIN users w ON w.id=c.owner_id WHERE o.id=?`, id) ?? fail('NOT_FOUND', 'الطلب غير موجود', 404);
+  const staff = ROLE.staff.includes(user.role);
+  need(staff || o.user_id === user.id || o.center_owner === user.id, 'FORBIDDEN', 'ليس طلبك', 403);
+  if (!staff && o.user_id !== user.id) { o.buyer_phone = null; }           // صاحب البضاعة لا يرى رقم المشتري
+  if (!staff && o.center_owner !== user.id) { o.commission = undefined; }   // والمشتري لا يرى نسبة المنصة
+  return o;
+}
+const ownsCenter = (db, actor, centerId) => !!actor && !!one(db, 'SELECT id FROM feed_centers WHERE id=? AND owner_id=?', centerId, actor.id);
+export function createFeedCenter(db, actor, d, now) {
+  requireUser(actor);
+  const trader = SELLER_TYPES.includes(actor.account_type);
+  need(trader || ROLE.manage.includes(actor.role), 'FORBIDDEN', 'فتح مخزون للبيع متاح لتجار العلف والحبوب ومسؤول التشغيل.', 403);
+  const name = String(d.name ?? '').trim(), location = String(d.location ?? '').trim();
+  need(name && location && name.length <= 80 && location.length <= 120, 'INVALID', 'أدخل اسم المركز وموقعه.');
+  need(!one(db, 'SELECT id FROM feed_centers WHERE name=?', name), 'INVALID', 'يوجد مركز بهذا الاسم.');
+  const ownerId = trader ? actor.id : (d.owner_id ?? null);
+  const r = run(db, 'INSERT INTO feed_centers (name,location,hours,note,owner_id,commission_bps,created_at) VALUES (?,?,?,?,?,?,?)', name, location, d.hours ?? null, d.note ?? null, ownerId, ownerId ? defaultFeedCommission(db) : 0, now);
+  const id = Number(r.lastInsertRowid);
+  audit(db, actor, 'feed.center.create', 'feed_center', id, { name }, now);
+  return id;
+}
+// توريد أكياس إلى مركز أو تعديل سعر الكيس
+export function stockFeed(db, actor, d, now) {
+  requireUser(actor);
+  const staff = ROLE.weigh.includes(actor.role);
+  need(staff || ownsCenter(db, actor, d.center_id), 'FORBIDDEN', 'هذا المركز ليس لك.', 403);
+  if (staff) branchGuard(db, actor, d.center_id);
+  // الأكياس تُسلَّم إلى مركز التجميع ويعدّها موظف المستودع؛ التاجر يحدد أصنافه وأسعاره فقط
+  need(staff || d.add_bags === 0, 'FORBIDDEN', 'عدد الأكياس الواردة يسجله موظف المستودع عند استلامها في مركز التجميع.', 403);
+  const product = String(d.product ?? '').trim();
+  const category = d.category ?? 'feed', unit = d.unit ?? 'bag';
+  need(['feed', 'grain'].includes(category) && ['bag', 'ton'].includes(unit), 'INVALID', 'اختر القسم والوحدة.');
+  if (unit === 'ton') d = { ...d, bag_kg: 1000 };
+  need(product && product.length <= 80 && isInt(d.bag_kg) && d.bag_kg > 0 && isInt(d.price) && d.price > 0, 'INVALID', 'أدخل الصنف ووزن الكيس وسعره.');
+  need(isInt(d.add_bags) && d.add_bags >= 0, 'INVALID', 'عدد الأكياس غير صحيح.');
+  need(d.currency == null || ['USD', 'SYP'].includes(d.currency), 'INVALID', 'العملة: دولار أو ليرة سورية');
+  return tx(db, () => {
+    need(one(db, 'SELECT id FROM feed_centers WHERE id=? AND active=1', d.center_id), 'NOT_FOUND', 'المركز غير موجود', 404);
+    const cur = one(db, 'SELECT * FROM feed_stock WHERE center_id=? AND product=? AND bag_kg=?', d.center_id, product, d.bag_kg);
+    let stockId = cur?.id;
+    if (cur) run(db, 'UPDATE feed_stock SET bags=bags+?, price=? WHERE id=?', d.add_bags, d.price, cur.id);
+    else stockId = Number(run(db, 'INSERT INTO feed_stock (center_id,product,category,unit,bag_kg,price,currency,bags) VALUES (?,?,?,?,?,?,?,?)', d.center_id, product, category, unit, d.bag_kg, d.price, d.currency || 'USD', d.add_bags).lastInsertRowid);
+    if (d.add_bags > 0) run(db, "INSERT INTO feed_moves (stock_id,kind,qty,actor_id,created_at) VALUES (?, 'in', ?,?,?)", stockId, d.add_bags, actor.id, now);
+    audit(db, actor, 'feed.stock', 'feed_center', d.center_id, { product, bag_kg: d.bag_kg, add_bags: d.add_bags, price: d.price, old_price: cur?.price ?? null }, now);
+  });
+}
+// حجز أكياس من مخزون مركز: يُخصم من المتاح فورًا، والدفع عند الاستلام
+export function reserveFeed(db, user, stockId, bags, idem, now) {
+  requireUser(user);
+  need(isInt(bags) && bags > 0, 'INVALID', 'أدخل عدد أكياس صحيحًا.');
+  need(typeof idem === 'string' && idem.length >= 8, 'INVALID', 'مفتاح الطلب مفقود');
+  return tx(db, () => {
+    const dup = one(db, 'SELECT * FROM feed_orders WHERE user_id=? AND idem_key=?', user.id, idem);
+    if (dup) return dup;
+    const st = one(db, 'SELECT * FROM feed_stock WHERE id=?', stockId) ?? fail('NOT_FOUND', 'الصنف غير موجود', 404);
+    need(st.bags >= bags, 'OUT_OF_STOCK', `المتاح ${st.bags} ${st.unit === 'ton' ? 'طنًا' : 'كيسًا'} فقط.`);
+    run(db, 'UPDATE feed_stock SET bags=bags-? WHERE id=?', bags, stockId);
+    const r = run(db, "INSERT INTO feed_orders (stock_id,user_id,bags,unit_price,total,currency,status,expires_at,idem_key,created_at) VALUES (?,?,?,?,?,?, 'reserved', ?,?,?)",
+      stockId, user.id, bags, st.price, bags * st.price, st.currency, now + feedSettings(db).hold_hours * 3600 * 1000, idem, now);
+    return one(db, 'SELECT * FROM feed_orders WHERE id=?', Number(r.lastInsertRowid));
+  });
+}
+export function setFeedOrder(db, actor, id, status, now) {
+  requireUser(actor);
+  need(['picked_up', 'cancelled'].includes(status), 'INVALID', 'حالة غير صحيحة');
+  return tx(db, () => {
+    const o = one(db, 'SELECT * FROM feed_orders WHERE id=?', id) ?? fail('NOT_FOUND', 'الحجز غير موجود', 404);
+    const centerId = one(db, 'SELECT center_id FROM feed_stock WHERE id=?', o.stock_id).center_id;
+    // الاستلام والدفع في مركز التجميع، ويسجله موظف المستودع
+    if (status === 'picked_up') { need(ROLE.weigh.includes(actor.role), 'FORBIDDEN', 'الاستلام يسجله موظف المستودع في مركز التجميع.', 403); branchGuard(db, actor, centerId); }
+    else need(o.user_id === actor.id || ROLE.manage.includes(actor.role) || ownsCenter(db, actor, centerId), 'FORBIDDEN', 'ليس حجزك', 403);
+    need(o.status === 'reserved', 'BAD_STATE', 'الحجز ليس قائمًا');
+    // العمولة تُحتسب عند الاستلام الفعلي فقط، بنسبة المركز وقتها
+    const commission = status === 'picked_up' ? Math.round((o.total * one(db, 'SELECT commission_bps FROM feed_centers WHERE id=?', centerId).commission_bps) / 10000) : 0;
+    run(db, 'UPDATE feed_orders SET status=?, commission=?, picked_at=? WHERE id=?', status, commission, status === 'picked_up' ? now : null, id);
+    if (status === 'cancelled') run(db, 'UPDATE feed_stock SET bags=bags+? WHERE id=?', o.bags, o.stock_id); // تعود الأكياس إلى المخزون
+    // المنصة قبضت الثمن في مركز التجميع: نسبتها تدخل الإيرادات فورًا، والباقي مستحق للتاجر
+    if (commission > 0) move(db, { userId: REVENUE_ID, currency: o.currency, amount: commission, kind: 'feed_commission', refType: 'feed_order', refId: o.id, idem: `feed:${o.id}:commission`, now });
+    audit(db, actor, `feed.order.${status}`, 'feed_order', id, { bags: o.bags, total: o.total }, now);
+  });
+}
+export function listFeedCenters(db) {
+  return all(db, 'SELECT c.*, u.name owner_name, (SELECT name FROM branches WHERE id=c.branch_id) branch FROM feed_centers c LEFT JOIN users u ON u.id=c.owner_id WHERE c.active=1 ORDER BY c.id').map((c) => ({ ...c,
+    hours: c.owner_id == null ? centerHours(c) : c.hours, // ساعات مركز التجميع تتحكم بها الإدارة
+    stock: all(db, 'SELECT s.*, COALESCE((SELECT SUM(bags) FROM feed_orders WHERE stock_id=s.id AND status=\'reserved\'),0) reserved FROM feed_stock s WHERE s.center_id=? ORDER BY s.category, s.product, s.bag_kg', c.id) }));
+}
+export function listFeedOrders(db, user) {
+  requireUser(user);
+  const staff = ROLE.staff.includes(user.role);
+  return all(db, `SELECT o.*, s.product, s.bag_kg, s.unit, s.category, c.name center, c.location, c.owner_id center_owner, u.name buyer FROM feed_orders o JOIN feed_stock s ON s.id=o.stock_id
+    JOIN feed_centers c ON c.id=s.center_id JOIN users u ON u.id=o.user_id ${staff ? '' : 'WHERE o.user_id=?1 OR c.owner_id=?1'} ORDER BY o.id DESC`, ...(staff ? [] : [user.id]))
+    .map((o) => ({ ...o, at_my_center: !staff && o.user_id !== user.id }));
+}
+
+// ───────── التصنيع والتعبئة ─────────
+export function listProduction(db, actor) {
+  requireRole(actor, 'staff');
+  return all(db, 'SELECT * FROM production_orders ORDER BY id');
+}
+export function recordProduction(db, actor, id, bags, now) {
+  requireRole(actor, 'weigh');
+  return tx(db, () => {
+    const p = one(db, 'SELECT * FROM production_orders WHERE id=?', id) ?? fail('NOT_FOUND', 'أمر الإنتاج غير موجود', 404);
+    need(isInt(bags) && bags > 0 && p.made_kg + bags * p.bag_kg <= p.planned_kg, 'EXCEEDS', 'عدد العبوات يتجاوز الكمية المتبقية.');
+    run(db, 'UPDATE production_orders SET made_kg=made_kg+? WHERE id=?', bags * p.bag_kg, id);
+    audit(db, actor, 'production.record', 'production_order', id, { bags, kg: bags * p.bag_kg }, now);
+  });
+}
+
+// ───────── العرض ─────────
+export function viewOpportunity(db, oppId, now) {
+  const o = getOpp(db, oppId);
+  const confirmed = confirmedShares(db, oppId);
+  return {
+    ...o, confirmed_shares: confirmed, available_shares: availableShares(db, oppId, now),
+    asset: one(db, 'SELECT * FROM assets WHERE id=?', o.asset_id),
+    events: all(db, 'SELECT status,note,at FROM opportunity_events WHERE opportunity_id=? ORDER BY id', oppId),
+    expenses: all(db, 'SELECT kind,label,amount,created_at FROM expenses WHERE opportunity_id=? ORDER BY id', oppId),
+    auctions: all(db, 'SELECT id,status,ends_at FROM auctions WHERE opportunity_id=? ORDER BY id', oppId),
+    cash: opportunityCash(db, oppId),
+  };
+}
+export function listOpportunities(db, now, { includeDrafts = false } = {}) {
+  return all(db, `SELECT id FROM opportunities ${includeDrafts ? '' : "WHERE status<>'draft'"} ORDER BY id DESC`).map((r) => viewOpportunity(db, r.id, now));
+}
+export function viewAuction(db, auctionId, viewer) {
+  const a = getAuction(db, auctionId);
+  const bids = all(db, 'SELECT id,bidder_id,amount,total,created_at FROM bids WHERE auction_id=? ORDER BY amount DESC, id ASC', auctionId);
+  const staff = viewer && ROLE.staff.includes(viewer.role);
+  const orders = all(db, "SELECT * FROM orders WHERE auction_id=? AND status<>'void' ORDER BY id DESC", auctionId)
+    .filter((o) => staff || viewer?.id === o.buyer_id || viewer?.id === o.seller_id);
+  const order = orders[0] ?? null;
+  return {
+    ...a,
+    reserve_price: viewer && (viewer.id === a.seller_id || staff) ? a.reserve_price : undefined, // الحد الأدنى لا يُكشف للمزايدين
+    has_reserve: a.reserve_price != null,
+    seller_name: one(db, 'SELECT name FROM users WHERE id=?', a.seller_id).name, seller_rating: sellerRating(db, a.seller_id),
+    origin_village: a.origin_village_id ? one(db, 'SELECT name FROM transport_villages WHERE id=?', a.origin_village_id)?.name ?? null : null,
+    center_name: a.center_id ? one(db, 'SELECT name FROM feed_centers WHERE id=?', a.center_id)?.name ?? null : null,
+    top_amount: bids[0]?.amount ?? null, next_minimum: nextMinimum(db, a), bid_count: bids.length,
+    bids: bids.map((b, i) => ({ amount: b.amount, total: b.total, at: b.created_at, mine: viewer?.id === b.bidder_id, label: `مزايد ${bids.length - i}` })),
+    order, orders, remaining_milli: a.quantity_milli - a.sold_milli,
+  };
+}
+export function listAuctions(db, viewer, { status } = {}) {
+  const rows = status ? all(db, 'SELECT id FROM auctions WHERE status=? ORDER BY ends_at', status)
+    : all(db, "SELECT id FROM auctions WHERE status NOT IN ('pending','cancelled') ORDER BY (status='open') DESC, (status='open' AND urgent=1) DESC, ends_at DESC");
+  return rows.map((r) => viewAuction(db, r.id, viewer));
+}
+
+// «حصصي»: التكلفة، النسبة، حالة الأصل، السجل، المصاريف الفعلية، التوزيع والربح أو الخسارة
+export function portfolio(db, userId, now) {
+  expireHolds(db, now);
+  const rows = all(db, `SELECT opportunity_id, status, SUM(shares) shares, MIN(expires_at) expires_at, MIN(id) reservation_id
+    FROM reservations WHERE user_id=? AND status IN ('held','confirmed','refunded') GROUP BY opportunity_id, status ORDER BY opportunity_id DESC`, userId);
+  return rows.map((r) => {
+    const o = viewOpportunity(db, r.opportunity_id, now);
+    const dist = one(db, 'SELECT payout,cost FROM distributions WHERE opportunity_id=? AND user_id=?', r.opportunity_id, userId);
+    const cost = r.shares * o.share_price;
+    return {
+      opportunity_id: o.id, title: o.title, currency: o.currency, state: r.status, reservation_id: r.reservation_id,
+      hold_expires_at: r.status === 'held' ? r.expires_at : null,
+      shares: r.shares, shares_total: o.shares_total, cost,
+      opportunity_status: o.status, asset: o.asset, events: o.events,
+      estimates: { expenses: o.est_expenses, sale: o.est_sale },                 // تقديرات
+      actuals: { expenses: o.expenses, sale: o.sale_amount },                     // نتائج محققة
+      auctions: o.auctions,                                                      // سجل البيع
+      // المستحق بعد البيع وقبل التوزيع: نصيبه من صافي الحصيلة
+      due: o.status === 'sold' ? Math.floor((Math.max(0, o.cash) * r.shares) / o.shares_total) : null,
+      payout: dist?.payout ?? null, profit: dist ? dist.payout - cost : null,
+    };
+  });
+}
+
+// ───────── مركز الإدارة: كل الأقسام من مكان واحد ─────────
+const ROLE_KIND = { user: null, warehouse: 'موظف مستودع', ops: 'مسؤول تشغيل', accountant: 'محاسب', admin: 'مدير' };
+export function adminStats(db, actor, now) {
+  requireRole(actor, 'staff');
+  const n = (sql, ...p) => one(db, sql, ...p).n;
+  return {
+    users: n("SELECT COUNT(*) n FROM users WHERE role='user'"),
+    users_by_type: all(db, "SELECT account_type, COUNT(*) n FROM users WHERE role='user' GROUP BY account_type ORDER BY n DESC"),
+    staff: n("SELECT COUNT(*) n FROM users WHERE role IN ('warehouse','ops','accountant','admin')"),
+    listings_open: n("SELECT COUNT(*) n FROM auctions WHERE status='open'"),
+    listings_pending: n("SELECT COUNT(*) n FROM auctions WHERE status='pending'"),
+    livestock_heads: n("SELECT COALESCE(SUM(quantity_milli - sold_milli),0) n FROM auctions WHERE status='open' AND category='livestock'") / 1000,
+    orders: all(db, 'SELECT status, COUNT(*) n, COALESCE(SUM(total),0) total FROM orders GROUP BY status'),
+    market_commission: n("SELECT COALESCE(SUM(commission),0) n FROM orders WHERE status IN ('paid','delivered')"),
+    feed_reserved: n("SELECT COUNT(*) n FROM feed_orders WHERE status='reserved'"),
+    feed_sales: n("SELECT COALESCE(SUM(total),0) n FROM feed_orders WHERE status='picked_up'"),
+    trader_due: n("SELECT COALESCE(SUM(o.total - o.commission),0) n FROM feed_orders o JOIN feed_stock s ON s.id=o.stock_id JOIN feed_centers c ON c.id=s.center_id WHERE c.owner_id IS NOT NULL AND o.status='picked_up' AND o.commission_settled=0"),
+    opps_open: n("SELECT COUNT(*) n FROM opportunities WHERE status NOT IN ('distributed','cancelled','draft')"),
+    shipments_open: n('SELECT COUNT(*) n FROM shipments'),
+  };
+}
+export function adminUsers(db, actor) {
+  requireRole(actor, 'staff');
+  const seePhone = ROLE.money.includes(actor.role) || actor.role === 'admin'; // رقم الجوال بيانات شخصية: للمدير والمحاسب فقط
+  return all(db, `SELECT u.id, u.name, u.phone, u.role, u.kind, u.account_type, u.created_at, u.branch_id, (SELECT name FROM branches WHERE id=u.branch_id) branch,
+      COALESCE((SELECT balance FROM wallets WHERE user_id=u.id AND currency='USD'),0) balance,
+      (SELECT COUNT(*) FROM auctions WHERE seller_id=u.id) listings,
+      (SELECT COUNT(*) FROM orders WHERE buyer_id=u.id AND status<>'void') purchases
+    FROM users u WHERE u.role<>'system' ORDER BY (u.role='user'), u.id`).map((u) => (seePhone ? u : { ...u, phone: null }));
+}
+// تغيير دور مستخدم: للمدير فقط، لا يغيّر دوره هو، ولا يبقى النظام بلا مدير
+export function setUserRole(db, actor, userId, role, now) {
+  need(actor && actor.role === 'admin', 'FORBIDDEN', 'تغيير الأدوار للمدير فقط', 403);
+  // مدير الفرع لا يغيّر الأدوار: موظفو فرعه يُضافون من «إضافة موظف» بقيودها
+  need(actor.branch_id == null, 'FORBIDDEN', 'تغيير الأدوار للإدارة العامة فقط', 403);
+  need(Object.hasOwn(ROLE_KIND, role), 'INVALID', 'دور غير معروف');
+  return tx(db, () => {
+    const u = one(db, "SELECT * FROM users WHERE id=? AND role<>'system'", userId) ?? fail('NOT_FOUND', 'المستخدم غير موجود', 404);
+    need(u.id !== actor.id, 'BAD_STATE', 'لا تغيّر دورك بنفسك. يغيّره مدير آخر.');
+    if (u.role === role) return;
+    need(u.role !== 'admin' || one(db, "SELECT COUNT(*) n FROM users WHERE role='admin'").n > 1, 'BAD_STATE', 'لا يبقى النظام بلا مدير');
+    run(db, 'UPDATE users SET role=?, kind=? WHERE id=?', role, ROLE_KIND[role] ?? (ACCOUNT_TYPES[u.account_type] || 'مستخدم'), userId);
+    run(db, 'DELETE FROM sessions WHERE user_id=?', userId); // يدخل من جديد بصلاحياته الجديدة
+    audit(db, actor, 'user.role', 'user', userId, { role, old_role: u.role }, now);
+  });
+}
+// كل العروض للإدارة، ومنها ما ينتظر الاعتماد
+export function adminListings(db, actor) {
+  requireRole(actor, 'staff');
+  return all(db, "SELECT id FROM auctions ORDER BY (status='pending') DESC, (status='open') DESC, id DESC").map((r) => viewAuction(db, r.id, actor));
+}
+// رفض عرض قبل نشره
+export function rejectAuction(db, actor, auctionId, reason, now) {
+  requireRole(actor, 'manage');
+  return tx(db, () => {
+    const a = getAuction(db, auctionId);
+    need(a.status === 'pending', 'BAD_STATE', 'الرفض للعروض التي تنتظر الاعتماد');
+    run(db, "UPDATE auctions SET status='cancelled' WHERE id=?", auctionId);
+    audit(db, actor, 'auction.reject', 'auction', auctionId, { reason: String(reason ?? '').slice(0, 200) || null }, now);
+  });
+}
+
+// ───────── الفروع في المحافظات، والموظفون ودخولهم ─────────
+export const GOVERNORATES = ['دمشق', 'ريف دمشق', 'حلب', 'حمص', 'حماة', 'اللاذقية', 'طرطوس', 'إدلب', 'دير الزور', 'الرقة', 'الحسكة', 'درعا', 'السويداء', 'القنيطرة'];
+const STAFF_ROLES = ['warehouse', 'ops', 'accountant', 'admin'];
+const onlyAdmin = (actor) => need(actor && actor.role === 'admin', 'FORBIDDEN', 'للمدير فقط', 403);
+const headOffice = (actor) => { onlyAdmin(actor); need(actor.branch_id == null, 'FORBIDDEN', 'للإدارة العامة فقط', 403); };
+const cleanPhone = (p) => String(p ?? '').replace(/[\s-]/g, '');
+export function listBranches(db, actor) {
+  requireRole(actor, 'staff');
+  return all(db, `SELECT b.*, (SELECT COUNT(*) FROM users WHERE branch_id=b.id AND role<>'user') staff, (SELECT COUNT(*) FROM feed_centers WHERE branch_id=b.id) centers
+    FROM branches b ${actor.branch_id == null ? '' : 'WHERE b.id=?'} ORDER BY b.id`, ...(actor.branch_id == null ? [] : [actor.branch_id]));
+}
+export function createBranch(db, actor, d, now) {
+  headOffice(actor);
+  const name = String(d.name ?? '').trim();
+  need(name.length >= 3 && name.length <= 60, 'INVALID', 'اكتب اسم الفرع.');
+  need(GOVERNORATES.includes(d.governorate), 'INVALID', 'اختر المحافظة.');
+  need(!one(db, 'SELECT id FROM branches WHERE name=?', name), 'DUPLICATE', 'يوجد فرع بهذا الاسم.', 409);
+  const id = Number(run(db, 'INSERT INTO branches (name,governorate,address,phone,created_at) VALUES (?,?,?,?,?)', name, d.governorate, String(d.address ?? '').trim().slice(0, 120) || null, cleanPhone(d.phone).slice(0, 20) || null, now).lastInsertRowid);
+  audit(db, actor, 'branch.create', 'branch', id, { name, governorate: d.governorate }, now);
+  return id;
+}
+const branchOrNull = (db, v) => { if (v == null || v === '') return null; need(one(db, 'SELECT id FROM branches WHERE id=? AND active=1', v), 'INVALID', 'الفرع غير موجود.'); return Number(v); };
+// إضافة موظف: المدير العام لأي فرع، ومدير الفرع لفرعه فقط ودون منح دور مدير
+export function createStaff(db, actor, d, now) {
+  onlyAdmin(actor);
+  const name = String(d.name ?? '').trim().replace(/\s+/g, ' '), phone = cleanPhone(d.phone);
+  need(name.length >= 3 && name.length <= 60, 'INVALID', 'اكتب اسم الموظف الكامل.');
+  need(/^\+?\d{9,15}$/.test(phone), 'INVALID', 'رقم الجوال غير صحيح.');
+  need(STAFF_ROLES.includes(d.role), 'INVALID', 'اختر دور الموظف.');
+  const branch = actor.branch_id == null ? branchOrNull(db, d.branch_id) : actor.branch_id;
+  need(actor.branch_id == null || d.role !== 'admin', 'FORBIDDEN', 'دور المدير تمنحه الإدارة العامة.', 403);
+  return tx(db, () => {
+    need(!one(db, 'SELECT id FROM users WHERE phone=?', phone), 'PHONE_TAKEN', 'هذا الرقم مسجّل لحساب آخر.', 409);
+    const id = Number(run(db, 'INSERT INTO users (name,phone,role,kind,branch_id,created_at) VALUES (?,?,?,?,?,?)', name, phone, d.role, ROLE_KIND[d.role], branch, now).lastInsertRowid);
+    audit(db, actor, 'staff.create', 'user', id, { role: d.role, branch_id: branch }, now);
+    return id;
+  });
+}
+export function setUserBranch(db, actor, userId, branchId, now) {
+  headOffice(actor);
+  const u = one(db, "SELECT * FROM users WHERE id=? AND role IN ('warehouse','ops','accountant','admin')", userId) ?? fail('NOT_FOUND', 'الموظف غير موجود', 404);
+  need(u.id !== actor.id, 'BAD_STATE', 'لا تنقل نفسك إلى فرع.');
+  const b = branchOrNull(db, branchId);
+  run(db, 'UPDATE users SET branch_id=? WHERE id=?', b, userId);
+  run(db, 'DELETE FROM sessions WHERE user_id=?', userId);
+  audit(db, actor, 'staff.branch', 'user', userId, { branch_id: b, old_branch_id: u.branch_id }, now);
+}
+export function setCenterBranch(db, actor, centerId, branchId, now) {
+  headOffice(actor);
+  const c = one(db, 'SELECT * FROM feed_centers WHERE id=?', centerId) ?? fail('NOT_FOUND', 'المركز غير موجود', 404);
+  const b = branchOrNull(db, branchId);
+  run(db, 'UPDATE feed_centers SET branch_id=? WHERE id=?', b, centerId);
+  audit(db, actor, 'center.branch', 'feed_center', centerId, { branch_id: b, old_branch_id: c.branch_id }, now);
+}
+// دخول الموظف: رقم الجوال ثم رمز من 6 أرقام. الرمز يُحفظ مجزَّأً، صالح 10 دقائق، و5 محاولات، وطلب واحد كل دقيقة
+const hashCode = (userId, code) => createHash('sha256').update(`${userId}:${code}`).digest('hex');
+export function requestStaffCode(db, phone, now) {
+  const u = one(db, "SELECT id FROM users WHERE phone=? AND role IN ('warehouse','ops','accountant','admin')", cleanPhone(phone));
+  if (!u) return { sent: true, code: null }; // الرد نفسه سواء وُجد الرقم أم لا
+  const last = one(db, 'SELECT sent_at FROM staff_codes WHERE user_id=?', u.id);
+  if (last && now - last.sent_at < 60_000) return { sent: true, code: null }; // رمز واحد في الدقيقة، بالرد نفسه كي لا يُعرف أن الرقم لموظف
+  const code = String(randomInt(0, 1_000_000)).padStart(6, '0');
+  run(db, 'INSERT INTO staff_codes (user_id,code_hash,expires_at,attempts,sent_at) VALUES (?,?,?,0,?) ON CONFLICT(user_id) DO UPDATE SET code_hash=excluded.code_hash, expires_at=excluded.expires_at, attempts=0, sent_at=excluded.sent_at',
+    u.id, hashCode(u.id, code), now + 10 * 60_000, now);
+  audit(db, { id: u.id }, 'staff.code.request', 'user', u.id, null, now);
+  return { sent: true, code }; // الخادم يقرر: يرسله برسالة نصية، أو يعرضه في الوضع التجريبي
+}
+export function verifyStaffCode(db, phone, code, now) {
+  const bad = () => fail('BAD_CODE', 'الرقم أو الرمز غير صحيح.', 401);
+  const u = one(db, "SELECT * FROM users WHERE phone=? AND role IN ('warehouse','ops','accountant','admin')", cleanPhone(phone)) ?? bad();
+  const row = one(db, 'SELECT * FROM staff_codes WHERE user_id=?', u.id) ?? bad();
+  need(now < row.expires_at, 'CODE_EXPIRED', 'انتهت مدة الرمز. اطلب رمزًا جديدًا.', 401);
+  need(row.attempts < 5, 'LOCKED', 'محاولات كثيرة. اطلب رمزًا جديدًا.', 429);
+  if (hashCode(u.id, String(code ?? '')) !== row.code_hash) { run(db, 'UPDATE staff_codes SET attempts=attempts+1 WHERE user_id=?', u.id); audit(db, { id: u.id }, 'staff.login.failed', 'user', u.id, null, now); bad(); }
+  run(db, 'DELETE FROM staff_codes WHERE user_id=?', u.id); // الرمز يُستعمل مرة واحدة
+  audit(db, { id: u.id }, 'staff.login', 'user', u.id, null, now);
+  return u;
+}
+
+// ساعات استلام وتسليم مركز التجميع: 24 ساعة، أو من وقت إلى وقت. تتحكم بها الإدارة من لوحتها
+const centerHours = (c) => (c.open_24h ? 'يستلم ويسلّم 24 ساعة، كل الأيام' : `يستلم ويسلّم يوميًا من ${c.open_from} إلى ${c.open_to}`);
+export function setCenterHours(db, actor, centerId, d, now) {
+  requireRole(actor, 'manage');
+  const c = one(db, 'SELECT * FROM feed_centers WHERE id=? AND owner_id IS NULL', centerId) ?? fail('NOT_FOUND', 'مركز التجميع غير موجود', 404);
+  if (actor.branch_id != null) need(c.branch_id === actor.branch_id, 'FORBIDDEN', 'هذا المركز يتبع فرعًا آخر.', 403);
+  const all24 = d.open_24h === true, hm = /^([01]\d|2[0-3]):[0-5]\d$/;
+  need(all24 || (hm.test(d.open_from ?? '') && hm.test(d.open_to ?? '') && d.open_from !== d.open_to), 'INVALID', 'حدّد وقت الفتح ووقت الإغلاق.');
+  run(db, 'UPDATE feed_centers SET open_24h=?, open_from=?, open_to=? WHERE id=?', all24 ? 1 : 0, all24 ? null : d.open_from, all24 ? null : d.open_to, centerId);
+  audit(db, actor, 'center.hours', 'feed_center', centerId, { open_24h: all24, open_from: d.open_from ?? null, open_to: d.open_to ?? null, was_24h: !!c.open_24h }, now);
+}
+
+// ───────── الإشعارات ─────────
+export function notify(db, userId, title, body, link, now) {
+  run(db, 'INSERT INTO notifications (user_id,title,body,link,created_at) VALUES (?,?,?,?,?)', userId, title, body ?? null, link ?? null, now);
+  // خارج التطبيق: رسالة نصية لمن وافق عليها. تُسجَّل في صندوق الصادر، ويرسلها مزوّد الرسائل عند ربطه
+  const u = one(db, 'SELECT phone, notify_sms FROM users WHERE id=?', userId);
+  if (u?.phone && u.notify_sms) run(db, "INSERT INTO outbox (user_id,channel,dest,text,created_at) VALUES (?, 'sms', ?,?,?)", userId, u.phone, `حصاد البلد: ${title}${body ? `. ${body}` : ''}`.slice(0, 300), now);
+}
+export function setNotifySms(db, user, on, now) { requireUser(user); run(db, 'UPDATE users SET notify_sms=? WHERE id=?', on ? 1 : 0, user.id); audit(db, user, 'user.notify_sms', 'user', user.id, { on: !!on }, now); }
+export function outboxStats(db, actor) {
+  requireRole(actor, 'staff');
+  return { queued: one(db, "SELECT COUNT(*) n FROM outbox WHERE status='queued'").n, sent: one(db, "SELECT COUNT(*) n FROM outbox WHERE status='sent'").n,
+    recent: all(db, 'SELECT o.id, o.channel, o.text, o.status, o.created_at, u.name FROM outbox o JOIN users u ON u.id=o.user_id ORDER BY o.id DESC LIMIT 20') };
+}
+export function listNotifications(db, user) {
+  requireUser(user);
+  return { unread: one(db, 'SELECT COUNT(*) n FROM notifications WHERE user_id=? AND read_at IS NULL', user.id).n,
+    items: all(db, 'SELECT * FROM notifications WHERE user_id=? ORDER BY id DESC LIMIT 50', user.id) };
+}
+export function readNotifications(db, user, now) { requireUser(user); run(db, 'UPDATE notifications SET read_at=? WHERE user_id=? AND read_at IS NULL', now, user.id); }
+
+// ───────── طلبات الشراء: يطلب المستخدم صنفًا، فيصل طلبه إلى المسجلين من أصحابه، ويختار من عروضهم ─────────
+// من يصله كل طلب: بحسب نوع حسابه
+const REQ_TARGETS = { grain: ['grain_trader'], feed: ['feed_trader'], livestock: ['sheep_trader', 'breeder'], meat: ['butcher', 'sheep_trader', 'breeder'] };
+const REQ_UNITS = { grain: ['ton', 'bag'], feed: ['bag', 'ton'], livestock: ['head'], meat: ['carcass'] };
+const REQ_UNIT_AR = { head: 'رأس', carcass: 'ذبيحة', bag: 'كيس', ton: 'طن' };
+export function createRequest(db, user, d, now) {
+  requireUser(user);
+  need(Object.hasOwn(REQ_TARGETS, d.category), 'INVALID', 'اختر نوع المنتج.');
+  need(REQ_UNITS[d.category].includes(d.unit), 'INVALID', 'الوحدة لا تناسب هذا المنتج.');
+  const product = String(d.product ?? '').trim(), note = String(d.note ?? '').trim().slice(0, 300) || null;
+  need(product.length >= 2 && product.length <= 80, 'INVALID', 'اكتب المنتج المطلوب.');
+  need(isInt(d.quantity_milli) && d.quantity_milli > 0 && (d.unit === 'ton' || d.quantity_milli % 1000 === 0), 'INVALID', 'أدخل كمية صحيحة.');
+  need(d.unit !== 'bag' || (isInt(d.bag_kg) && d.bag_kg > 0 && d.bag_kg <= 100), 'INVALID', 'حدّد وزن الكيس.');
+  need(d.category !== 'livestock' || SPECIES.includes(d.species), 'INVALID', 'اختر نوع المواشي.');
+  need(one(db, 'SELECT id FROM feed_centers WHERE id=? AND owner_id IS NULL AND active=1', d.center_id), 'INVALID', 'اختر مركز التجميع الذي تستلم منه.');
+  need(d.max_price == null || (isInt(d.max_price) && d.max_price > 0), 'INVALID', 'السعر الأقصى غير صحيح.');
+  need(isInt(d.days) && d.days >= 1 && d.days <= 30, 'INVALID', 'مدة الطلب بين يوم و30 يومًا.');
+  need(!d.repeat_weekly || d.days <= 7, 'INVALID', 'الطلب الأسبوعي مدته أسبوع أو أقل.');
+  return tx(db, () => {
+    need(one(db, "SELECT COUNT(*) n FROM requests WHERE user_id=? AND status='open'", user.id).n < 10, 'LIMIT', 'عندك 10 طلبات مفتوحة. أغلق بعضها أولًا.', 429);
+    const id = Number(run(db, 'INSERT INTO requests (user_id,category,species,product,quantity_milli,unit,bag_kg,center_id,max_price,note,expires_at,created_at,repeat_weekly,next_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+      user.id, d.category, d.category === 'livestock' ? d.species : null, product, d.quantity_milli, d.unit, d.unit === 'bag' ? d.bag_kg : null, d.center_id, d.max_price ?? null, note, now + d.days * 24 * 3600 * 1000, now,
+      d.repeat_weekly ? 1 : 0, d.repeat_weekly ? now + 7 * 24 * 3600 * 1000 : null).lastInsertRowid);
+    // يصل الطلب إلى المسجلين من أصحاب هذا الصنف، عدا صاحبه
+    const targets = all(db, `SELECT id FROM users WHERE role='user' AND id<>? AND account_type IN (${REQ_TARGETS[d.category].map(() => '?').join(',')})`, user.id, ...REQ_TARGETS[d.category]);
+    // وموظفو التشغيل يصلهم كل طلب، ليتابعوه أو يورّدوه من مخزون المنصة
+    for (const t of all(db, "SELECT id FROM users WHERE role IN ('ops','admin')")) run(db, 'INSERT INTO notifications (user_id,title,body,link,created_at) VALUES (?,?,?,?,?)', t.id, 'طلب شراء جديد', product, `#/requests/${id}`, now);
+    for (const t of targets) notify(db, t.id, 'طلب شراء جديد', `${product}، ${d.quantity_milli / 1000} ${REQ_UNIT_AR[d.unit]}`, `#/requests/${id}`, now);
+    audit(db, user, 'request.create', 'request', id, { category: d.category, notified: targets.length }, now);
+    return { id, notified: targets.length };
+  });
+}
+const reqRow = (db, r, viewer) => {
+  const mine = viewer && viewer.id === r.user_id, staff = viewer && ROLE.staff.includes(viewer.role);
+  const offers = all(db, 'SELECT o.*, u.name seller_name FROM request_offers o JOIN users u ON u.id=o.seller_id WHERE o.request_id=? ORDER BY o.price, o.id', r.id);
+  return { ...r, buyer_name: one(db, 'SELECT name FROM users WHERE id=?', r.user_id).name, center_name: one(db, 'SELECT name FROM feed_centers WHERE id=?', r.center_id)?.name ?? null,
+    offers_count: offers.filter((o) => o.status !== 'withdrawn').length,
+    // صاحب الطلب والموظفون يرون كل العروض؛ البائع يرى عرضه فقط، فلا يكسر أحد سعر غيره
+    offers: mine || staff ? offers : offers.filter((o) => viewer && o.seller_id === viewer.id) };
+};
+export function expireRequests(db, now) {
+  run(db, "UPDATE requests SET status='expired' WHERE status='open' AND expires_at<=?", now);
+  // الطلب الأسبوعي: حين يحين موعده يُنشر من جديد بالبيانات نفسها، وينتقل التكرار إلى النسخة الجديدة
+  for (const r of all(db, 'SELECT * FROM requests WHERE repeat_weekly=1 AND next_at<=?', now)) {
+    const owner = one(db, 'SELECT * FROM users WHERE id=?', r.user_id);
+    run(db, 'UPDATE requests SET repeat_weekly=0, next_at=NULL WHERE id=?', r.id);
+    try { createRequest(db, owner, { category: r.category, species: r.species, product: r.product, quantity_milli: r.quantity_milli, unit: r.unit, bag_kg: r.bag_kg, center_id: r.center_id, max_price: r.max_price, note: r.note,
+      days: Math.max(1, Math.min(7, Math.round((r.expires_at - r.created_at) / (24 * 3600 * 1000)))), repeat_weekly: true }, r.next_at); }
+    catch (e) { notify(db, r.user_id, 'توقف طلبك الأسبوعي', `${r.product}: ${e.message}`, '#/requests', now); }
+  }
+}
+export function stopRepeat(db, user, id, now) {
+  requireUser(user);
+  const r = one(db, 'SELECT * FROM requests WHERE id=?', id) ?? fail('NOT_FOUND', 'الطلب غير موجود', 404);
+  need(r.user_id === user.id, 'FORBIDDEN', 'ليس طلبك', 403);
+  run(db, 'UPDATE requests SET repeat_weekly=0, next_at=NULL WHERE id=?', id);
+  audit(db, user, 'request.repeat.stop', 'request', id, null, now);
+}
+export function listRequests(db, viewer, { mine } = {}) {
+  if (mine) requireUser(viewer);
+  return all(db, `SELECT * FROM requests ${mine ? 'WHERE user_id=?' : "WHERE status='open'"} ORDER BY id DESC LIMIT 200`, ...(mine ? [viewer.id] : [])).map((r) => reqRow(db, r, viewer));
+}
+export const getRequest = (db, viewer, id) => reqRow(db, one(db, 'SELECT * FROM requests WHERE id=?', id) ?? fail('NOT_FOUND', 'الطلب غير موجود', 404), viewer);
+export function cancelRequest(db, user, id, now) {
+  requireUser(user);
+  const r = one(db, 'SELECT * FROM requests WHERE id=?', id) ?? fail('NOT_FOUND', 'الطلب غير موجود', 404);
+  need(r.user_id === user.id || ROLE.manage.includes(user.role), 'FORBIDDEN', 'ليس طلبك', 403);
+  need(r.status === 'open', 'BAD_STATE', 'الطلب مغلق');
+  run(db, "UPDATE requests SET status='cancelled', repeat_weekly=0, next_at=NULL WHERE id=?", id);
+  for (const o of all(db, "SELECT seller_id FROM request_offers WHERE request_id=? AND status='pending'", id)) notify(db, o.seller_id, 'أُلغي طلب شراء', r.product, `#/requests/${id}`, now);
+  audit(db, user, 'request.cancel', 'request', id, null, now);
+}
+// البائع يقدّم سعره للوحدة عن الكمية كاملة، ويعدّله ما دام الطلب مفتوحًا
+export function offerOnRequest(db, user, id, d, now) {
+  requireUser(user);
+  need(isInt(d.price) && d.price > 0, 'INVALID', 'أدخل سعر الوحدة.');
+  return tx(db, () => {
+    const r = one(db, 'SELECT * FROM requests WHERE id=?', id) ?? fail('NOT_FOUND', 'الطلب غير موجود', 404);
+    need(r.status === 'open' && now < r.expires_at, 'BAD_STATE', 'الطلب مغلق');
+    need(r.user_id !== user.id, 'FORBIDDEN', 'لا تعرض على طلبك', 403);
+    need(r.category !== 'livestock' || LIVESTOCK_SELLERS.includes(user.account_type), 'FORBIDDEN', 'عروض المواشي لتاجر الأغنام أو المربّي.', 403);
+    need(r.max_price == null || d.price <= r.max_price, 'TOO_HIGH', 'السعر أعلى من الحد الذي وضعه صاحب الطلب.');
+    const left = r.quantity_milli - r.filled_milli, qty = d.quantity_milli ?? left; // يعرض الكمية كلها أو جزءًا منها
+    need(isInt(qty) && qty > 0 && qty <= left && (r.unit === 'ton' || qty % 1000 === 0), 'INVALID', `الكمية المتبقية في الطلب ${left / 1000}.`);
+    const note = String(d.note ?? '').trim().slice(0, 200) || null, ex = one(db, 'SELECT * FROM request_offers WHERE request_id=? AND seller_id=?', id, user.id);
+    need(!ex || ex.status !== 'accepted', 'BAD_STATE', 'قُبل عرضك على هذا الطلب.');
+    if (ex) run(db, "UPDATE request_offers SET price=?, quantity_milli=?, note=?, status='pending', created_at=? WHERE id=?", d.price, qty, note, now, ex.id);
+    else run(db, 'INSERT INTO request_offers (request_id,seller_id,price,quantity_milli,note,created_at) VALUES (?,?,?,?,?,?)', id, user.id, d.price, qty, note, now);
+    notify(db, r.user_id, ex ? 'عُدّل عرض على طلبك' : 'عرض جديد على طلبك', `${r.product}: ${(d.price / 100).toLocaleString('en-US')} ${r.currency} لل${REQ_UNIT_AR[r.unit]}`, `#/requests/${id}`, now);
+    audit(db, user, 'request.offer', 'request', id, { price: d.price }, now);
+  });
+}
+export function withdrawOffer(db, user, id, now) {
+  requireUser(user);
+  const o = one(db, "SELECT * FROM request_offers WHERE request_id=? AND seller_id=? AND status='pending'", id, user.id) ?? fail('NOT_FOUND', 'لا عرض لك على هذا الطلب', 404);
+  run(db, "UPDATE request_offers SET status='withdrawn' WHERE id=?", o.id);
+  audit(db, user, 'request.offer.withdraw', 'request', id, null, now);
+}
+// صاحب الطلب يقبل عرضًا أو أكثر حتى تكتمل الكمية. كل قبول يُنشئ أمر تسليم وتسوية كأي بيع في السوق
+export function acceptOffer(db, user, id, offerId, now) {
+  requireUser(user);
+  return tx(db, () => {
+    const r = one(db, 'SELECT * FROM requests WHERE id=?', id) ?? fail('NOT_FOUND', 'الطلب غير موجود', 404);
+    need(r.user_id === user.id, 'FORBIDDEN', 'ليس طلبك', 403);
+    need(r.status === 'open', 'BAD_STATE', 'الطلب مغلق');
+    const o = one(db, "SELECT * FROM request_offers WHERE id=? AND request_id=? AND status='pending'", offerId, id) ?? fail('NOT_FOUND', 'العرض غير متاح', 404);
+    const left = r.quantity_milli - r.filled_milli;
+    need(o.quantity_milli <= left, 'EXCEEDS', `كمية هذا العرض أكبر من المتبقي في طلبك (${left / 1000}). اطلب من البائع تعديلها.`);
+    const basis = r.unit === 'ton' ? 'ton' : r.unit === 'bag' ? 'bag' : 'head';
+    const aid = insertAuction(db, o.seller_id, { mode: 'fixed', title: `${r.product} (طلب رقم ${r.id})`, category: r.category, species: r.species, sex: r.category === 'livestock' ? 'mixed' : undefined,
+      quantity_milli: o.quantity_milli, unit: REQ_UNIT_AR[r.unit], price_basis: basis, bag_weight_kg: r.bag_kg, currency: r.currency, start_price: o.price, duration_ms: 24 * 3600 * 1000,
+      location: 'بحسب البائع', inspection_at: 'عند التسليم في المركز', center_id: r.center_id }, 'sold', now);
+    run(db, 'UPDATE auctions SET sold_milli=quantity_milli WHERE id=?', aid);
+    const total = totalFor(basis, o.price, o.quantity_milli);
+    const oid = Number(run(db, "INSERT INTO orders (auction_id,buyer_id,seller_id,currency,total,quantity_milli,idem_key,commission_bps,status,created_at) VALUES (?,?,?,?,?,?,?,?, 'awaiting_payment', ?)",
+      aid, r.user_id, o.seller_id, r.currency, total, o.quantity_milli, `request:${r.id}:${o.id}`, marketCommission(db), now).lastInsertRowid);
+    const filled = r.filled_milli + o.quantity_milli, done = filled === r.quantity_milli;
+    run(db, 'UPDATE requests SET filled_milli=?, status=?, accepted_offer_id=?, order_id=? WHERE id=?', filled, done ? 'fulfilled' : 'open', o.id, oid, id);
+    run(db, "UPDATE request_offers SET status='accepted', order_id=? WHERE id=?", oid, o.id);
+    notify(db, o.seller_id, 'قُبل عرضك', `${r.product}. سلّم البضاعة لمركز التجميع.`, `#/auctions/${aid}`, now);
+    if (done) { // اكتملت الكمية: الباقون يُبلَّغون
+      const rest = all(db, "SELECT seller_id FROM request_offers WHERE request_id=? AND status='pending'", id);
+      run(db, "UPDATE request_offers SET status='rejected' WHERE request_id=? AND status='pending'", id);
+      for (const x of rest) notify(db, x.seller_id, 'اكتمل الطلب بعروض أخرى', r.product, `#/requests/${id}`, now);
+    }
+    audit(db, user, 'request.accept', 'request', id, { offer_id: o.id, order_id: oid, total, filled_milli: filled }, now);
+    return { order_id: oid, auction_id: aid, total, remaining_milli: r.quantity_milli - filled };
+  });
+}
+
+// ───────── حذف الحساب: يطلبه صاحبه من داخل التطبيق ─────────
+// يُمنع ما دام له التزام مفتوح. عند الحذف تُمحى بياناته الشخصية وتبقى السجلات المكتملة بلا اسم
+export function deletionBlockers(db, user, demo = false) {
+  requireUser(user);
+  const n = (sql, ...p) => one(db, sql, ...p).n, b = [];
+  if (user.role !== 'user') return ['حسابات الموظفين تُحذف من مركز الإدارة.'];
+  if (n("SELECT COUNT(*) n FROM orders WHERE (buyer_id=? OR seller_id=?) AND status IN ('awaiting_weight','awaiting_payment','paid')", user.id, user.id)) b.push('أوامر تسليم لم تكتمل. أكمِل السداد والتسليم أولًا.');
+  if (n("SELECT COUNT(*) n FROM reservations r JOIN opportunities o ON o.id=r.opportunity_id WHERE r.user_id=? AND (r.status='held' OR (r.status='confirmed' AND o.status NOT IN ('distributed','cancelled')))", user.id)) b.push('حصص لم تُوزَّع حصيلتها بعد.');
+  if (n("SELECT COUNT(*) n FROM feed_orders WHERE user_id=? AND status='reserved'", user.id)) b.push('حجوزات في مركز التجميع لم تُستلم. استلمها أو ألغها.');
+  if (n("SELECT COUNT(*) n FROM feed_stock s JOIN feed_centers c ON c.id=s.center_id WHERE c.owner_id=? AND s.bags>0", user.id)) b.push('مخزون باسمك في مركز التجميع. بِعه أو اطلب إرجاعه.');
+  if (n("SELECT COUNT(*) n FROM feed_orders f JOIN feed_stock s ON s.id=f.stock_id JOIN feed_centers c ON c.id=s.center_id WHERE c.owner_id=? AND f.status='reserved'", user.id)) b.push('حجوزات مشترين على مخزونك لم تُستلم بعد.');
+  if (n("SELECT COUNT(*) n FROM auctions a WHERE a.seller_id=? AND a.status='open' AND EXISTS (SELECT 1 FROM bids WHERE auction_id=a.id)", user.id)) b.push('مزاد جارٍ عليه عروض. انتظر إغلاقه.');
+  // الرصيد التجريبي افتراضي فيُصفَّر مع الحذف. في التشغيل الحقيقي يُصرف الرصيد أولًا
+  if (!demo && n('SELECT COUNT(*) n FROM wallets WHERE user_id=? AND balance<>0', user.id)) b.push('في حسابك رصيد. راجع مركز حصاد البلد لصرفه قبل الحذف.');
+  return b;
+}
+export function deleteAccount(db, user, confirm, now, demo = false) {
+  requireUser(user);
+  need(String(confirm ?? '').trim() === 'احذف', 'INVALID', 'للتأكيد اكتب كلمة: احذف');
+  return tx(db, () => {
+    const blockers = deletionBlockers(db, user, demo);
+    need(!blockers.length, 'HAS_OPEN', 'لا يمكن الحذف الآن: ' + blockers.join(' '), 409);
+    for (const r of all(db, "SELECT id, product FROM requests WHERE user_id=? AND status='open'", user.id)) {
+      run(db, "UPDATE requests SET status='cancelled', repeat_weekly=0, next_at=NULL WHERE id=?", r.id);
+      for (const o of all(db, "SELECT seller_id FROM request_offers WHERE request_id=? AND status='pending'", r.id)) notify(db, o.seller_id, 'أُلغي طلب شراء', r.product, `#/requests/${r.id}`, now);
+    }
+    run(db, "UPDATE requests SET repeat_weekly=0, next_at=NULL WHERE user_id=?", user.id);
+    run(db, "UPDATE request_offers SET status='withdrawn' WHERE seller_id=? AND status='pending'", user.id);
+    run(db, "UPDATE auctions SET status='cancelled' WHERE seller_id=? AND status IN ('pending','open')", user.id);
+    for (const t of ['notifications', 'outbox', 'sessions']) run(db, `DELETE FROM ${t} WHERE user_id=?`, user.id);
+    if (demo) run(db, 'UPDATE wallets SET balance=0 WHERE user_id=?', user.id);
+    run(db, "UPDATE users SET name='حساب محذوف', phone=NULL, kind=NULL, account_type=NULL, notify_sms=0, deleted_at=? WHERE id=?", now, user.id);
+    audit(db, user, 'account.delete', 'user', user.id, null, now);
+    return { deleted: true };
+  });
+}
+
+// ───────── المزايدون: من دخل مزادًا يظهر للإدارة باسمه ورقمه للتواصل معه ─────────
+// رقم الجوال بيانات شخصية: للمدير ومسؤول التشغيل فقط، وكل فتح للقائمة يُسجَّل
+export function adminBidders(db, actor, now) {
+  requireRole(actor, 'manage');
+  audit(db, actor, 'bidders.view', 'auction', null, null, now);
+  return all(db, `SELECT a.id auction_id, a.title, a.status, a.currency, a.price_basis, a.ends_at, u.id user_id, u.name, u.phone, u.account_type,
+      COUNT(b.id) bids, MAX(b.amount) top, MAX(b.created_at) last_at,
+      (SELECT bidder_id FROM bids WHERE auction_id=a.id ORDER BY amount DESC, id ASC LIMIT 1) = u.id leading
+    FROM bids b JOIN auctions a ON a.id=b.auction_id JOIN users u ON u.id=b.bidder_id
+    GROUP BY a.id, u.id ORDER BY (a.status='open') DESC, a.ends_at DESC, top DESC LIMIT 500`);
+}
+
+// ───────── صور وفيديوهات العرض: يرفعها البائع أو الإدارة، ويراها كل زائر ─────────
+export const MEDIA = { 'image/jpeg': ['image', '.jpg'], 'image/png': ['image', '.png'], 'image/webp': ['image', '.webp'], 'video/mp4': ['video', '.mp4'], 'video/quicktime': ['video', '.mov'], 'video/webm': ['video', '.webm'] };
+export const MEDIA_LIMITS = { image: { bytes: 8 * 1024 * 1024, count: 8 }, video: { bytes: 60 * 1024 * 1024, count: 2 } };
+// أقصى مدة للفيديو بالثواني، تحددها الإدارة من لوحتها
+export const videoMaxSeconds = (db) => Number(one(db, "SELECT value FROM settings WHERE key='media_video_max_s'")?.value ?? 60);
+export function setVideoMaxSeconds(db, actor, seconds, now) {
+  requireUser(actor);
+  need(actor.role === 'admin', 'FORBIDDEN', 'مدة الفيديو يغيّرها المدير فقط.', 403);
+  need(isInt(seconds) && seconds >= 5 && seconds <= 600, 'INVALID', 'مدة الفيديو بين 5 ثوانٍ و10 دقائق.');
+  const old = videoMaxSeconds(db);
+  run(db, "INSERT INTO settings (key,value) VALUES ('media_video_max_s', ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", String(seconds));
+  audit(db, actor, 'media.video_max.set', 'settings', null, { seconds, old }, now);
+  return { video_max_s: seconds };
+}
+const mediaCount = (db, auctionId, kind) => one(db, 'SELECT COUNT(*) n FROM media WHERE auction_id=? AND kind=?', auctionId, kind).n;
+const mediaGuard = (db, user, a) => need(a.seller_id === user.id || ROLE.manage.includes(user.role), 'FORBIDDEN', 'الصور والفيديو يرفعها صاحب العرض أو الإدارة.', 403);
+export function mediaSlot(db, user, auctionId, mime) {
+  requireUser(user);
+  const a = getAuction(db, auctionId); mediaGuard(db, user, a);
+  need(a.status !== 'cancelled', 'BAD_STATE', 'العرض ملغى');
+  const t = MEDIA[String(mime ?? '').split(';')[0].trim().toLowerCase()] ?? fail('INVALID', 'نوع الملف غير مقبول. الصور JPG أو PNG أو WEBP، والفيديو MP4 أو MOV أو WEBM.');
+  const lim = MEDIA_LIMITS[t[0]];
+  need(mediaCount(db, auctionId, t[0]) < lim.count, 'LIMIT', t[0] === 'image' ? `أقصى عدد للصور ${lim.count}.` : `أقصى عدد للفيديوهات ${lim.count}.`);
+  return { kind: t[0], ext: t[1], mime: Object.keys(MEDIA).find((k) => MEDIA[k] === t), max: lim.bytes, max_s: videoMaxSeconds(db) };
+}
+// الملف يُفحص من بدايته، ولا يُكتفى بما يدّعيه المتصفح
+export function mediaMagicOk(mime, head) {
+  const h = (i, n) => head.subarray(i, i + n).toString('latin1');
+  if (mime === 'image/jpeg') return head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff;
+  if (mime === 'image/png') return h(0, 8) === '\x89PNG\r\n\x1a\n';
+  if (mime === 'image/webp') return h(0, 4) === 'RIFF' && h(8, 4) === 'WEBP';
+  if (mime === 'video/mp4' || mime === 'video/quicktime') return h(4, 4) === 'ftyp';
+  if (mime === 'video/webm') return head[0] === 0x1a && head[1] === 0x45 && head[2] === 0xdf && head[3] === 0xa3;
+  return false;
+}
+export function addMedia(db, user, auctionId, m, now) {
+  return tx(db, () => {
+    need(mediaCount(db, auctionId, m.kind) < MEDIA_LIMITS[m.kind].count, 'LIMIT', 'بلغ العرض أقصى عدد من الملفات.');
+    const status = mediaReview(db) && !ROLE.manage.includes(user.role) ? 'pending' : 'approved';
+    const r = run(db, 'INSERT INTO media (auction_id,kind,mime,size,file,uploaded_by,created_at,status) VALUES (?,?,?,?,?,?,?,?)', auctionId, m.kind, m.mime, m.size, m.file, user.id, now, status);
+    audit(db, user, 'media.add', 'auction', auctionId, { kind: m.kind, size: m.size }, now);
+    return one(db, 'SELECT id, kind, mime, size, file, status FROM media WHERE id=?', Number(r.lastInsertRowid));
+  });
+}
+export function listMedia(db, user, auctionId) {
+  const a = getAuction(db, auctionId);
+  if (a.status === 'pending' || a.status === 'cancelled') need(user && (a.seller_id === user.id || ROLE.staff.includes(user.role)), 'NOT_FOUND', 'المزاد غير موجود', 404); // غير المعتمد لا يُعرض للعموم
+  const inside = !!user && (a.seller_id === user.id || ROLE.staff.includes(user.role)); // غير المعتمد يراه صاحبه والموظفون فقط
+  return all(db, "SELECT id, kind, mime, size, status, '/media/' || file AS url FROM media WHERE auction_id=? ORDER BY (kind='video'), id", auctionId).filter((m) => inside || m.status === 'approved');
+}
+export const mediaByFile = (db, file) => one(db, 'SELECT m.mime, m.file, m.status, a.seller_id FROM media m JOIN auctions a ON a.id=m.auction_id WHERE m.file=?', file);
+export function removeMedia(db, user, id, now) {
+  requireUser(user);
+  const m = one(db, 'SELECT * FROM media WHERE id=?', id) ?? fail('NOT_FOUND', 'الملف غير موجود', 404);
+  mediaGuard(db, user, getAuction(db, m.auction_id));
+  run(db, 'DELETE FROM media WHERE id=?', id);
+  audit(db, user, 'media.remove', 'auction', m.auction_id, { kind: m.kind }, now);
+  return { file: m.file };
+}
+
+// ───────── البيع المستعجل: يُبلَّغ به أقرب المشترين في المنطقة ─────────
+// المواشي تذهب للجزارين، وغيرها لتجار صنفها. القرب بالمنطقة المسجلة لا بالمسافة: القرية، ثم قرى المركز نفسه، ثم المحافظة
+const URGENT_TARGETS = { livestock: ['butcher'], feed: ['feed_trader'], grain: ['grain_trader'] };
+export const TIER = { 1: 'في القرية نفسها', 2: 'في منطقة المركز نفسه', 3: 'في المحافظة نفسها', 4: 'خارج المنطقة أو لم يحدد منطقته' };
+export function setMyLocation(db, user, d, now) {
+  requireUser(user);
+  const gov = d.governorate ? String(d.governorate) : null;
+  need(gov == null || GOVERNORATES.includes(gov), 'INVALID', 'اختر المحافظة من القائمة.');
+  const v = d.village_id == null ? null : one(db, 'SELECT id, center_id FROM transport_villages WHERE id=? AND active=1', d.village_id) ?? fail('INVALID', 'اختر القرية من القائمة.');
+  run(db, 'UPDATE users SET governorate=?, village_id=? WHERE id=?', v ? centerGov(db, v.center_id) ?? gov : gov, v?.id ?? null, user.id);
+  audit(db, user, 'user.location', 'user', user.id, null, now);
+  return one(db, 'SELECT governorate, village_id FROM users WHERE id=?', user.id);
+}
+function rankNearby(db, a) {
+  const types = URGENT_TARGETS[a.category] ?? ['butcher'];
+  const seller = one(db, 'SELECT village_id, governorate FROM users WHERE id=?', a.seller_id);
+  const village = a.origin_village_id ?? seller?.village_id ?? null, gov = centerGov(db, a.center_id) ?? seller?.governorate ?? null;
+  return all(db, `SELECT u.id, u.name, u.phone, u.account_type, u.governorate, u.village_id, v.name village, v.center_id vcenter, v.distance_km
+      FROM users u LEFT JOIN transport_villages v ON v.id=u.village_id
+      WHERE u.role='user' AND u.deleted_at IS NULL AND u.id<>? AND u.account_type IN (${types.map(() => '?').join(',')})`, a.seller_id, ...types)
+    .map((u) => ({ ...u, tier: village && u.village_id === village ? 1 : a.center_id && u.vcenter === a.center_id ? 2 : gov && u.governorate === gov ? 3 : 4 }))
+    .sort((x, y) => x.tier - y.tier || x.id - y.id);
+}
+function notifyUrgent(db, a, now) {
+  const ranked = rankNearby(db, a), near = ranked.filter((u) => u.tier <= 3), to = near.length ? near : ranked; // لا أحد في المنطقة: يُبلَّغ الجميع حتى لا يضيع الطلب
+  const place = [a.location, a.center_id && one(db, 'SELECT name FROM feed_centers WHERE id=?', a.center_id)?.name].filter(Boolean).join('، ');
+  for (const u of to) {
+    if (one(db, 'SELECT 1 FROM urgent_alerts WHERE auction_id=? AND user_id=?', a.id, u.id)) continue;
+    run(db, 'INSERT INTO urgent_alerts (auction_id,user_id,tier,created_at) VALUES (?,?,?,?)', a.id, u.id, u.tier, now);
+    notify(db, u.id, u.tier <= 3 ? 'بيع مستعجل قريب منك' : 'بيع مستعجل', `${a.title}${place ? `، ${place}` : ''}`, `#/auctions/${a.id}`, now);
+  }
+  return to.length;
+}
+// قائمة الأقربين لصاحب العرض وللموظفين. رقم الجوال للمدير ومسؤول التشغيل فقط
+export function nearbyBuyers(db, user, auctionId) {
+  requireUser(user);
+  const a = getAuction(db, auctionId), manage = ROLE.manage.includes(user.role);
+  need(a.seller_id === user.id || ROLE.staff.includes(user.role), 'FORBIDDEN', 'لصاحب العرض والإدارة.', 403);
+  const told = new Map(all(db, 'SELECT user_id, opened_at FROM urgent_alerts WHERE auction_id=?', auctionId).map((r) => [r.user_id, r.opened_at]));
+  return rankNearby(db, a).slice(0, 30).map((u) => ({ id: u.id, name: u.name, account_type: u.account_type, village: u.village, governorate: u.governorate, tier: u.tier, tier_label: TIER[u.tier], notified: told.has(u.id), opened: !!told.get(u.id), phone: manage ? u.phone : undefined }));
+}
+
+// من أُبلغ ببيع مستعجل ثم فتح العرض: يُسجَّل أول فتح، فيعرف البائع والإدارة من اهتم
+export function markUrgentOpened(db, user, auctionId, now) {
+  if (user) run(db, 'UPDATE urgent_alerts SET opened_at=? WHERE auction_id=? AND user_id=? AND opened_at IS NULL', now, auctionId, user.id);
+}
+// صفحة «بيع مستعجل قريب منك»: العروض المستعجلة المفتوحة مرتبة بقربها من منطقة المتصفح
+export function urgentNearMe(db, user) {
+  requireUser(user);
+  const me = one(db, 'SELECT u.village_id, u.governorate, v.center_id vcenter FROM users u LEFT JOIN transport_villages v ON v.id=u.village_id WHERE u.id=?', user.id);
+  return all(db, "SELECT id FROM auctions WHERE urgent=1 AND status='open' AND seller_id<>? ORDER BY created_at DESC", user.id).map((r) => {
+    const a = viewAuction(db, r.id, user), sv = a.origin_village_id ?? one(db, 'SELECT village_id FROM users WHERE id=?', a.seller_id)?.village_id ?? null, gov = centerGov(db, a.center_id);
+    const tier = sv && me.village_id === sv ? 1 : a.center_id && me.vcenter === a.center_id ? 2 : gov && me.governorate === gov ? 3 : 4;
+    return { ...a, bids: undefined, orders: undefined, order: undefined, tier, tier_label: TIER[tier], governorate: gov };
+  }).sort((x, y) => x.tier - y.tier || y.created_at - x.created_at);
+}
+
+// مراجعة الصور والفيديو قبل ظهورها للعموم: يفعّلها المدير أو يوقفها
+export const mediaReview = (db) => (one(db, "SELECT value FROM settings WHERE key='media_review'")?.value ?? '1') === '1';
+export function setMediaReview(db, actor, on, now) {
+  requireUser(actor); need(actor.role === 'admin', 'FORBIDDEN', 'يغيّرها المدير فقط.', 403);
+  run(db, "INSERT INTO settings (key,value) VALUES ('media_review', ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", on ? '1' : '0');
+  audit(db, actor, 'media.review.set', 'settings', null, { on: !!on }, now);
+  return { review: !!on };
+}
+export function approveMedia(db, actor, id, now) {
+  requireRole(actor, 'manage');
+  const m = one(db, 'SELECT * FROM media WHERE id=?', id) ?? fail('NOT_FOUND', 'الملف غير موجود', 404);
+  run(db, "UPDATE media SET status='approved' WHERE id=?", id);
+  audit(db, actor, 'media.approve', 'auction', m.auction_id, { kind: m.kind }, now);
+  return { ok: true };
+}
+export function pendingMedia(db, actor) {
+  requireRole(actor, 'manage');
+  return all(db, "SELECT m.id, m.kind, m.auction_id, a.title, u.name uploader, m.created_at, '/media/' || m.file AS url FROM media m JOIN auctions a ON a.id=m.auction_id JOIN users u ON u.id=m.uploaded_by WHERE m.status='pending' ORDER BY m.id");
+}
+// تقييم البائع بعد التسليم: من المشتري، مرة واحدة لكل أمر
+export const sellerRating = (db, sellerId) => { const r = one(db, 'SELECT COUNT(*) n, AVG(stars) a FROM ratings WHERE seller_id=?', sellerId); return { count: r.n, avg: r.n ? Math.round(r.a * 10) / 10 : null }; };
+export function rateOrder(db, user, orderId, d, now) {
+  requireUser(user);
+  const o = one(db, 'SELECT * FROM orders WHERE id=?', orderId) ?? fail('NOT_FOUND', 'الأمر غير موجود', 404);
+  need(o.buyer_id === user.id, 'FORBIDDEN', 'التقييم لمشتري هذا الأمر.', 403);
+  need(o.status === 'delivered', 'BAD_STATE', 'تقيّم البائع بعد أن تستلم البضاعة.');
+  need(isInt(d.stars) && d.stars >= 1 && d.stars <= 5, 'INVALID', 'اختر من نجمة إلى خمس.');
+  need(!one(db, 'SELECT 1 FROM ratings WHERE order_id=?', orderId), 'DUPLICATE', 'قيّمت هذا الأمر من قبل.', 409);
+  const comment = String(d.comment ?? '').trim().slice(0, 300) || null;
+  run(db, 'INSERT INTO ratings (order_id,seller_id,buyer_id,stars,comment,created_at) VALUES (?,?,?,?,?,?)', orderId, o.seller_id, user.id, d.stars, comment, now);
+  audit(db, user, 'order.rate', 'order', orderId, { stars: d.stars }, now);
+  return sellerRating(db, o.seller_id);
+}
+export const sellerReviews = (db, sellerId) => all(db, 'SELECT stars, comment, created_at FROM ratings WHERE seller_id=? AND comment IS NOT NULL ORDER BY created_at DESC LIMIT 10', sellerId);
+
+// ───────── حسابي: عروضي، بياناتي، وملخص نشاطي ─────────
+export function myListings(db, user) {
+  requireUser(user);
+  return all(db, "SELECT id FROM auctions WHERE seller_id=? AND opportunity_id IS NULL ORDER BY (status='open') DESC, (status='pending') DESC, id DESC LIMIT 100", user.id).map((r) => {
+    const a = viewAuction(db, r.id, user), o = one(db, "SELECT COUNT(*) n, SUM(status='awaiting_weight') w, SUM(status IN ('awaiting_payment','paid')) p, SUM(status='delivered') dl FROM orders WHERE auction_id=? AND status<>'void'", r.id);
+    return { ...a, bids: undefined, orders: undefined, order: undefined, orders_count: o.n, awaiting_weight: o.w ?? 0, in_progress: o.p ?? 0, delivered: o.dl ?? 0 };
+  });
+}
+export function updateProfile(db, user, d, now) {
+  requireUser(user);
+  const name = String(d.name ?? '').trim().replace(/\s+/g, ' ');
+  need(name.length >= 3 && name.length <= 60, 'INVALID', 'اكتب اسمك الكامل.');
+  if (user.role === 'user') {
+    need(Object.hasOwn(ACCOUNT_TYPES, d.account_type), 'INVALID', 'اختر نوع الحساب.');
+    run(db, 'UPDATE users SET name=?, account_type=?, kind=? WHERE id=?', name, d.account_type, ACCOUNT_TYPES[d.account_type], user.id);
+  } else run(db, 'UPDATE users SET name=? WHERE id=?', name, user.id); // نوع حساب الموظف ودوره من مركز الإدارة
+  audit(db, user, 'user.profile', 'user', user.id, { account_type: d.account_type ?? null }, now);
+  return one(db, 'SELECT id, name, account_type, kind FROM users WHERE id=?', user.id);
+}
+export function meSummary(db, user) {
+  requireUser(user);
+  const n = (sql, ...p) => one(db, sql, ...p).n;
+  return {
+    requests: n("SELECT COUNT(*) n FROM requests WHERE user_id=? AND status='open'", user.id),
+    holdings: n("SELECT COUNT(*) n FROM reservations WHERE user_id=? AND status='confirmed'", user.id),
+    to_pay: n("SELECT COUNT(*) n FROM orders WHERE buyer_id=? AND status='awaiting_payment'", user.id),
+    listings: n("SELECT COUNT(*) n FROM auctions WHERE seller_id=? AND opportunity_id IS NULL AND status IN ('pending','open')", user.id),
+    reservations: n("SELECT COUNT(*) n FROM feed_orders WHERE user_id=? AND status='reserved'", user.id),
+  };
+}
+
+// ───────── صفحة السداد ─────────
+// ما يراه المشتري قبل الدفع: السلعة، الإجمالي، التوصيل، المطلوب، ورصيده
+export function orderForPay(db, user, orderId) {
+  requireUser(user);
+  const o = one(db, `SELECT o.*, a.title, a.unit, a.price_basis, a.category, s.name seller_name, b.name buyer_name,
+      (SELECT name FROM feed_centers WHERE id=COALESCE(o.dest_center_id, a.center_id)) center_name, (SELECT name FROM transport_villages WHERE id=o.dest_village_id) dest_village
+    FROM orders o JOIN auctions a ON a.id=o.auction_id JOIN users s ON s.id=o.seller_id JOIN users b ON b.id=o.buyer_id WHERE o.id=?`, orderId);
+  need(o && (o.buyer_id === user.id || ROLE.money.includes(user.role)), 'NOT_FOUND', 'أمر التسوية غير موجود', 404);
+  const due = o.status === 'awaiting_weight' ? null : o.total + o.transport_buyer;
+  return { id: o.id, auction_id: o.auction_id, title: o.title, unit: o.unit, price_basis: o.price_basis, quantity_milli: o.quantity_milli, weight_milli: o.weight_milli, currency: o.currency, status: o.status,
+    total: o.status === 'awaiting_weight' ? null : o.total, transport_buyer: o.transport_buyer, due, seller_name: o.seller_name, buyer_name: o.buyer_name, center_name: o.center_name, dest_village: o.dest_village,
+    balance: balance(db, o.buyer_id, o.currency), mine: o.buyer_id === user.id };
+}
+// الدفع نقدًا في مركز التجميع: المحاسب يستلم المبلغ ويسجّله، فيُقيَّد للمشتري ثم يُسدَّد الأمر في عملية واحدة
+export function payOrderCash(db, actor, orderId, now) {
+  requireRole(actor, 'money');
+  return tx(db, () => {
+    const o = one(db, 'SELECT * FROM orders WHERE id=?', orderId) ?? fail('NOT_FOUND', 'أمر التسوية غير موجود', 404);
+    need(o.status === 'awaiting_payment', 'BAD_STATE', o.status === 'awaiting_weight' ? 'الإجمالي يُحسب بعد تسجيل الوزن.' : 'الأمر ليس بانتظار السداد.');
+    const due = o.total + o.transport_buyer;
+    move(db, { userId: o.buyer_id, currency: o.currency, amount: due, kind: 'cash_in', refType: 'order', refId: o.id, idem: `order:${o.id}:cash`, now });
+    const out = payOrderIn(db, one(db, 'SELECT * FROM users WHERE id=?', o.buyer_id), orderId, now);
+    audit(db, actor, 'order.cash', 'order', o.id, { amount: due }, now);
+    notify(db, o.buyer_id, 'سُجّل دفعك النقدي', `أمر التسليم رقم ${o.id}`, '#/mine', now);
+    notify(db, o.seller_id, 'دفع المشتري ثمن بضاعتك', `أمر التسليم رقم ${o.id}. أحضرها إلى المركز إن لم تكن فيه.`, '#/account/listings', now);
+    return { ...out, cash: due };
+  });
+}

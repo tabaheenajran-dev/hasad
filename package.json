@@ -1,0 +1,13 @@
+{
+  "name": "hasad-albalad",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "حصاد البلد — سوق مزادات وحصص وتوريد للحبوب والأغنام (وضع تجريبي)",
+  "engines": { "node": ">=22.13" },
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning server/server.js",
+    "seed": "node --disable-warning=ExperimentalWarning server/seed.js",
+    "test": "node --disable-warning=ExperimentalWarning --test \"test/*.test.js\""
+  }
+}

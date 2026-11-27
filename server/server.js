@@ -1,0 +1,347 @@
+// خادم حصاد البلد: واجهة برمجية + ملفات الواجهة. الوقت والترتيب والصلاحيات كلها من الخادم.
+import http from 'node:http';
+import { readFile } from 'node:fs/promises';
+import { existsSync, mkdirSync, createWriteStream, createReadStream, statSync, unlinkSync } from 'node:fs';
+import { randomBytes, randomUUID } from 'node:crypto';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { openDb } from './db.js';
+import * as d from './domain.js';
+import { seed } from './seed.js';
+import { videoSeconds } from './video.js';
+import { spawn, spawnSync } from 'node:child_process';
+import { renameSync } from 'node:fs';
+// ضغط الفيديو بعد الرفع: يعمل إن وُجد ffmpeg على الخادم (أو حُدد مساره في HASAD_FFMPEG)، وإلا يُحفظ الملف كما رُفع
+const FFMPEG = (() => { const bin = process.env.HASAD_FFMPEG ?? 'ffmpeg'; if (bin === 'off') return null; try { return spawnSync(bin, ['-version'], { stdio: 'ignore', timeout: 5000 }).status === 0 ? bin : null; } catch { return null; } })();
+function compressVideo(src, dst) { // 720 على الأكثر، H.264 و AAC، وبداية سريعة ليبدأ التشغيل قبل اكتمال التحميل
+  return new Promise((resolve) => {
+    const p = spawn(FFMPEG, ['-y', '-loglevel', 'error', '-i', src, '-vf', "scale='min(1280,iw)':'min(720,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2", '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '28', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '96k', '-movflags', '+faststart', '-f', 'mp4', dst], { stdio: 'ignore' });
+    const t = setTimeout(() => p.kill('SIGKILL'), 180_000);
+    p.on('error', () => { clearTimeout(t); resolve(false); }); p.on('close', (code) => { clearTimeout(t); resolve(code === 0); });
+  });
+}
+
+const ROOT = path.dirname(fileURLToPath(import.meta.url));
+const PUBLIC = path.join(ROOT, '..', 'public');
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.json': 'application/json', '.ttf': 'font/ttf', '.woff2': 'font/woff2', '.webp': 'image/webp', '.png': 'image/png', '.webmanifest': 'application/manifest+json; charset=utf-8' };
+
+export function createApp(db, { clock = () => Date.now(), uploads = process.env.HASAD_UPLOADS || path.join(ROOT, '..', 'uploads') } = {}) {
+  const q = (sql, ...p) => db.prepare(sql).all(...p);
+  const g = (sql, ...p) => db.prepare(sql).get(...p);
+  const DEMO = process.env.HASAD_MODE !== 'live'; // الوضع الحقيقي يُفعَّل صراحةً، ويُغلق فيه الدخول التجريبي
+
+  function housekeeping(now) {
+    d.expireHolds(db, now);
+    d.closeDueAuctions(db, now);
+    d.cancelUnfundedPastDeadline(db, now);
+    d.expireFeedOrders(db, now);
+    d.expireRequests(db, now);
+    d.accrueStorage(db, now);
+  }
+  const isStaff = (u) => !!u && ['admin', 'ops', 'warehouse', 'accountant'].includes(u.role);
+  function currentUser(req) {
+    const m = /(?:^|;\s*)sid=([a-f0-9]{48})/.exec(req.headers.cookie || '');
+    // الجلسة تنتهي على الخادم بعد 7 أيام كما في الكوكي
+    return m ? g('SELECT u.* FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token=? AND s.created_at > ?', m[1], clock() - 7 * 86400_000) ?? null : null;
+  }
+  async function body(req) {
+    const chunks = []; let size = 0;
+    for await (const c of req) { size += c.length; if (size > 64_000) throw new d.AppError('TOO_LARGE', 'الطلب كبير', 413); chunks.push(c); }
+    const raw = Buffer.concat(chunks).toString('utf8'); // فك الترميز بعد التجميع: لا يُكسر حرف عربي بين قطعتين
+    if (!raw) return {};
+    let v;
+    try { v = JSON.parse(raw); } catch { throw new d.AppError('INVALID', 'صيغة الطلب غير صحيحة'); }
+    if (!v || typeof v !== 'object' || Array.isArray(v)) throw new d.AppError('INVALID', 'صيغة الطلب غير صحيحة');
+    return v;
+  }
+  // رفع صورة أو فيديو: الملف يُكتب على القرص مباشرة مع حد للحجم وفحص لبدايته
+  async function uploadMedia(req, auctionId, user, now) {
+    const slot = d.mediaSlot(db, user, auctionId, req.headers['content-type']);
+    const tooBig = () => new d.AppError('TOO_LARGE', slot.kind === 'image' ? 'الصورة أكبر من 8 ميغابايت.' : 'الفيديو أكبر من 60 ميغابايت.', 413);
+    if (+req.headers['content-length'] > slot.max) { req.resume(); throw tooBig(); }
+    mkdirSync(uploads, { recursive: true });
+    const file = randomUUID() + slot.ext, full = path.join(uploads, file), out = createWriteStream(full);
+    let size = 0, head = Buffer.alloc(0), err = null;
+    try {
+      for await (const c of req) {
+        if (err) continue;                                        // نكمل قراءة الطلب دون كتابة ليصل الرد للمتصفح
+        size += c.length;
+        if (head.length < 16) head = Buffer.concat([head, c]).subarray(0, 16);
+        if (size > slot.max) err = tooBig();
+        else if (!out.write(c)) await new Promise((r) => out.once('drain', r));
+      }
+      await new Promise((r) => out.end(r));
+      if (!err && (size < 16 || !d.mediaMagicOk(slot.mime, head))) err = new d.AppError('INVALID', 'الملف لا يطابق نوعه. ارفع صورة أو فيديو صحيحًا.');
+      if (err) throw err;
+      if (slot.kind === 'video') { // المدة تُقرأ من الملف نفسه
+        const secs = videoSeconds(full, slot.mime);
+        if (secs == null) throw new d.AppError('INVALID', 'تعذّرت قراءة مدة الفيديو. ارفعه بصيغة MP4.');
+        if (secs > slot.max_s + 0.5) throw new d.AppError('TOO_LONG', `مدة الفيديو ${Math.ceil(secs)} ثانية، والحد ${slot.max_s} ثانية. قصّه ثم ارفعه.`);
+      }
+      let saved = { mime: slot.mime, size, file };
+      if (slot.kind === 'video' && FFMPEG) { // النسخة المضغوطة تُعتمد إن نجح الضغط وكانت أصغر
+        const small = randomUUID() + '.mp4', sfull = path.join(uploads, small);
+        if (await compressVideo(full, sfull) && existsSync(sfull) && statSync(sfull).size < size && videoSeconds(sfull, 'video/mp4')) { unlinkSync(full); saved = { mime: 'video/mp4', size: statSync(sfull).size, file: small, original_size: size }; }
+        else { try { unlinkSync(sfull); } catch {} }
+      }
+      const row = d.addMedia(db, user, auctionId, { kind: slot.kind, ...saved }, now);
+      return { ...row, original_size: saved.original_size ?? null };
+    } catch (e) { out.destroy(); try { unlinkSync(full); } catch {} throw e; }
+  }
+  function serveMedia(req, res, name) {
+    const row = /^[a-f0-9-]{36}\.(jpg|png|webp|mp4|mov|webm)$/.test(name) ? d.mediaByFile(db, name) : null, full = row && path.join(uploads, row.file);
+    const who = row?.status === 'pending' ? currentUser(req) : null;
+    if (row?.status === 'pending' && !(who && (who.id === row.seller_id || ['admin', 'ops', 'warehouse', 'accountant'].includes(who.role)))) { res.writeHead(404); return res.end('غير موجود'); }
+    if (!row || !existsSync(full)) { res.writeHead(404); return res.end('غير موجود'); }
+    const total = statSync(full).size, h = { 'Content-Type': row.mime, 'X-Content-Type-Options': 'nosniff', 'Content-Disposition': 'inline', 'Accept-Ranges': 'bytes', 'Cache-Control': row.status === 'pending' ? 'private, no-store' : 'public, max-age=86400' };
+    const r = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');            // الفيديو على الهاتف يُطلب مقاطع
+    if (r && (r[1] || r[2])) {
+      const start = r[1] ? +r[1] : Math.max(0, total - +r[2]), end = r[1] && r[2] ? Math.min(+r[2], total - 1) : total - 1;
+      if (start > end || start >= total) { res.writeHead(416, { 'Content-Range': `bytes */${total}` }); return res.end(); }
+      res.writeHead(206, { ...h, 'Content-Range': `bytes ${start}-${end}/${total}`, 'Content-Length': end - start + 1 });
+      return createReadStream(full, { start, end }).pipe(res);
+    }
+    res.writeHead(200, { ...h, 'Content-Length': total });
+    createReadStream(full).pipe(res);
+  }
+  function startSession(res, userId) {
+    const token = randomBytes(24).toString('hex');
+    db.prepare('INSERT INTO sessions (token,user_id,created_at) VALUES (?,?,?)').run(token, userId, clock());
+    res.setHeader('Set-Cookie', `sid=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=604800`);
+  }
+  const wallets = (uid) => q('SELECT currency, balance FROM wallets WHERE user_id=?', uid);
+  const staffOnly = (user) => d.requireRole(user, 'staff');
+
+  // المسارات: [الطريقة، النمط، المعالج]
+  const routes = [
+    ['GET', /^\/api\/me$/, ({ user }) => ({ user: user && { id: user.id, name: user.name, role: user.role, kind: user.kind, account_type: user.account_type, notify_sms: !!user.notify_sms, governorate: user.governorate ?? null, village_id: user.village_id ?? null, branch_id: user.branch_id ?? null, branch: user.branch_id ? g('SELECT name FROM branches WHERE id=?', user.branch_id)?.name : null }, wallets: user ? wallets(user.id) : [] })],
+    ['GET', /^\/api\/demo-users$/, () => !DEMO ? [] : q("SELECT id,name,role,kind,account_type FROM users WHERE role<>'system' AND deleted_at IS NULL ORDER BY id")],
+    ['GET', /^\/api\/account\/delete-check$/, ({ user }) => ({ blockers: d.deletionBlockers(db, user, DEMO) })],
+    ['POST', /^\/api\/account\/delete$/, ({ user, b, now }) => d.deleteAccount(db, user, b.confirm, now, DEMO)],
+    ['POST', /^\/api\/login$/, ({ b, res }) => { // وضع تجريبي: دخول باختيار مستخدم، بلا كلمات مرور
+      if (!DEMO) throw new d.AppError('FORBIDDEN', 'الدخول التجريبي مغلق', 403);
+      const u = g("SELECT * FROM users WHERE id=? AND role<>'system' AND deleted_at IS NULL", b.user_id);
+      if (!u) throw new d.AppError('NOT_FOUND', 'المستخدم غير موجود', 404);
+      startSession(res, u.id);
+      return { ok: true };
+    }],
+    ['POST', /^\/api\/register$/, ({ b, res, now }) => { // في الوضع التجريبي بلا رمز تحقق؛ التشغيل الحقيقي يتطلب رمزًا يصل للجوال
+      if (!DEMO) throw new d.AppError('FORBIDDEN', 'التسجيل يحتاج رمز تحقق يصل للجوال، وهو غير مفعّل بعد', 403);
+      const u = d.registerUser(db, b, now, { demo: DEMO });
+      startSession(res, u.id);
+      return { id: u.id };
+    }],
+    ['POST', /^\/api\/login-phone$/, ({ b, res }) => { // وضع تجريبي فقط: الدخول برقم الجوال وحده غير آمن
+      if (!DEMO) throw new d.AppError('FORBIDDEN', 'الدخول برقم الجوال وحده مغلق في الوضع الحقيقي', 403);
+      startSession(res, d.findUserByPhone(db, b.phone).id); return { ok: true };
+    }],
+    // دخول الموظفين برقم الجوال ورمز. في الوضع التجريبي لا رسائل نصية، فيُعاد الرمز في الرد ليُعرض على الشاشة
+    ['POST', /^\/api\/staff\/code$/, ({ b, now }) => { const r = d.requestStaffCode(db, b.phone, now); return { sent: true, demo_code: DEMO && r.code ? r.code : undefined }; }],
+    ['POST', /^\/api\/staff\/login$/, ({ b, res, now }) => { const u = d.verifyStaffCode(db, b.phone, b.code, now); startSession(res, u.id); return { ok: true, role: u.role }; }],
+    ['GET', /^\/api\/branches$/, ({ user }) => ({ governorates: d.GOVERNORATES, branches: d.listBranches(db, user) })],
+    ['POST', /^\/api\/branches$/, ({ user, b, now }) => ({ id: d.createBranch(db, user, b, now) })],
+    ['POST', /^\/api\/admin\/staff$/, ({ user, b, now }) => ({ id: d.createStaff(db, user, b, now) })],
+    ['POST', /^\/api\/admin\/users\/(\d+)\/branch$/, ({ user, m, b, now }) => d.setUserBranch(db, user, +m[1], b.branch_id, now)],
+    ['POST', /^\/api\/feed\/centers\/(\d+)\/hours$/, ({ user, m, b, now }) => d.setCenterHours(db, user, +m[1], b, now)],
+    ['POST', /^\/api\/feed\/centers\/(\d+)\/branch$/, ({ user, m, b, now }) => d.setCenterBranch(db, user, +m[1], b.branch_id, now)],
+    ['POST', /^\/api\/logout$/, ({ req, res }) => {
+      const m = /sid=([a-f0-9]{48})/.exec(req.headers.cookie || '');
+      if (m) db.prepare('DELETE FROM sessions WHERE token=?').run(m[1]);
+      res.setHeader('Set-Cookie', 'sid=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0');
+      return { ok: true };
+    }],
+
+    // فلتر الحالة (ومنه «بانتظار الاعتماد») للموظفين فقط؛ غيرهم يرى المنشور
+    ['GET', /^\/api\/auctions$/, ({ user, url }) => d.listAuctions(db, user, { status: isStaff(user) ? url.searchParams.get('status') || undefined : undefined })],
+    ['GET', /^\/api\/urgent$/, ({ user }) => ({ items: d.urgentNearMe(db, user), located: !!(user.governorate || user.village_id) })],
+    ['GET', /^\/api\/auctions\/(\d+)$/, ({ user, m, now }) => {
+      const a = d.viewAuction(db, +m[1], user);
+      // غير المعتمد أو الملغى يراه البائع والموظفون فقط
+      if (['pending', 'cancelled'].includes(a.status) && !isStaff(user) && user?.id !== a.seller_id) throw new d.AppError('NOT_FOUND', 'العرض غير موجود', 404);
+      if (a.urgent) d.markUrgentOpened(db, user, a.id, now); return a; }],
+    ['POST', /^\/api\/auctions$/, ({ user, b, now }) => { // كل بيع يُسلَّم من مركز تجميع
+      if (user && !Number.isInteger(b.center_id)) throw new d.AppError('INVALID', 'اختر مركز التجميع الذي يُسلَّم منه.', 400);
+      return { id: d.createAuction(db, user, b, now) };
+    }],
+    ['GET', /^\/api\/auctions\/(\d+)\/nearby$/, ({ user, m }) => d.nearbyBuyers(db, user, +m[1])],
+    ['GET', /^\/api\/me\/listings$/, ({ user }) => d.myListings(db, user)],
+    ['GET', /^\/api\/me\/summary$/, ({ user }) => d.meSummary(db, user)],
+    ['POST', /^\/api\/me\/profile$/, ({ user, b, now }) => d.updateProfile(db, user, b, now)],
+    ['POST', /^\/api\/me\/location$/, ({ user, b, now }) => d.setMyLocation(db, user, b, now)],
+    ['POST', /^\/api\/auctions\/(\d+)\/approve$/, ({ user, m, now }) => d.approveAuction(db, user, +m[1], now)],
+    ['POST', /^\/api\/auctions\/(\d+)\/bid$/, ({ user, m, b, now }) => d.placeBid(db, user, +m[1], b.amount, b.idem, now)],
+    ['POST', /^\/api\/auctions\/(\d+)\/buy$/, ({ user, m, b, now }) => d.buyFixed(db, user, +m[1], b.quantity_milli, b.idem, now)],
+    ['POST', /^\/api\/auctions\/(\d+)\/relist$/, ({ user, m, b, now }) => ({ id: d.relistAuction(db, user, +m[1], b, now) })],
+
+    ['GET', /^\/api\/opportunities$/, ({ user, now }) => d.listOpportunities(db, now, { includeDrafts: !!user && ['admin', 'ops', 'accountant'].includes(user.role) })],
+    ['GET', /^\/api\/opportunities\/(\d+)$/, ({ user, m, now }) => {
+      const o = d.viewOpportunity(db, +m[1], now);
+      if (o.status === 'draft' && !(user && ['admin', 'ops', 'accountant'].includes(user.role))) throw new d.AppError('NOT_FOUND', 'الفرصة غير موجودة', 404);
+      return o;
+    }],
+    ['POST', /^\/api\/opportunities$/, ({ user, b, now }) => ({ id: d.createOpportunity(db, user, b, now) })],
+    ['POST', /^\/api\/opportunities\/(\d+)\/publish$/, ({ user, m, now }) => d.publishOpportunity(db, user, +m[1], now)],
+    ['POST', /^\/api\/opportunities\/(\d+)\/cancel$/, ({ user, m, now }) => { d.requireRole(user, 'manage'); return d.cancelOpportunity(db, user, +m[1], now); }],
+    ['POST', /^\/api\/opportunities\/(\d+)\/reserve$/, ({ user, m, b, now }) => d.reserveShares(db, user, +m[1], b.shares, b.idem, now)],
+    ['POST', /^\/api\/reservations\/(\d+)\/confirm$/, ({ user, m, now }) => d.confirmReservation(db, user, +m[1], now)],
+    ['POST', /^\/api\/opportunities\/(\d+)\/purchase$/, ({ user, m, b, now }) => d.purchaseAsset(db, user, +m[1], b, now)],
+    ['POST', /^\/api\/opportunities\/(\d+)\/hold$/, ({ user, m, b, now }) => d.startHolding(db, user, +m[1], b.note, now)],
+    ['POST', /^\/api\/opportunities\/(\d+)\/list$/, ({ user, m, b, now }) => ({ id: d.listOpportunityForSale(db, user, +m[1], b, now) })],
+    ['POST', /^\/api\/opportunities\/(\d+)\/expenses$/, ({ user, m, b, now }) => d.addExpense(db, user, +m[1], b.label, b.amount, b.idem, now)],
+    ['POST', /^\/api\/opportunities\/(\d+)\/distribute$/, ({ user, m, now }) => d.distribute(db, user, +m[1], now)],
+    ['GET', /^\/api\/portfolio$/, ({ user, now }) => { if (!user) throw new d.AppError('UNAUTHENTICATED', 'سجّل الدخول أولًا', 401); return d.portfolio(db, user.id, now); }],
+
+    // النقل: التعرفة علنية ليراها البائع والمشتري قبل القرار، والتعديل للمدير والمحاسب
+    // طلبات الشراء والإشعارات
+    ['GET', /^\/api\/requests$/, ({ user, url }) => d.listRequests(db, user, { mine: url.searchParams.get('mine') === '1' })],
+    ['POST', /^\/api\/requests$/, ({ user, b, now }) => d.createRequest(db, user, b, now)],
+    ['GET', /^\/api\/requests\/(\d+)$/, ({ user, m }) => d.getRequest(db, user, +m[1])],
+    ['POST', /^\/api\/requests\/(\d+)\/cancel$/, ({ user, m, now }) => d.cancelRequest(db, user, +m[1], now)],
+    ['POST', /^\/api\/requests\/(\d+)\/offer$/, ({ user, m, b, now }) => d.offerOnRequest(db, user, +m[1], b, now)],
+    ['POST', /^\/api\/requests\/(\d+)\/withdraw$/, ({ user, m, now }) => d.withdrawOffer(db, user, +m[1], now)],
+    ['POST', /^\/api\/requests\/(\d+)\/accept$/, ({ user, m, b, now }) => d.acceptOffer(db, user, +m[1], b.offer_id, now)],
+    ['POST', /^\/api\/requests\/(\d+)\/stop-repeat$/, ({ user, m, now }) => d.stopRepeat(db, user, +m[1], now)],
+    ['POST', /^\/api\/notifications\/sms$/, ({ user, b, now }) => d.setNotifySms(db, user, !!b.on, now)],
+    ['GET', /^\/api\/admin\/outbox$/, ({ user }) => d.outboxStats(db, user)],
+    ['GET', /^\/api\/notifications$/, ({ user }) => d.listNotifications(db, user)],
+    ['POST', /^\/api\/notifications\/read$/, ({ user, now }) => d.readNotifications(db, user, now)],
+    ['GET', /^\/api\/transport$/, ({ user }) => ({ ...d.transportSettings(db), modes: d.TRANSPORT_MODES, villages: d.listVillages(db, !!user && ['admin', 'accountant'].includes(user.role)), routes: d.listRoutes(db, !!user && ['admin', 'accountant'].includes(user.role)), governorates: d.GOVERNORATES,
+      centers: q('SELECT c.id, c.name, b.governorate FROM feed_centers c LEFT JOIN branches b ON b.id=c.branch_id WHERE c.owner_id IS NULL AND c.active=1 ORDER BY c.id') })],
+    ['POST', /^\/api\/transport\/routes$/, ({ user, b, now }) => ({ id: d.saveRoute(db, user, b, now) })],
+    ['POST', /^\/api\/transport\/settings$/, ({ user, b, now }) => d.setTransportSettings(db, user, b, now)],
+    ['POST', /^\/api\/transport\/villages$/, ({ user, b, now }) => ({ id: d.saveVillage(db, user, b, now) })],
+    ['POST', /^\/api\/orders\/(\d+)\/delivery$/, ({ user, m, b, now }) => d.setOrderDelivery(db, user, +m[1], b.village_id, now, b.center_id)],
+    ['POST', /^\/api\/orders\/(\d+)\/arrived$/, ({ user, m, now }) => d.recordArrival(db, user, +m[1], now)],
+    ['GET', /^\/api\/orders$/, ({ user, now }) => {
+      if (!user) throw new d.AppError('UNAUTHENTICATED', 'سجّل الدخول أولًا', 401);
+      const staff = ['admin', 'ops', 'warehouse', 'accountant'].includes(user.role);
+      return q(`SELECT o.*, a.title, a.category, a.center_id, (SELECT name FROM transport_villages WHERE id=o.dest_village_id) dest_village, (SELECT name FROM feed_centers WHERE id=o.dest_center_id) dest_center, a.quantity_milli lot_milli, a.price_basis, a.start_price unit_price, b.name buyer_name, (SELECT stars FROM ratings WHERE order_id=o.id) my_stars, s.name seller_name FROM orders o JOIN auctions a ON a.id=o.auction_id
+        JOIN users b ON b.id=o.buyer_id JOIN users s ON s.id=o.seller_id ${staff ? '' : 'WHERE o.buyer_id=?1 OR o.seller_id=?1'} ORDER BY o.id DESC`, ...(staff ? [] : [user.id]))
+        // رسم الإيواء المستحق حتى الآن، ليراه المشتري قبل أن يأتي
+        .map((o) => (o.status === 'delivered' || o.arrived_at == null ? o : { ...o, boarding_due: d.boardingFor(db, o, { category: o.category, price_basis: o.price_basis, quantity_milli: o.lot_milli }, now) }));
+    }],
+    ['POST', /^\/api\/orders\/(\d+)\/weight$/, ({ user, m, b, now }) => d.recordOrderWeight(db, user, +m[1], b.weight_milli, now)],
+    ['GET', /^\/api\/market\/commission$/, ({ user }) => { // النسبة المخفية لا تُرسل لغير الموظفين
+      const visible = d.marketCommissionVisible(db), staff = !!user && ['admin', 'ops', 'warehouse', 'accountant'].includes(user.role);
+      return { visible, bps: visible || staff ? d.marketCommission(db) : null };
+    }],
+    ['GET', /^\/api\/fx$/, ({ user }) => { // السعر المخفي لا يُرسل لغير الموظفين
+      const f = d.fxRate(db); return f.visible || ['admin', 'ops', 'warehouse', 'accountant'].includes(user?.role) ? f : { rate: null, at: null, visible: false };
+    }],
+    ['POST', /^\/api\/fx$/, ({ user, b, now }) => d.setFxRate(db, user, b.rate, now, b.visible)],
+    ['GET', /^\/api\/admin\/fx$/, ({ user }) => d.fxHistory(db, user)],
+    ['POST', /^\/api\/market\/commission$/, ({ user, b, now }) => d.setMarketCommission(db, user, b.bps, now, b.visible)],
+    ['GET', /^\/api\/orders\/(\d+)\/pay$/, ({ user, m }) => d.orderForPay(db, user, +m[1])],
+    ['POST', /^\/api\/orders\/(\d+)\/cash$/, ({ user, m, now }) => d.payOrderCash(db, user, +m[1], now)],
+    ['POST', /^\/api\/orders\/(\d+)\/pay$/, ({ user, m, now }) => d.payOrder(db, user, +m[1], now)],
+    ['POST', /^\/api\/orders\/(\d+)\/deliver$/, ({ user, m, now }) => d.markDelivered(db, user, +m[1], now)],
+    ['POST', /^\/api\/orders\/(\d+)\/void$/, ({ user, m, now }) => d.voidUnpaidOrder(db, user, +m[1], now)],
+
+    ['GET', /^\/api\/shipments$/, ({ user }) => d.listShipments(db, user)],
+    ['POST', /^\/api\/shipments$/, ({ user, b, now }) => ({ id: d.createShipment(db, user, b, now) })],
+    ['POST', /^\/api\/shipments\/(\d+)\/reserve$/, ({ user, m, b, now }) => d.reserveShipment(db, user, +m[1], b.qty_milli, b.source, now)],
+    ['POST', /^\/api\/shipments\/(\d+)\/receive$/, ({ user, m, b, now }) => d.receiveShipment(db, user, +m[1], b, now)],
+    ['POST', /^\/api\/shipments\/(\d+)\/deliver$/, ({ user, m, b, now }) => d.deliverShipment(db, user, +m[1], b.qty_milli, now)],
+    ['GET', /^\/api\/feed\/centers$/, () => d.listFeedCenters(db)],
+    ['POST', /^\/api\/feed\/centers$/, ({ user, b, now }) => ({ id: d.createFeedCenter(db, user, b, now) })],
+    ['POST', /^\/api\/feed\/stock$/, ({ user, b, now }) => d.stockFeed(db, user, b, now)],
+    ['POST', /^\/api\/feed\/stock\/(\d+)\/reserve$/, ({ user, m, b, now }) => d.reserveFeed(db, user, +m[1], b.bags, b.idem, now)],
+    ['GET', /^\/api\/feed\/commissions$/, ({ user }) => ({ ...d.feedSettings(db), centers: d.feedCommissions(db, user) })],
+    ['GET', /^\/api\/feed\/settings$/, () => d.feedSettings(db)],
+    ['POST', /^\/api\/feed\/settings$/, ({ user, b, now }) => d.setFeedSettings(db, user, b, now)],
+    ['POST', /^\/api\/feed\/stock\/(\d+)\/return$/, ({ user, m, b, now }) => d.returnFeed(db, user, +m[1], b.qty, b.note, now)],
+    ['GET', /^\/api\/feed\/orders\/(\d+)$/, ({ user, m }) => d.getFeedOrder(db, user, +m[1])],
+    ['GET', /^\/api\/feed\/payouts\/(\d+)$/, ({ user, m }) => d.getFeedPayout(db, user, +m[1])],
+    ['POST', /^\/api\/feed\/commission-default$/, ({ user, b, now }) => d.setDefaultFeedCommission(db, user, b.bps, now)],
+    ['POST', /^\/api\/feed\/centers\/(\d+)\/commission$/, ({ user, m, b, now }) => d.setCenterCommission(db, user, +m[1], b.bps, now)],
+    ['POST', /^\/api\/feed\/centers\/(\d+)\/settle$/, ({ user, m, now }) => d.settleFeedCommission(db, user, +m[1], now)],
+    ['GET', /^\/api\/feed\/orders$/, ({ user }) => d.listFeedOrders(db, user)],
+    ['POST', /^\/api\/feed\/orders\/(\d+)\/(picked_up|cancelled)$/, ({ user, m, now }) => d.setFeedOrder(db, user, +m[1], m[2], now)],
+    ['GET', /^\/api\/production$/, ({ user }) => d.listProduction(db, user)],
+    ['POST', /^\/api\/production\/(\d+)\/record$/, ({ user, m, b, now }) => d.recordProduction(db, user, +m[1], b.bags, now)],
+
+    ['POST', /^\/api\/demo\/topup$/, ({ user, b, now }) => { // أرصدة افتراضية فقط
+      if (!DEMO) throw new d.AppError('FORBIDDEN', 'الرصيد التجريبي مغلق في الوضع الحقيقي', 403);
+      if (!user) throw new d.AppError('UNAUTHENTICATED', 'سجّل الدخول أولًا', 401);
+      if (!['USD', 'SYP'].includes(b.currency) || !Number.isSafeInteger(b.amount) || b.amount <= 0 || b.amount > 100_000_00) throw new d.AppError('INVALID', 'مبلغ غير صحيح');
+      d.topUpDemo(db, user.id, b.currency, b.amount, String(b.idem), now);
+      return { wallets: wallets(user.id) };
+    }],
+    ['GET', /^\/api\/admin\/stats$/, ({ user, now }) => d.adminStats(db, user, now)],
+    ['GET', /^\/api\/media\/settings$/, () => ({ video_max_s: d.videoMaxSeconds(db), review: d.mediaReview(db), compress: !!FFMPEG })],
+    ['POST', /^\/api\/media\/review$/, ({ user, b, now }) => d.setMediaReview(db, user, !!b.on, now)],
+    ['POST', /^\/api\/media\/(\d+)\/approve$/, ({ user, m, now }) => d.approveMedia(db, user, +m[1], now)],
+    ['GET', /^\/api\/admin\/media$/, ({ user }) => d.pendingMedia(db, user)],
+    ['POST', /^\/api\/orders\/(\d+)\/rate$/, ({ user, m, b, now }) => d.rateOrder(db, user, +m[1], b, now)],
+    ['GET', /^\/api\/sellers\/(\d+)\/reviews$/, ({ m }) => ({ rating: d.sellerRating(db, +m[1]), reviews: d.sellerReviews(db, +m[1]) })],
+    ['POST', /^\/api\/media\/settings$/, ({ user, b, now }) => d.setVideoMaxSeconds(db, user, b.video_max_s, now)],
+    ['GET', /^\/api\/auctions\/(\d+)\/media$/, ({ user, m }) => d.listMedia(db, user, +m[1])],
+    ['POST', /^\/api\/media\/(\d+)\/delete$/, ({ user, m, now }) => { const r = d.removeMedia(db, user, +m[1], now); try { unlinkSync(path.join(uploads, r.file)); } catch {} return { ok: true }; }],
+    ['GET', /^\/api\/admin\/bidders$/, ({ user, now }) => d.adminBidders(db, user, now)],
+    ['GET', /^\/api\/admin\/users$/, ({ user }) => d.adminUsers(db, user)],
+    ['POST', /^\/api\/admin\/users\/(\d+)\/role$/, ({ user, m, b, now }) => d.setUserRole(db, user, +m[1], b.role, now)],
+    ['GET', /^\/api\/admin\/listings$/, ({ user }) => d.adminListings(db, user)],
+    ['POST', /^\/api\/auctions\/(\d+)\/reject$/, ({ user, m, b, now }) => d.rejectAuction(db, user, +m[1], b?.reason, now)],
+    ['GET', /^\/api\/admin\/overview$/, ({ user, now }) => {
+      staffOnly(user);
+      return {
+        pending_auctions: d.listAuctions(db, user, { status: 'pending' }),
+        opportunities: d.listOpportunities(db, now, { includeDrafts: true }),
+        holders: q(`SELECT r.opportunity_id, u.name, SUM(r.shares) shares FROM reservations r JOIN users u ON u.id=r.user_id
+          WHERE r.status='confirmed' GROUP BY r.opportunity_id, r.user_id ORDER BY r.opportunity_id, shares DESC`),
+        audit: q('SELECT l.*, u.name actor FROM audit_log l LEFT JOIN users u ON u.id=l.actor_id ORDER BY l.id DESC LIMIT 200'),
+        escrow: wallets(d.ESCROW_ID), revenue: wallets(d.REVENUE_ID),
+      };
+    }],
+  ];
+
+  return http.createServer(async (req, res) => {
+    const url = new URL(req.url, 'http://x');
+    const now = clock();
+    try {
+      if (req.method === 'GET' && url.pathname.startsWith('/media/')) return serveMedia(req, res, url.pathname.slice(7));
+      const up = req.method === 'POST' && /^\/api\/auctions\/(\d+)\/media$/.exec(url.pathname);
+      if (up) {
+        const data = await uploadMedia(req, +up[1], currentUser(req), now);
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+        return res.end(JSON.stringify({ ok: true, now, data }));
+      }
+      if (url.pathname.startsWith('/api/')) {
+        housekeeping(now);
+        for (const [method, re, handler] of routes) {
+          const m = re.exec(url.pathname);
+          if (!m || method !== req.method) continue;
+          const user = currentUser(req);
+          const b = req.method === 'POST' ? await body(req) : {};
+          const data = handler({ req, res, url, m, b, user, now });
+          res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+          return res.end(JSON.stringify({ ok: true, now, data: data ?? null }));
+        }
+        throw new d.AppError('NOT_FOUND', 'المسار غير موجود', 404);
+      }
+      // ملفات الواجهة
+      const rel = url.pathname === '/' ? 'index.html' : url.pathname.slice(1);
+      const file = path.normalize(path.join(PUBLIC, rel));
+      if (!file.startsWith(PUBLIC + path.sep) || !existsSync(file)) { res.writeHead(404); return res.end('غير موجود'); }
+      res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', 'Cache-Control': file.includes(`${path.sep}assets${path.sep}`) ? 'public, max-age=86400' : 'no-cache' });
+      res.end(await readFile(file));
+    } catch (e) {
+      const known = e instanceof d.AppError;
+      if (!known) console.error(e);
+      res.writeHead(known ? e.status : 500, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({ ok: false, now, code: known ? e.code : 'SERVER_ERROR', message: known ? e.message : 'خطأ في الخادم' }));
+    }
+  });
+}
+
+// تشغيل مباشر
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const dbPath = process.env.HASAD_DB || path.join(ROOT, '..', 'hasad-demo.sqlite');
+  const fresh = !existsSync(dbPath);
+  const db = openDb(dbPath);
+  if (fresh) seed(db, Date.now());
+  const app = createApp(db);
+  setInterval(() => { try { const n = Date.now(); d.closeDueAuctions(db, n); d.cancelUnfundedPastDeadline(db, n); } catch (e) { console.error(e); } }, 5000).unref();
+  const port = +(process.env.PORT || 3000);
+  app.listen(port, () => console.log(`حصاد البلد (وضع تجريبي) يعمل على http://localhost:${port}`));
+}

@@ -1,0 +1,431 @@
+// نموذج البيانات: قاعدة علائقية واحدة مشتركة. كل المبالغ أعداد صحيحة بالوحدة الصغرى (سنت/قرش).
+import { DatabaseSync } from 'node:sqlite';
+
+export const SCHEMA = `
+PRAGMA foreign_keys = ON;
+
+CREATE TABLE IF NOT EXISTS users (
+  id INTEGER PRIMARY KEY,
+  name TEXT NOT NULL,
+  phone TEXT UNIQUE,
+  role TEXT NOT NULL CHECK (role IN ('user','warehouse','ops','accountant','admin','system')),
+  kind TEXT,
+  -- نوع الحساب عند التسجيل: تاجر علف، تاجر حبوب، تاجر أغنام، جزار، مشتري
+  account_type TEXT CHECK (account_type IN ('feed_trader','grain_trader','sheep_trader','breeder','butcher','buyer')),
+  notify_sms INTEGER NOT NULL DEFAULT 1,          -- يوافق على رسائل نصية بالطلبات والعروض
+  deleted_at INTEGER,                             -- حذف صاحبه حسابه: تُمحى بياناته وتبقى السجلات المكتملة بلا اسم
+  branch_id INTEGER,                              -- فرع الموظف؛ فارغ = الإدارة العامة
+  created_at INTEGER
+);
+-- فروع الإدارة في المحافظات
+CREATE TABLE IF NOT EXISTS branches (
+  id INTEGER PRIMARY KEY,
+  name TEXT NOT NULL UNIQUE, governorate TEXT NOT NULL,
+  address TEXT, phone TEXT,
+  active INTEGER NOT NULL DEFAULT 1, created_at INTEGER NOT NULL
+);
+-- قرى النقل التابعة لكل مركز تجميع، وتعرفتها. الإدارة تختار أساس الحساب: بالوحدة للقرية، بالكيلومتر، أو بالنقلة
+CREATE TABLE IF NOT EXISTS transport_villages (
+  id INTEGER PRIMARY KEY,
+  name TEXT NOT NULL, center_id INTEGER NOT NULL REFERENCES feed_centers(id),
+  fee_head INTEGER NOT NULL DEFAULT 0, fee_bag INTEGER NOT NULL DEFAULT 0, fee_ton INTEGER NOT NULL DEFAULT 0,
+  distance_km INTEGER NOT NULL DEFAULT 0, fee_trip INTEGER NOT NULL DEFAULT 0,
+  active INTEGER NOT NULL DEFAULT 1, created_at INTEGER NOT NULL,
+  UNIQUE (name, center_id)
+);
+-- النقل بين المحافظات: تعرفة لكل خط بين محافظتين، بالأسس الثلاثة نفسها
+CREATE TABLE IF NOT EXISTS transport_routes (
+  id INTEGER PRIMARY KEY,
+  from_gov TEXT NOT NULL, to_gov TEXT NOT NULL,
+  fee_head INTEGER NOT NULL DEFAULT 0, fee_bag INTEGER NOT NULL DEFAULT 0, fee_ton INTEGER NOT NULL DEFAULT 0,
+  distance_km INTEGER NOT NULL DEFAULT 0, fee_trip INTEGER NOT NULL DEFAULT 0,
+  active INTEGER NOT NULL DEFAULT 1, created_at INTEGER NOT NULL,
+  UNIQUE (from_gov, to_gov)
+);
+-- طلبات الشراء: جزار أو أي مستخدم يطلب منتجًا، فيصل الطلب إلى المسجلين من أصحاب هذا الصنف ليقدّموا عروضهم
+CREATE TABLE IF NOT EXISTS requests (
+  id INTEGER PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  category TEXT NOT NULL CHECK (category IN ('grain','feed','livestock','meat')),
+  species TEXT, product TEXT NOT NULL,
+  quantity_milli INTEGER NOT NULL CHECK (quantity_milli > 0),
+  unit TEXT NOT NULL CHECK (unit IN ('head','carcass','bag','ton')), bag_kg INTEGER,
+  center_id INTEGER NOT NULL REFERENCES feed_centers(id),
+  max_price INTEGER, currency TEXT NOT NULL DEFAULT 'USD', note TEXT,
+  status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','fulfilled','cancelled','expired')),
+  accepted_offer_id INTEGER, order_id INTEGER,
+  filled_milli INTEGER NOT NULL DEFAULT 0,        -- ما قُبل من الكمية حتى الآن، من بائع أو أكثر
+  repeat_weekly INTEGER NOT NULL DEFAULT 0, next_at INTEGER, -- طلب يتكرر كل أسبوع حتى يوقفه صاحبه
+  expires_at INTEGER NOT NULL, created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS request_offers (
+  id INTEGER PRIMARY KEY,
+  request_id INTEGER NOT NULL REFERENCES requests(id),
+  seller_id INTEGER NOT NULL REFERENCES users(id),
+  price INTEGER NOT NULL CHECK (price > 0),
+  quantity_milli INTEGER NOT NULL CHECK (quantity_milli > 0), -- ما يستطيع البائع توريده من الكمية
+  order_id INTEGER,
+  note TEXT,
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','accepted','rejected','withdrawn')),
+  created_at INTEGER NOT NULL,
+  UNIQUE (request_id, seller_id)
+);
+-- إشعارات داخل التطبيق
+CREATE TABLE IF NOT EXISTS notifications (
+  id INTEGER PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  title TEXT NOT NULL, body TEXT, link TEXT,
+  read_at INTEGER, created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS notif_user ON notifications(user_id, read_at);
+-- صندوق الرسائل الصادرة خارج التطبيق (رسالة نصية أو تنبيه هاتف): تُسجَّل هنا ويرسلها المزوّد عند ربطه
+CREATE TABLE IF NOT EXISTS outbox (
+  id INTEGER PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id), channel TEXT NOT NULL CHECK (channel IN ('sms','push')),
+  dest TEXT, text TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'queued' CHECK (status IN ('queued','sent','failed')),
+  created_at INTEGER NOT NULL, sent_at INTEGER
+);
+-- رمز دخول الموظف: يُحفظ مجزَّأً، بمدة ومحاولات محدودة
+CREATE TABLE IF NOT EXISTS staff_codes (
+  user_id INTEGER PRIMARY KEY REFERENCES users(id),
+  code_hash TEXT NOT NULL, expires_at INTEGER NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0, sent_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS sessions (
+  token TEXT PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS wallets (
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  currency TEXT NOT NULL,
+  balance INTEGER NOT NULL DEFAULT 0 CHECK (balance >= 0),
+  PRIMARY KEY (user_id, currency)
+);
+-- دفتر الحركات: كل حركة مالية مرة واحدة فقط (مفتاح عدم التكرار فريد)
+CREATE TABLE IF NOT EXISTS ledger (
+  id INTEGER PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  currency TEXT NOT NULL,
+  amount INTEGER NOT NULL,
+  kind TEXT NOT NULL,
+  ref_type TEXT, ref_id INTEGER,
+  idem_key TEXT NOT NULL UNIQUE,
+  created_at INTEGER NOT NULL
+);
+-- الدفعة/الأصل: دفعة حبوب مرقمة أو قطيع موثق
+CREATE TABLE IF NOT EXISTS assets (
+  id INTEGER PRIMARY KEY,
+  code TEXT NOT NULL UNIQUE,
+  kind TEXT NOT NULL CHECK (kind IN ('grain','sheep','feed','other')),
+  title TEXT NOT NULL,
+  quantity_milli INTEGER NOT NULL,
+  unit TEXT NOT NULL,
+  location TEXT,
+  owner_type TEXT NOT NULL CHECK (owner_type IN ('platform','farmer','participants')),
+  owner_user_id INTEGER REFERENCES users(id),
+  status TEXT NOT NULL DEFAULT 'planned'
+    CHECK (status IN ('planned','purchased','holding','listed','sold')),
+  weight_gross_kg INTEGER, weight_tare_kg INTEGER, weight_net_kg INTEGER,
+  inspection TEXT,
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS opportunities (
+  id INTEGER PRIMARY KEY,
+  asset_id INTEGER NOT NULL REFERENCES assets(id),
+  title TEXT NOT NULL,
+  description TEXT,
+  currency TEXT NOT NULL,
+  asset_cost INTEGER NOT NULL,
+  shares_total INTEGER NOT NULL CHECK (shares_total > 0),
+  share_price INTEGER NOT NULL CHECK (share_price > 0),
+  est_expenses INTEGER NOT NULL DEFAULT 0,
+  est_sale INTEGER,
+  fee_bps INTEGER NOT NULL DEFAULT 0,
+  manager TEXT, sale_method TEXT, distribution_rule TEXT, if_not_funded TEXT,
+  funding_deadline INTEGER NOT NULL,
+  status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN
+    ('draft','open','funded','asset_purchased','holding','listed','sold','distributed','cancelled')),
+  sale_amount INTEGER,
+  created_at INTEGER NOT NULL
+);
+-- أصل واحد لا يُخصَّص لفرصتين نشطتين
+CREATE UNIQUE INDEX IF NOT EXISTS one_active_opp_per_asset ON opportunities(asset_id)
+  WHERE status NOT IN ('cancelled','distributed');
+CREATE TABLE IF NOT EXISTS opportunity_events (
+  id INTEGER PRIMARY KEY,
+  opportunity_id INTEGER NOT NULL REFERENCES opportunities(id),
+  status TEXT NOT NULL, note TEXT, at INTEGER NOT NULL
+);
+-- الحصص: حجز مؤقت ثم مشاركة مؤكدة
+CREATE TABLE IF NOT EXISTS reservations (
+  id INTEGER PRIMARY KEY,
+  opportunity_id INTEGER NOT NULL REFERENCES opportunities(id),
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  shares INTEGER NOT NULL CHECK (shares > 0),
+  status TEXT NOT NULL CHECK (status IN ('held','confirmed','expired','refunded')),
+  expires_at INTEGER NOT NULL,
+  idem_key TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  UNIQUE (user_id, idem_key)
+);
+CREATE TABLE IF NOT EXISTS expenses (
+  id INTEGER PRIMARY KEY,
+  opportunity_id INTEGER NOT NULL REFERENCES opportunities(id),
+  kind TEXT NOT NULL CHECK (kind IN ('expense','platform_fee')),
+  label TEXT NOT NULL,
+  amount INTEGER NOT NULL CHECK (amount >= 0),
+  idem_key TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  UNIQUE (opportunity_id, idem_key)
+);
+-- رسوم المنصة تُسجَّل مرة واحدة لكل فرصة
+CREATE UNIQUE INDEX IF NOT EXISTS one_fee_per_opp ON expenses(opportunity_id) WHERE kind = 'platform_fee';
+CREATE TABLE IF NOT EXISTS distributions (
+  id INTEGER PRIMARY KEY,
+  opportunity_id INTEGER NOT NULL REFERENCES opportunities(id),
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  shares INTEGER NOT NULL, cost INTEGER NOT NULL, payout INTEGER NOT NULL,
+  created_at INTEGER NOT NULL,
+  UNIQUE (opportunity_id, user_id)
+);
+CREATE TABLE IF NOT EXISTS auctions (
+  id INTEGER PRIMARY KEY,
+  seller_id INTEGER NOT NULL REFERENCES users(id),
+  asset_id INTEGER REFERENCES assets(id),
+  opportunity_id INTEGER REFERENCES opportunities(id),
+  relisted_from INTEGER REFERENCES auctions(id),
+  mode TEXT NOT NULL DEFAULT 'auction' CHECK (mode IN ('auction','fixed')),  -- مزاد، أو بيع عادي بسعر ثابت
+  sold_milli INTEGER NOT NULL DEFAULT 0 CHECK (sold_milli >= 0),            -- المباع من عرض السعر الثابت
+  title TEXT NOT NULL, category TEXT NOT NULL,
+  quantity_milli INTEGER NOT NULL CHECK (quantity_milli > 0),
+  unit TEXT NOT NULL,
+  price_basis TEXT NOT NULL CHECK (price_basis IN ('ton','bag','head','lot','kg')),
+  bag_weight_kg INTEGER,
+  -- تفاصيل المواشي (فارغة لغير المواشي)
+  species TEXT CHECK (species IN ('sheep','goat','cattle','calf','camel')),
+  breed TEXT, sex TEXT CHECK (sex IN ('male','female','mixed')),
+  age_months INTEGER, avg_weight_kg INTEGER, health_note TEXT,
+  center_id INTEGER,                              -- مركز التجميع الذي يُسلَّم منه المبيع
+  origin_village_id INTEGER,                      -- قرية البائع إن طلب أن تنقل المنصة بضاعته إلى المركز
+  location TEXT, inspection_at TEXT,
+  currency TEXT NOT NULL,
+  start_price INTEGER NOT NULL CHECK (start_price > 0),
+  reserve_price INTEGER,
+  min_increment INTEGER NOT NULL CHECK (min_increment > 0),
+  ends_at INTEGER NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','open','sold','unsold','cancelled')),
+  winner_bid_id INTEGER,
+  created_at INTEGER NOT NULL
+);
+-- دفعة واحدة لا تُطرح في مزادين نشطين
+CREATE UNIQUE INDEX IF NOT EXISTS one_active_auction_per_asset ON auctions(asset_id)
+  WHERE asset_id IS NOT NULL AND status IN ('pending','open');
+CREATE TABLE IF NOT EXISTS bids (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,   -- ترتيب الخادم
+  auction_id INTEGER NOT NULL REFERENCES auctions(id),
+  bidder_id INTEGER NOT NULL REFERENCES users(id),
+  amount INTEGER NOT NULL,                -- حسب أساس السعر
+  total INTEGER NOT NULL,                 -- إجمالي الالتزام
+  idem_key TEXT NOT NULL,
+  created_at INTEGER NOT NULL,            -- وقت الخادم
+  UNIQUE (auction_id, bidder_id, idem_key)
+);
+-- أمر التسليم والتسوية
+CREATE TABLE IF NOT EXISTS orders (
+  id INTEGER PRIMARY KEY,
+  auction_id INTEGER NOT NULL REFERENCES auctions(id),
+  quantity_milli INTEGER,
+  idem_key TEXT,
+  buyer_id INTEGER NOT NULL REFERENCES users(id),
+  seller_id INTEGER NOT NULL REFERENCES users(id),
+  currency TEXT NOT NULL,
+  total INTEGER NOT NULL,                         -- صفر حتى يُسجَّل الوزن في البيع بالكيلو
+  weight_milli INTEGER,                           -- الوزن القائم عند التسليم، بالغرام
+  commission_bps INTEGER NOT NULL DEFAULT 0,      -- نسبة المنصة وقت إنشاء الأمر
+  commission INTEGER NOT NULL DEFAULT 0,          -- ما خُصم من البائع عند السداد
+  transport_seller INTEGER NOT NULL DEFAULT 0,    -- أجرة النقل من قرية البائع إلى المركز، تُخصم من ثمنه
+  dest_village_id INTEGER,                        -- قرية المشتري إن طلب التوصيل من المركز
+  dest_center_id INTEGER,                         -- مركز في محافظة أخرى يُنقل إليه المبيع ليستلمه المشتري هناك
+  transport_route INTEGER NOT NULL DEFAULT 0,     -- أجرة النقل بين المحافظتين، ضمن ما يدفعه المشتري
+  transport_buyer INTEGER NOT NULL DEFAULT 0,     -- أجرة التوصيل، يدفعها المشتري مع الثمن
+  arrived_at INTEGER,                             -- وصول المواشي إلى مركز التجميع، ومنه تبدأ مدة الإيواء
+  delivered_at INTEGER,
+  boarding_days INTEGER NOT NULL DEFAULT 0,
+  boarding_fee INTEGER NOT NULL DEFAULT 0,        -- رسم الإيواء المحصَّل من المشتري عند التسليم
+  status TEXT NOT NULL CHECK (status IN ('awaiting_weight','awaiting_payment','paid','delivered','void')),
+  created_at INTEGER NOT NULL
+);
+-- عملية التوريد «أكمل الشحنة»: مطلوب ← مؤكد من الموردين ← مقبول بعد الوزن والفحص ← مسلَّم
+CREATE UNIQUE INDEX IF NOT EXISTS one_order_per_idem ON orders(buyer_id, idem_key) WHERE idem_key IS NOT NULL;
+CREATE TABLE IF NOT EXISTS shipments (
+  id INTEGER PRIMARY KEY,
+  user_id INTEGER REFERENCES users(id),
+  category TEXT NOT NULL CHECK (category IN ('grain','feed','sheep','meat')),
+  title TEXT NOT NULL, party TEXT NOT NULL,
+  goal_milli INTEGER NOT NULL CHECK (goal_milli > 0),
+  reserved_milli INTEGER NOT NULL DEFAULT 0 CHECK (reserved_milli >= 0),
+  accepted_milli INTEGER NOT NULL DEFAULT 0 CHECK (accepted_milli >= 0),
+  delivery_at TEXT, recurring INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  CHECK (reserved_milli <= goal_milli AND accepted_milli <= reserved_milli)
+);
+CREATE TABLE IF NOT EXISTS shipment_receipts (
+  id INTEGER PRIMARY KEY,
+  shipment_id INTEGER NOT NULL REFERENCES shipments(id),
+  name TEXT NOT NULL,                     -- المورّد أو مرجع الدفعة: مستحق مستقل لكل مورد
+  qty_milli INTEGER NOT NULL CHECK (qty_milli > 0),
+  rejected_milli INTEGER NOT NULL DEFAULT 0 CHECK (rejected_milli >= 0),
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS shipment_deliveries (
+  id INTEGER PRIMARY KEY,
+  shipment_id INTEGER NOT NULL REFERENCES shipments(id),
+  qty_milli INTEGER NOT NULL CHECK (qty_milli > 0),
+  created_at INTEGER NOT NULL
+);
+-- التصنيع والتعبئة: أمر إنتاج وإنتاج جزئي
+CREATE TABLE IF NOT EXISTS production_orders (
+  id INTEGER PRIMARY KEY,
+  title TEXT NOT NULL, bom TEXT NOT NULL,
+  planned_kg INTEGER NOT NULL CHECK (planned_kg > 0),
+  bag_kg INTEGER NOT NULL CHECK (bag_kg > 0),
+  made_kg INTEGER NOT NULL DEFAULT 0 CHECK (made_kg >= 0 AND made_kg <= planned_kg)
+);
+-- مراكز بيع العلف والحبوب: مخزون كل مركز وسعر الوحدة (كيس أو طن)، وحجز الكمية للاستلام من مركز التجميع
+CREATE TABLE IF NOT EXISTS feed_centers (
+  id INTEGER PRIMARY KEY,
+  name TEXT NOT NULL UNIQUE, location TEXT NOT NULL, hours TEXT, note TEXT,
+  owner_id INTEGER REFERENCES users(id),           -- تاجر العلف صاحب المركز، أو فارغ لمراكز المنصة
+  commission_bps INTEGER NOT NULL DEFAULT 0 CHECK (commission_bps BETWEEN 0 AND 3000), -- نسبة المنصة من مبيعات المركز المستقل (بجزء من عشرة آلاف)
+  branch_id INTEGER REFERENCES branches(id),      -- الفرع الذي يتبعه المركز
+  open_24h INTEGER NOT NULL DEFAULT 1,            -- المركز يستلم ويسلّم 24 ساعة، أو بساعات تحددها الإدارة
+  open_from TEXT, open_to TEXT,
+  active INTEGER NOT NULL DEFAULT 1, created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS feed_stock (
+  id INTEGER PRIMARY KEY,
+  center_id INTEGER NOT NULL REFERENCES feed_centers(id),
+  product TEXT NOT NULL,
+  category TEXT NOT NULL DEFAULT 'feed' CHECK (category IN ('feed','grain')),
+  unit TEXT NOT NULL DEFAULT 'bag' CHECK (unit IN ('bag','ton')),   -- الحبوب تُباع بالكيس أو بالطن
+  bag_kg INTEGER NOT NULL CHECK (bag_kg > 0),
+  price INTEGER NOT NULL CHECK (price > 0),      -- سعر الكيس في المركز
+  currency TEXT NOT NULL,
+  bags INTEGER NOT NULL DEFAULT 0 CHECK (bags >= 0),  -- لا يُباع كيس غير موجود
+  UNIQUE (center_id, product, bag_kg)
+);
+CREATE TABLE IF NOT EXISTS feed_orders (
+  id INTEGER PRIMARY KEY,
+  stock_id INTEGER NOT NULL REFERENCES feed_stock(id),
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  bags INTEGER NOT NULL CHECK (bags > 0),
+  unit_price INTEGER NOT NULL, total INTEGER NOT NULL, currency TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('reserved','picked_up','cancelled','expired')),
+  expires_at INTEGER,                             -- مهلة الاستلام؛ بعدها يعود المحجوز إلى المتاح
+  picked_at INTEGER,
+  payout_id INTEGER,                              -- كشف الصرف الذي سُوّي فيه
+  commission INTEGER NOT NULL DEFAULT 0,          -- عمولة المنصة، تُحتسب عند الاستلام
+  commission_settled INTEGER NOT NULL DEFAULT 0,  -- حُصّلت من التاجر
+  idem_key TEXT NOT NULL, created_at INTEGER NOT NULL,
+  UNIQUE (user_id, idem_key)
+);
+-- حركة بضاعة التاجر في مركز التجميع: وارد، أو مرتجع إلى التاجر
+CREATE TABLE IF NOT EXISTS feed_moves (
+  id INTEGER PRIMARY KEY,
+  stock_id INTEGER NOT NULL REFERENCES feed_stock(id),
+  kind TEXT NOT NULL CHECK (kind IN ('in','return')),
+  qty INTEGER NOT NULL CHECK (qty > 0),
+  note TEXT, actor_id INTEGER REFERENCES users(id), created_at INTEGER NOT NULL
+);
+-- رسوم تخزين بضاعة التاجر: سطر لكل مركز عن كل يوم
+CREATE TABLE IF NOT EXISTS feed_storage (
+  id INTEGER PRIMARY KEY,
+  center_id INTEGER NOT NULL REFERENCES feed_centers(id),
+  day TEXT NOT NULL,
+  units_bag INTEGER NOT NULL, units_ton INTEGER NOT NULL,
+  fee INTEGER NOT NULL CHECK (fee >= 0),
+  payout_id INTEGER,
+  UNIQUE (center_id, day)
+);
+-- كشف الصرف للتاجر: المبيعات ناقص نسبة المنصة ورسوم التخزين
+CREATE TABLE IF NOT EXISTS feed_payouts (
+  id INTEGER PRIMARY KEY,
+  center_id INTEGER NOT NULL REFERENCES feed_centers(id),
+  sales INTEGER NOT NULL, commission INTEGER NOT NULL, storage INTEGER NOT NULL, net INTEGER NOT NULL CHECK (net >= 0),
+  orders INTEGER NOT NULL, actor_id INTEGER REFERENCES users(id), created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+-- تقييم البائع: تقييم واحد لكل أمر تسليم مكتمل، من مشتريه
+CREATE TABLE IF NOT EXISTS ratings (
+  order_id INTEGER PRIMARY KEY REFERENCES orders(id), seller_id INTEGER NOT NULL REFERENCES users(id), buyer_id INTEGER NOT NULL REFERENCES users(id),
+  stars INTEGER NOT NULL CHECK (stars BETWEEN 1 AND 5), comment TEXT, created_at INTEGER NOT NULL
+);
+-- من أُبلغ ببيع مستعجل، ودرجة قربه من البائع
+CREATE TABLE IF NOT EXISTS urgent_alerts (
+  auction_id INTEGER NOT NULL REFERENCES auctions(id), user_id INTEGER NOT NULL REFERENCES users(id),
+  tier INTEGER NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY (auction_id, user_id)
+);
+-- صور وفيديوهات العرض: الملف على القرص باسم عشوائي، والسجل هنا
+CREATE TABLE IF NOT EXISTS media (
+  id INTEGER PRIMARY KEY,
+  auction_id INTEGER NOT NULL REFERENCES auctions(id),
+  kind TEXT NOT NULL CHECK (kind IN ('image','video')),
+  mime TEXT NOT NULL, size INTEGER NOT NULL, file TEXT NOT NULL UNIQUE,
+  uploaded_by INTEGER NOT NULL REFERENCES users(id), created_at INTEGER NOT NULL
+);
+-- سعر الصرف: كم ليرة سورية للدولار، بالقروش. كل تغيير سطر جديد فيبقى السجل
+CREATE TABLE IF NOT EXISTS fx_rates (
+  id INTEGER PRIMARY KEY,
+  rate INTEGER NOT NULL CHECK (rate > 0),
+  set_by INTEGER REFERENCES users(id),
+  at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS audit_log (
+  id INTEGER PRIMARY KEY,
+  actor_id INTEGER, action TEXT NOT NULL,
+  entity TEXT NOT NULL, entity_id INTEGER,
+  detail TEXT, at INTEGER NOT NULL
+);
+`;
+
+export function openDb(path = ':memory:') {
+  const db = new DatabaseSync(path);
+  db.exec(SCHEMA);
+  // ترقية قاعدة أقدم: أعمدة المواشي
+  const cols = db.prepare('PRAGMA table_info(auctions)').all().map((c) => c.name);
+  for (const [c, t] of [['species', 'TEXT'], ['breed', 'TEXT'], ['sex', 'TEXT'], ['age_months', 'INTEGER'], ['avg_weight_kg', 'INTEGER'], ['health_note', 'TEXT']])
+    if (!cols.includes(c)) db.exec(`ALTER TABLE auctions ADD COLUMN ${c} ${t}`);
+  if (!cols.includes('center_id')) db.exec('ALTER TABLE auctions ADD COLUMN center_id INTEGER');
+  if (!cols.includes('urgent')) db.exec('ALTER TABLE auctions ADD COLUMN urgent INTEGER NOT NULL DEFAULT 0');   // بيع مستعجل
+  const ucols = db.prepare('PRAGMA table_info(users)').all().map((c) => c.name);                                // منطقة المستخدم: لمعرفة الأقرب
+  if (!db.prepare('PRAGMA table_info(urgent_alerts)').all().some((c) => c.name === 'opened_at')) db.exec('ALTER TABLE urgent_alerts ADD COLUMN opened_at INTEGER'); // متى فتح المُبلَّغ العرض
+  if (!db.prepare('PRAGMA table_info(media)').all().some((c) => c.name === 'status')) db.exec("ALTER TABLE media ADD COLUMN status TEXT NOT NULL DEFAULT 'approved'"); // approved | pending
+  if (!ucols.includes('governorate')) db.exec('ALTER TABLE users ADD COLUMN governorate TEXT');
+  if (!ucols.includes('village_id')) db.exec('ALTER TABLE users ADD COLUMN village_id INTEGER');
+  if (!cols.includes('origin_village_id')) db.exec('ALTER TABLE auctions ADD COLUMN origin_village_id INTEGER');
+  const oc = db.prepare('PRAGMA table_info(orders)').all().map((c) => c.name);
+  for (const [c, t] of [['arrived_at', 'INTEGER'], ['delivered_at', 'INTEGER'], ['boarding_days', 'INTEGER NOT NULL DEFAULT 0'], ['boarding_fee', 'INTEGER NOT NULL DEFAULT 0'], ['transport_seller', 'INTEGER NOT NULL DEFAULT 0'], ['dest_village_id', 'INTEGER'], ['dest_center_id', 'INTEGER'], ['transport_route', 'INTEGER NOT NULL DEFAULT 0'], ['transport_buyer', 'INTEGER NOT NULL DEFAULT 0']])
+    if (!oc.includes(c)) db.exec(`ALTER TABLE orders ADD COLUMN ${c} ${t}`);
+  const fc = db.prepare('PRAGMA table_info(feed_centers)').all().map((c) => c.name);
+  for (const [c, t] of [['open_24h', 'INTEGER NOT NULL DEFAULT 1'], ['open_from', 'TEXT'], ['open_to', 'TEXT']]) if (!fc.includes(c)) db.exec(`ALTER TABLE feed_centers ADD COLUMN ${c} ${t}`);
+  if (!db.prepare('PRAGMA table_info(users)').all().some((c) => c.name === 'deleted_at')) db.exec('ALTER TABLE users ADD COLUMN deleted_at INTEGER');
+  if (!db.prepare('PRAGMA table_info(users)').all().some((c) => c.name === 'notify_sms')) db.exec('ALTER TABLE users ADD COLUMN notify_sms INTEGER NOT NULL DEFAULT 1');
+  for (const t of ['users', 'feed_centers'])
+    if (!db.prepare(`PRAGMA table_info(${t})`).all().some((c) => c.name === 'branch_id')) db.exec(`ALTER TABLE ${t} ADD COLUMN branch_id INTEGER`);
+  return db;
+}
+
+// معاملة ذرية: إمّا تكتمل كلها أو لا شيء
+export function tx(db, fn) {
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const out = fn();
+    db.exec('COMMIT');
+    return out;
+  } catch (e) {
+    db.exec('ROLLBACK');
+    throw e;
+  }
+}

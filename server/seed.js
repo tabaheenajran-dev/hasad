@@ -1,0 +1,187 @@
+// بيانات تجريبية عربية. كل الأسعار والأرصدة هنا افتراضية للتجربة، وليست أسعار سوق.
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
+import { existsSync, rmSync } from 'node:fs';
+import { openDb } from './db.js';
+import * as d from './domain.js';
+
+const H = 3600 * 1000, DAY = 24 * H;
+const k = (s) => `seed-${s}-000000`;
+
+export function seed(db, now) {
+  const u = db.prepare('INSERT INTO users (id,name,phone,role,kind) VALUES (?,?,?,?,?)');
+  u.run(1, 'حساب أمانات الفرص', null, 'system', null);
+  u.run(2, 'إيرادات المنصة', null, 'system', null);
+  u.run(10, 'مدير المنصة', '0900000010', 'admin', 'مدير');
+  u.run(11, 'مسؤول التشغيل', '0900000011', 'ops', 'تشغيل');
+  u.run(12, 'موظف المستودع', '0900000012', 'warehouse', 'مستودع وميزان');
+  u.run(13, 'المحاسب', '0900000013', 'accountant', 'محاسبة');
+  u.run(21, 'أبو خالد الحسن', '0900000021', 'user', 'مزارع حبوب');
+  u.run(22, 'أم يوسف العلي', '0900000022', 'user', 'مربية أغنام');
+  u.run(23, 'سامر الأحمد', '0900000023', 'user', 'تاجر حبوب وأعلاف');
+  u.run(24, 'فراس النجار', '0900000024', 'user', 'جزار');
+  u.run(25, 'ليلى الخطيب', '0900000025', 'user', 'مشاركة بالحصص');
+  u.run(26, 'ماهر درويش', '0900000026', 'user', 'مربي دواجن');
+  u.run(27, 'حسن العبدالله', '0900000027', 'user', 'مربّي');
+  for (const [id, t] of [[21, 'grain_trader'], [22, 'sheep_trader'], [23, 'feed_trader'], [24, 'butcher'], [25, 'buyer'], [26, 'buyer'], [27, 'breeder']])
+    db.prepare('UPDATE users SET account_type=?, kind=? WHERE id=?').run(t, d.ACCOUNT_TYPES[t], id);
+  const get = (id) => db.prepare('SELECT * FROM users WHERE id=?').get(id);
+  const [admin, ops, wh, acc] = [10, 11, 12, 13].map(get);
+  const [khaled, yusuf, samer, firas, layla, maher] = [21, 22, 23, 24, 25, 26].map(get);
+  for (const x of [khaled, yusuf, samer, firas, layla, maher]) d.topUpDemo(db, x.id, 'USD', 15_000_00, 'seed', now - 30 * DAY);
+
+  // ١) فرصة مكتملة الدورة (تظهر نتيجتها في «حصصي»)
+  const t = now - 20 * DAY;
+  const done = d.createOpportunity(db, admin, {
+    asset_code: 'SH-2611-01', kind: 'grain', title: 'دفعة شعير علفي — ١٠ طن', asset_title: 'شعير علفي دفعة SH-2611-01',
+    description: 'دفعة شعير موزونة ومفحوصة في مركز التجميع، تُخزَّن ثم تُباع بالمزاد.',
+    quantity_milli: 10_000, unit: 'طن', location: 'مركز التجميع — المستودع ١', currency: 'USD',
+    asset_cost: 2_000_00, est_expenses: 100_00, est_sale: 2_300_00, shares_total: 20, share_price: 105_00, fee_bps: 200,
+    manager: 'مركز تشغيل حصاد البلد', sale_method: 'مزاد علني في سوق المنصة',
+    distribution_rule: 'يوزَّع صافي الحصيلة بعد المصاريف الفعلية ورسوم المنصة ٢٪ بنسبة عدد الحصص.',
+    if_not_funded: 'إذا لم يكتمل التمويل قبل الموعد تُعاد المبالغ كاملة.', funding_deadline: t + 3 * DAY,
+  }, t);
+  d.publishOpportunity(db, admin, done, t);
+  for (const [x, n] of [[layla, 8], [samer, 7], [maher, 5]]) d.confirmReservation(db, x, d.reserveShares(db, x, done, n, k(`d${x.id}`), t + H).id, t + H);
+  d.purchaseAsset(db, wh, done, { weight_gross_kg: 14_180, weight_tare_kg: 4_150, inspection: 'رطوبة ١١٪ — شوائب ١٫٥٪ — مقبول' }, t + DAY);
+  d.startHolding(db, ops, done, 'خُزّنت الدفعة في المستودع ١', t + DAY);
+  d.addExpense(db, acc, done, 'تحميل ونقل إلى المستودع', 35_00, k('e1'), t + DAY);
+  d.addExpense(db, acc, done, 'تخزين وتعقيم', 40_00, k('e2'), t + 8 * DAY);
+  const a1 = d.listOpportunityForSale(db, ops, done, { price_basis: 'ton', start_price: 205_00, min_increment: 2_00, duration_ms: 24 * H, reserve_price: 210_00 }, t + 9 * DAY);
+  d.placeBid(db, firas, a1, 212_00, k('b1'), t + 9 * DAY + H);
+  d.placeBid(db, khaled, a1, 226_00, k('b2'), t + 9 * DAY + 2 * H);
+  d.closeAuction(db, a1, t + 10 * DAY);
+  d.payOrder(db, khaled, db.prepare('SELECT id FROM orders WHERE auction_id=?').get(a1).id, t + 10 * DAY + H);
+  d.distribute(db, acc, done, t + 11 * DAY);
+
+  // ٢) و٣) فرصتا النموذج السابق كما هما: قطيع عواس (٨٠ حصة × ٩٠) ودفعة الشعير الموسمية (١٠٠ حصة × ٦٠)
+  const mkOpp = (data, at) => { const id = d.createOpportunity(db, admin, { currency: 'USD', est_sale: null, fee_bps: 0,
+    distribution_rule: 'حصة مالية في صافي بيع الدفعة: يوزَّع صافي البيع بعد المصاريف الفعلية بنسبة عدد الحصص.',
+    if_not_funded: 'إذا لم يكتمل التمويل قبل الموعد تُعاد المبالغ كاملة.', ...data }, at); d.publishOpportunity(db, admin, id, at); return id; };
+  const flock = mkOpp({ asset_code: 'GN-2611-02', kind: 'sheep', title: 'قطيع أغنام عواس', asset_title: 'قطيع أغنام عواس GN-2611-02',
+    description: 'معاينة القطيع وشراؤه، ثم متابعة مصاريف الرعاية حتى البيع.', quantity_milli: 24_000, unit: 'رأس', location: 'مزرعة المربي',
+    asset_cost: 7_200_00, est_expenses: 300_00, shares_total: 80, share_price: 90_00,
+    manager: 'المربي بإشراف مسؤول التشغيل', sale_method: 'مزاد في سوق المنصة', funding_deadline: now + 5 * DAY }, now - DAY);
+  for (const [x, n] of [[samer, 30], [maher, 25], [firas, 20]]) d.confirmReservation(db, x, d.reserveShares(db, x, flock, n, k(`f${x.id}`), now - 20 * H).id, now - 20 * H);
+  const barley = mkOpp({ asset_code: 'SH-2611-03', kind: 'grain', title: 'دفعة الشعير الموسمية', asset_title: 'شعير موسمي دفعة SH-2611-03',
+    description: 'شراء الدفعة ووزنها وتخزينها، ثم بيعها بالجملة.', quantity_milli: 20_000, unit: 'طن', location: 'مستودع التجميع',
+    asset_cost: 6_000_00, est_expenses: 200_00, shares_total: 100, share_price: 60_00,
+    manager: 'مركز تشغيل حصاد البلد', sale_method: 'مزاد بالطن أو بيع بالجملة عبر سوق المنصة', funding_deadline: now + 3 * DAY }, now - 6 * H);
+  for (const [x, n] of [[khaled, 40], [yusuf, 30], [firas, 20]]) d.confirmReservation(db, x, d.reserveShares(db, x, barley, n, k(`s${x.id}`), now - 5 * H).id, now - 5 * H);
+
+  // مزادات مفتوحة: عيّنات النموذج السابق الثلاث ومعها مزادان إضافيان
+  const mk = (seller, data, dur, bids = []) => {
+    const id = d.createAuction(db, seller, { currency: 'USD', ...data, duration_ms: dur }, now - H);
+    d.approveAuction(db, ops, id, now - H);
+    bids.forEach(([x, amt], i) => d.placeBid(db, x, id, amt, k(`a${id}-${i}`), now - 50 * 60 * 1000 + i * 60000));
+    return id;
+  };
+  mk(khaled, { title: 'شعير محلي جاهز للتحميل', category: 'grain', quantity_milli: 20_000, unit: 'طن', price_basis: 'ton', location: 'مركز حصاد البلد', inspection_at: 'دفعة مجمّعة. الوزن المسجل في مركز الاستلام ٢٠ طنًا.', start_price: 240_00, min_increment: 1_00, reserve_price: 245_00 }, 7 * H, [[samer, 244_00]]);
+  mk(yusuf, { title: 'دفعة أغنام عواس', category: 'sheep', quantity_milli: 18_000, unit: 'رأس', price_basis: 'head', location: 'مزرعة المربي', inspection_at: 'المعاينة عند المربي. الوزن التقريبي ٤٠ إلى ٤٥ كغ للرأس.', start_price: 150_00, min_increment: 1_00 }, 3 * H);
+  mk(samer, { title: 'علف دواجن مركّز', category: 'feed', quantity_milli: 80_000, unit: 'كيس', price_basis: 'bag', bag_weight_kg: 50, location: 'مستودع سامر الأحمد', inspection_at: 'الاستلام خلال يومين', start_price: 21_00, min_increment: 50 }, 25 * H);
+  mk(khaled, { title: 'تبن قمح — حمولة كاملة', category: 'feed', quantity_milli: 1_000, unit: 'دفعة', price_basis: 'lot', location: 'مزرعة أبو خالد', inspection_at: 'المعاينة غدًا', start_price: 350_00, min_increment: 10_00 }, 2 * H + 20 * 60 * 1000, [[yusuf, 350_00], [maher, 360_00], [yusuf, 375_00]]);
+  mk(samer, { title: 'أعلاف معبأة جاهزة للاستلام', category: 'feed', quantity_milli: 60_000, unit: 'كيس', price_basis: 'lot', location: 'مركز حصاد البلد', inspection_at: 'وزن الكيس ٢٠ كغ. السعر للدفعة كاملة.', start_price: 390_00, min_increment: 1_00 }, 25 * H);
+  d.createAuction(db, maher, { title: 'ذرة صفراء علفية', category: 'grain', quantity_milli: 4_000, unit: 'طن', price_basis: 'ton', currency: 'USD', location: 'مدجنة ماهر درويش', inspection_at: 'الاستلام بعد غد', start_price: 240_00, min_increment: 2_00, duration_ms: 6 * H }, now - 10 * 60 * 1000);
+
+  // عروض بيع عادي بسعر ثابت، دون مزاد: حبوب وأعلاف وأغنام
+  const fx = (seller, data, days) => { const id = d.createAuction(db, seller, { currency: 'USD', mode: 'fixed', ...data, duration_ms: days * DAY }, now - 2 * H); d.approveAuction(db, ops, id, now - 2 * H); return id; };
+  fx(khaled, { title: 'قمح قاسٍ نظيف', category: 'grain', quantity_milli: 12_000, unit: 'طن', price_basis: 'ton', location: 'مزرعة أبو خالد', inspection_at: 'الاستلام يوميًا من ٨ صباحًا', start_price: 310_00 }, 7);
+  fx(yusuf, { title: 'خراف عواس، عمر سنة', category: 'livestock', species: 'sheep', breed: 'عواس', sex: 'male', age_months: 12, avg_weight_kg: 48, health_note: 'محصّنة، بطاقة بيطرية عند المعاينة', quantity_milli: 15_000, unit: 'رأس', price_basis: 'head', location: 'مزرعة أم يوسف', inspection_at: 'المعاينة عند المربية بعد العصر', start_price: 165_00 }, 7);
+  fx(samer, { title: 'نخالة قمح', category: 'feed', quantity_milli: 200_000, unit: 'كيس', price_basis: 'bag', bag_weight_kg: 40, location: 'مستودع سامر الأحمد', inspection_at: 'الاستلام خلال أيام العمل', start_price: 8_25 }, 14);
+
+  // ٤) اختبار القبول: قطيع ٧٬٢٠٠ على ٨٠ حصة، بيع بخسارة، بانتظار التوزيع (ليلى: ٥ حصص ← مستحق ٤٠٠ وخسارة ٥٠)
+  const t2 = now - 12 * DAY;
+  const herd = d.createOpportunity(db, admin, {
+    asset_code: 'GN-2611-04', kind: 'sheep', title: 'قطيع أغنام للتسمين — ٤٠ رأسًا', asset_title: 'أغنام تسمين قطيع GN-2611-04',
+    description: 'قطيع موثّق بالعدد والوزن. المصاريف الفعلية تُخصم من حصيلة البيع.',
+    quantity_milli: 40_000, unit: 'رأس', location: 'حظيرة أم يوسف العلي', currency: 'USD',
+    asset_cost: 7_200_00, est_expenses: 0, est_sale: 7_900_00, shares_total: 80, share_price: 90_00, fee_bps: 0,
+    manager: 'أم يوسف العلي (المربية) بإشراف مسؤول التشغيل', sale_method: 'مزاد للدفعة كاملة في سوق المنصة',
+    distribution_rule: 'يوزَّع صافي البيع بعد المصاريف الفعلية بنسبة عدد الحصص.',
+    if_not_funded: 'إذا لم يكتمل التمويل قبل الموعد تُعاد المبالغ كاملة.', funding_deadline: t2 + 3 * DAY,
+  }, t2);
+  d.publishOpportunity(db, admin, herd, t2);
+  for (const [x, n] of [[layla, 5], [samer, 40], [maher, 35]]) d.confirmReservation(db, x, d.reserveShares(db, x, herd, n, k(`h${x.id}`), t2 + H).id, t2 + H);
+  d.purchaseAsset(db, wh, herd, { inspection: '٤٠ رأسًا — متوسط الوزن ٤٤ كغ — معاينة لدى المربي' }, t2 + DAY);
+  d.startHolding(db, ops, herd, 'القطيع في الرعاية لدى المربية', t2 + DAY);
+  d.addExpense(db, acc, herd, 'علف تسمين', 230_00, k('h-e1'), t2 + 3 * DAY);
+  d.addExpense(db, acc, herd, 'رعاية بيطرية ولقاحات', 70_00, k('h-e2'), t2 + 4 * DAY);
+  const a2 = d.listOpportunityForSale(db, ops, herd, { price_basis: 'lot', start_price: 6_500_00, min_increment: 50_00, duration_ms: 24 * H }, t2 + 5 * DAY);
+  d.placeBid(db, firas, a2, 6_500_00, k('h-b1'), t2 + 5 * DAY + H);
+  d.placeBid(db, khaled, a2, 6_600_00, k('h-b2'), t2 + 5 * DAY + 2 * H);
+  d.placeBid(db, firas, a2, 6_700_00, k('h-b3'), t2 + 5 * DAY + 3 * H);
+  d.closeAuction(db, a2, t2 + 6 * DAY);
+  d.payOrder(db, firas, db.prepare('SELECT id FROM orders WHERE auction_id=?').get(a2).id, t2 + 6 * DAY + H);
+
+  // عمليات «أكمل الشحنة» من النموذج السابق، بأرقامها نفسها
+  const sh = db.prepare('INSERT INTO shipments (id,user_id,category,title,party,goal_milli,reserved_milli,accepted_milli,delivery_at,recurring,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)');
+  sh.run(1041, samer.id, 'grain', 'شحنة شعير للتاجر', 'تاجر الحبوب', 20_000, 16_000, 6_000, 'الخميس', 0, now - 3 * DAY);
+  sh.run(1042, yusuf.id, 'feed', 'طلبية أعلاف جماعية', 'مجموعة المربين', 100_000, 80_000, 0, 'السبت', 0, now - 2 * DAY);
+  sh.run(1043, firas.id, 'meat', 'جولة الذبائح للجزارين', 'أربعة محلات جزارة', 9_000, 9_000, 9_000, 'الثلاثاء', 1, now - 2 * DAY);
+  sh.run(1044, yusuf.id, 'sheep', 'دفعة أغنام للمعاينة', 'مربٍّ محلي', 30_000, 24_000, 0, 'الأحد', 0, now - DAY);
+  const rc = db.prepare('INSERT INTO shipment_receipts (shipment_id,name,qty_milli,rejected_milli,created_at) VALUES (?,?,?,0,?)');
+  rc.run(1041, 'دفعة من مخزون المركز', 6_000, now - 2 * DAY);
+  rc.run(1043, 'دفعة المسلخ', 9_000, now - DAY);
+  // مراكز بيع العلف (أسماء وأسعار تجريبية). نسبة المنصة هنا ٣٪ قيمة تجريبية فقط، يحددها المدير من صفحة المراكز
+  d.setDefaultFeedCommission(db, admin, 200, now - 10 * DAY); // 2% نسبة مبدئية حددها محمد في 26-11-2026
+  const c1 = d.createFeedCenter(db, ops, { name: 'مركز حصاد البلد، منبج', location: 'منبج، ريف حلب، على الطريق الدولي', note: 'موقع مسوَّر مساحته 8000 متر مربع' }, now - 9 * DAY);
+  const c2 = d.createFeedCenter(db, samer, { name: 'مركز علف السوق الشرقي', location: 'السوق الشرقي، قرب ساحة المواشي', hours: 'يوميًا ٦ صباحًا إلى ٢ ظهرًا' }, now - 9 * DAY); // مركز تاجر علف مستقل
+  const c3 = d.createFeedCenter(db, ops, { name: 'نقطة بيع قرية المربين', location: 'طريق المراعي، مقابل البئر', hours: 'السبت والثلاثاء والخميس صباحًا' }, now - 4 * DAY);
+  for (const [center_id, product, bag_kg, price, add_bags] of [
+    [c1, 'علف تسمين أغنام', 50, 19_50, 240], [c1, 'علف دواجن بيّاض', 50, 22_00, 160], [c1, 'شعير علفي مجروش', 50, 13_00, 300], [c1, 'نخالة قمح', 40, 8_50, 120], [c1, 'علف معبأ', 20, 8_00, 20],
+    [c2, 'علف تسمين أغنام', 50, 20_00, 90], [c2, 'تبن مكبوس', 20, 4_00, 200], [c2, 'نخالة قمح', 40, 8_75, 60],
+    [c3, 'علف تسمين أغنام', 50, 20_50, 40], [c3, 'شعير علفي مجروش', 50, 13_50, 8],
+  ]) d.stockFeed(db, wh, { center_id, product, bag_kg, price, add_bags, currency: 'USD' }, now - 2 * DAY);
+  // الحبوب: بالكيس أو بالطن، من مخزون المنصة ومن تاجر حبوب مستقل
+  const c4 = d.createFeedCenter(db, khaled, { name: 'حبوب أبو خالد', location: 'مزرعة أبو خالد', hours: 'يوميًا ٧ صباحًا إلى ٥ مساءً، عدا الجمعة' }, now - 3 * DAY);
+  for (const [center_id, product, unit, bag_kg, price, add_bags] of [
+    [c1, 'قمح قاسٍ', 'bag', 50, 16_00, 180], [c1, 'شعير حب', 'ton', 1000, 245_00, 35], [c1, 'ذرة صفراء', 'bag', 50, 14_50, 90],
+    [c4, 'قمح طري', 'ton', 1000, 290_00, 12], [c4, 'شعير حب', 'bag', 50, 12_50, 150],
+  ]) d.stockFeed(db, wh, { center_id, product, category: 'grain', unit, bag_kg, price, add_bags, currency: 'USD' }, now - DAY);
+  d.reserveFeed(db, yusuf, 1, 12, k('feed-y1'), now - 5 * H);
+  // بيع من مخزون التاجر استُلم في مركز التجميع، ليظهر مستحق التاجر بعد خصم النسبة
+  const tibn = db.prepare("SELECT id FROM feed_stock WHERE center_id=? AND product='تبن مكبوس'").get(c2).id;
+  d.setFeedOrder(db, wh, d.reserveFeed(db, maher, tibn, 50, k('feed-m1'), now - DAY).id, 'picked_up', now - 20 * H);
+
+  // المواشي: عروض تجريبية أخرى بالرأس وبالمزاد على القطيع كاملًا (أرقام تجريبية، ليست أسعار سوق)
+  fx(yusuf, { title: 'عجول تسمين', category: 'livestock', species: 'calf', breed: 'شامي', sex: 'male', age_months: 8, avg_weight_kg: 210, quantity_milli: 6_000, price_basis: 'head', location: 'مزرعة أم يوسف', inspection_at: 'المعاينة يوميًا قبل الظهر', start_price: 980_00 }, 14);
+  const hasan = get(27); d.topUpDemo(db, 27, 'USD', 15_000_00, 'seed-27', now - 30 * DAY);
+  fx(hasan, { title: 'خراف تسمين بالكيلو قائمًا', category: 'livestock', species: 'sheep', breed: 'عواس', sex: 'male', age_months: 9, avg_weight_kg: 45, quantity_milli: 30_000, price_basis: 'kg', location: 'حظيرة حسن العبدالله', inspection_at: 'الوزن عند التسليم في مركز التجميع', start_price: 3_60 }, 14);
+  fx(hasan, { title: 'نعاج عواس ولّادة', category: 'livestock', species: 'sheep', breed: 'عواس', sex: 'female', age_months: 30, avg_weight_kg: 55, quantity_milli: 20_000, price_basis: 'head', location: 'حظيرة حسن العبدالله', inspection_at: 'المعاينة بعد العصر', start_price: 190_00 }, 14);
+  d.setMarketCommission(db, acc, 200, now); // 2% على السوق والمزادات والمواشي، قرار محمد في 26-11-2026. تسري على الأوامر اللاحقة
+  { const id = d.createAuction(db, yusuf, { title: 'قطيع ماعز شامي', category: 'livestock', species: 'goat', breed: 'شامي', sex: 'mixed', age_months: 18, avg_weight_kg: 42, quantity_milli: 12_000, price_basis: 'lot', currency: 'USD', location: 'مزرعة أم يوسف', inspection_at: 'المعاينة غدًا ٩ صباحًا', start_price: 1_900_00, min_increment: 25_00, duration_ms: 24 * H }, now - H); d.approveAuction(db, ops, id, now - H); }
+
+  // فروع تجريبية في محافظتين: مراكز التجميع الحالية وموظفا التشغيل والمستودع يتبعون الفرع الأول، والمدير والمحاسب في الإدارة العامة
+  const b1 = d.createBranch(db, admin, { name: 'فرع منبج', governorate: 'حلب', address: 'منبج، ريف حلب، على الطريق الدولي' }, now - 20 * DAY);
+  d.createBranch(db, admin, { name: 'فرع حمص', governorate: 'حمص' }, now - 20 * DAY);
+  db.prepare('UPDATE feed_centers SET branch_id=?').run(b1);
+  db.prepare('UPDATE users SET branch_id=? WHERE id IN (11,12)').run(b1);
+
+  db.prepare('UPDATE auctions SET center_id=? WHERE opportunity_id IS NULL').run(c1); // التسليم من مركز التجميع الرئيسي
+
+  // مركز تجميع تجريبي في محافظة ثانية، وخط نقل تجريبي بين المحافظتين (أرقام تجريبية، ليست أجور سوق)
+  const cHoms = d.createFeedCenter(db, ops, { name: 'مركز تجميع حمص', location: 'حمص، المنطقة الصناعية' }, now - 10 * DAY);
+  db.prepare('UPDATE feed_centers SET branch_id=(SELECT id FROM branches WHERE governorate=?) WHERE id=?').run('حمص', cHoms);
+  // النقل: قريتا فرس صغير والكرسان التابعتان لمركز منبج (اسمان من محمد، 26-11-2026). التعرفة والمسافات أرقام تجريبية حتى يحددها (ليست أجور سوق) وأساس الحساب «بالوحدة لكل قرية». الإدارة تغيّر الأساس والأرقام من اللوحة
+  d.setTransportSettings(db, acc, { mode: 'village', rate_km: 0 }, now);
+  d.saveVillage(db, acc, { name: 'فرس صغير', center_id: c1, fee_head: 2_00, fee_bag: 30, fee_ton: 6_00, distance_km: 12, fee_trip: 25_00 }, now);
+  // منطقة تجريبية للجزار والمربّي، ليظهر البيع المستعجل وترتيب الأقرب في العرض
+  db.prepare("UPDATE users SET governorate='حلب', village_id=(SELECT id FROM transport_villages WHERE name='فرس صغير') WHERE id IN (24, 27)").run();
+  d.saveRoute(db, acc, { from_gov: 'حلب', to_gov: 'حمص', fee_head: 6_00, fee_bag: 80, fee_ton: 15_00, distance_km: 190, fee_trip: 150_00 }, now);
+  d.saveVillage(db, acc, { name: 'قرية الوعر', center_id: cHoms, fee_head: 2_50, fee_bag: 35, fee_ton: 7_00, distance_km: 8, fee_trip: 20_00 }, now);
+  d.saveVillage(db, acc, { name: 'الكرسان', center_id: c1, fee_head: 3_00, fee_bag: 45, fee_ton: 9_00, distance_km: 20, fee_trip: 40_00 }, now);
+
+  // طلب شراء تجريبي من الجزار، يصل إلى تاجر الأغنام والمربّي، وعليه عرض واحد
+  const rq = d.createRequest(db, firas, { category: 'livestock', species: 'sheep', product: 'خراف للذبح', quantity_milli: 8000, unit: 'head', center_id: c1, note: 'وزن الرأس بين 40 و50 كغ', days: 5 }, now - 3 * H);
+  d.offerOnRequest(db, yusuf, rq.id, { price: 160_00, note: 'عواس، جاهزة خلال يومين' }, now - 2 * H);
+
+  // أمر تعبئة العلف من النموذج السابق: ١٬٠٠٠ كغ في أكياس ٢٠ كغ، أُنتج منها ٤٠٠ كغ
+  db.prepare('INSERT INTO production_orders (id,title,bom,planned_kg,bag_kg,made_kg) VALUES (1,?,?,1000,20,400)').run('أمر تعبئة العلف', '١٬٠٠٠ كغ علف و٥٠ عبوة فارغة');
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const p = process.env.HASAD_DB || path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'hasad-demo.sqlite');
+  if (existsSync(p)) rmSync(p);
+  seed(openDb(p), Date.now());
+  console.log('أُعيدت تهيئة البيانات التجريبية:', p);
+}

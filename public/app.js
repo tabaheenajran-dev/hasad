@@ -1,0 +1,1198 @@
+// واجهة حصاد البلد. العرض فقط هنا؛ كل الحسابات الملزمة والوقت والصلاحيات على الخادم.
+const $ = (s, r = document) => r.querySelector(s);
+const app = $('#app');
+const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const S = { me: null, wallets: [], offset: 0, users: [], ships: [], ops: { st: 'all', cat: 'all', q: '' }, step: 0, feedCat: 'all', mkt: 'all', sellMode: 'auction' };
+const serverNow = () => Date.now() + S.offset;
+const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}-xxxx`);
+
+async function api(method, path, body) {
+  let r;
+  try { r = await fetch(path, { method, headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined }); }
+  catch { const e = new Error('لا اتصال بالخادم. تحقق من الإنترنت ثم أعد المحاولة.'); e.code = 'OFFLINE'; throw e; }
+  const j = await r.json();
+  if (j.now) S.offset = j.now - Date.now();
+  if (!j.ok) { const e = new Error(j.message || 'تعذّر تنفيذ الطلب'); e.code = j.code; throw e; }
+  return j.data;
+}
+function toast(msg, err) { const t = $('#toast'); t.textContent = msg; t.className = 'toast' + (err ? ' err' : ''); t.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => (t.hidden = true), 3800); }
+
+const nf = new Intl.NumberFormat('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+const SYM = { USD: '$', SYP: 'ل.س' };
+// المقابل بالليرة حسب سعر الصرف الذي تحدده الإدارة. لا يظهر ما لم يُدخل السعر
+const fxEq = (minor, cur = 'USD') => (cur === 'USD' && minor != null && S.fx?.rate ? `<span class="fxeq num">≈ ${nf.format(Math.round((minor * S.fx.rate) / 10000))} ل.س</span>` : '');
+const money = (minor, cur = 'USD') => (minor == null ? '—' : `<span class="num">${nf.format(minor / 100)} ${SYM[cur] || esc(cur)}</span>`);
+const qty = (milli, unit) => `<span class="num">${nf.format(milli / 1000)}</span> ${esc(unit)}`;
+const toMinor = (v) => Math.round(parseFloat(v) * 100);
+const dt = (ms) => new Date(ms).toLocaleString('ar', { numberingSystem: 'latn', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+const BASIS = { ton: 'للطن', bag: 'للكيس', head: 'للرأس', lot: 'للدفعة كاملة', kg: 'للكيلو قائمًا' };
+const IC = {
+  search: '<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/>',
+  home: '<path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/>',
+  gavel: '<path d="m13.5 3.5 7 7-2.5 2.5-7-7zM12.5 9.5 4 18l2 2 8.5-8.5M3 21h9"/>',
+  shares: '<rect x="4" y="4" width="6.5" height="6.5" rx="1.2"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.2"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.2"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.2" fill="currentColor"/>',
+  slip: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6M9 16h3"/>',
+  truck: '<path d="M2.5 6h11v10h-11zM13.5 10h4l3.5 3.5V16h-7.5zM6.5 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM17 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4z"/>',
+  board: '<path d="M9 4h6v3H9zM9 5.5H5V20h14V5.5h-4M8.5 13.5l2.5 2.5 4.5-5"/>',
+  factory: '<path d="M3 20V10l6 4v-4l6 4V5h4v15zM7 17h2M12 17h2"/>',
+  shield: '<path d="M12 3l7 3v6c0 4-3 7-7 9-4-2-7-5-7-9V6zM9 12l2 2 4-4"/>',
+  route: '<path d="M6 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM18 9a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM8 17h6a3 3 0 0 0 0-6h-4a3 3 0 0 1 0-6h6"/>',
+  grain: '<path d="M12 21V8M12 8c-1.8-.8-2.8-2.6-2.8-4.8C11 3.4 12 5.4 12 8zM12 8c1.8-.8 2.8-2.6 2.8-4.8C13 3.4 12 5.4 12 8zM12 13c-1.6-1.6-3.6-1.8-5.2-3.4 2.4-.8 4.4.4 5.2 3.4zM12 13c1.6-1.6 3.6-1.8 5.2-3.4-2.4-.8-4.4.4-5.2 3.4zM12 18c-1.6-1.6-3.6-1.8-5.2-3.4 2.4-.8 4.4.4 5.2 3.4zM12 18c1.6-1.6 3.6-1.8 5.2-3.4-2.4-.8-4.4.4-5.2 3.4z"/>',
+  feed: '<path d="M8 3.5h8L14.5 7h-5zM9.5 7C6.2 9 5 12.8 5 16a4 4 0 0 0 4 4h6a4 4 0 0 0 4-4c0-3.2-1.2-7-4.5-9M9 13.5h6"/>',
+  sheep: '<path d="M8.5 9.5a3 3 0 0 1 5-2 3 3 0 0 1 4.8 2.3 3 3 0 0 1-.8 5.7H9a3 3 0 0 1-.5-6zM10 15.5V20M16 15.5V20"/><path d="M8.5 10.5 5 9.5 3.5 11.5l1.5 2 3-.5"/>',
+  meat: '<path d="M14.5 4a5.5 5.5 0 0 1 3.9 9.4c-2 2-4.9 2-6.9 4l-3 2.1-2-2 2.1-3c2-2 2-4.9 4-6.9A5.5 5.5 0 0 1 14.5 4z"/><circle cx="14.5" cy="9.5" r="1.6"/>',
+  other: '<path d="M4 8l8-4 8 4v8l-8 4-8-4zM4 8l8 4 8-4M12 12v8"/>',
+};
+const ic = (n) => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${IC[n] || IC.other}</svg>`;
+const CAT = { grain: 'الحبوب', livestock: 'المواشي', sheep: 'الأغنام الحية', feed: 'الأعلاف', meat: 'الذبائح', other: 'أخرى' };
+const SHIP_UNIT = { grain: 'طن', feed: 'كيس', sheep: 'رأس', meat: 'ذبيحة' };
+const SHIP_DESC = { grain: 'طلب التاجر، دفعات المزارعين، الوزن والفحص.', feed: 'طلبات المربين، حد الشراء الجماعي، توزيع الحصص.', sheep: 'مطابقة القطيع، المعاينة، البيع بالرأس أو بالوزن.', meat: 'طلبات الجزارين، وزن الذبائح، جولة التسليم.' };
+const SHIP_ACT = { grain: 'تسجيل وزن وفحص', feed: 'تسجيل حصة مورد', sheep: 'تسجيل نتيجة المعاينة', meat: 'تسجيل تجهيز الذبائح' };
+const TYPES = {
+  feed_trader: ['تاجر علف', 'feed', 'اعرض أصنافك وأسعارك، وسلّم أكياسك لمركز التجميع ليستلمها المربّون.'],
+  grain_trader: ['تاجر حبوب', 'grain', 'اعرض حبوبك بالكيس أو بالطن في مركز التجميع، واطلب توريدًا بمواصفاتك.'],
+  sheep_trader: ['تاجر أغنام', 'sheep', 'اعرض قطيعك في المزاد وحدّد موعد المعاينة.'],
+  breeder: ['مربّي', 'sheep', 'أضف مواشيك وبعها بالرأس أو بالكيلو قائمًا، واحجز علفك من المركز.'],
+  butcher: ['جزار', 'meat', 'سجّل طلب ذبائح أسبوعيًا بالعدد ونطاق الوزن وموعد التسليم.'],
+  buyer: ['مشتري', 'other', 'زايد، احجز علفًا، وشارك بحصة في دفعة أو قطيع.'],
+};
+const START = {
+  feed_trader: [['#/feed', 'افتح مخزونك وأضف أصنافك'], ['#/auctions/new', 'اعرض علفًا في المزاد'], ['#/requests/new', 'اطلب حبوبًا للتصنيع']],
+  grain_trader: [['#/feed', 'افتح مخزونك وأضف أصنافك'], ['#/requests/new', 'اطلب حبوبًا'], ['#/auctions/new', 'اعرض دفعة في المزاد']],
+  sheep_trader: [['#/livestock/new', 'أضف مواشيك للبيع'], ['#/feed', 'احجز علفًا من مركز'], ['#/opps', 'فرص الحصص']],
+  breeder: [['#/livestock/new', 'أضف مواشيك للبيع'], ['#/feed', 'احجز علفًا من مركز'], ['#/livestock', 'تصفح المواشي']],
+  butcher: [['#/requests/new', 'اطلب مواشي أو ذبائح'], ['#/livestock', 'اشترِ مواشي'], ['#/mine', 'متابعة التسليم']],
+  buyer: [['#/auctions', 'تصفح المزادات'], ['#/feed', 'مراكز العلف والحبوب'], ['#/opps', 'فرص الحصص']],
+};
+const unitOf = (x) => (x.unit === 'ton' ? 'طن' : 'كيس'), packOf = (x) => (x.unit === 'ton' ? 'بالطن' : `كيس <span class="num">${x.bag_kg}</span> كغ`);
+const FEED_ST = { reserved: ['محجوز بانتظار الاستلام', 'warn'], picked_up: ['استُلم', 'ok'], cancelled: ['ملغى', 'done'], expired: ['انتهت مهلة الاستلام', 'bad'] };
+const SHIP_TAG = { need: 'warn', ready: 'ok', done: 'done' };
+const mark = (c) => { if (c === 'livestock') c = 'sheep'; return `<span class="mark ${SHIP_UNIT[c] ? c : 'other'}" aria-hidden="true">${ic(SHIP_UNIT[c] ? c : 'other')}</span>`; };
+const SPECIES = { sheep: 'أغنام', goat: 'ماعز', cattle: 'أبقار', calf: 'عجول', camel: 'إبل' }, SEX = { male: 'ذكور', female: 'إناث', mixed: 'ذكور وإناث' };
+const kgOf = (milli) => `<span class="num">${nf.format(milli / 1000)}</span> كغ`;
+const feeNote = (bps) => (bps == null ? '' : bps > 0 ? `نسبة المنصة <span class="num">${nf.format(bps / 100)}%</span> تُخصم من ثمن البيع عند سداد المشتري.` : 'لا نسبة للمنصة على هذا البيع الآن.');
+const TR_MODE = { off: 'النقل متوقف', village: 'بالوحدة لكل قرية', km: 'بالكيلومتر للنقلة', trip: 'مبلغ ثابت للنقلة' };
+const trLines = (o, me) => `${o.transport_buyer > 0 ? `<div class="tk"><span>النقل والتوصيل إلى ${esc(o.dest_village || 'وجهتك')}</span><b>+ ${money(o.transport_buyer, o.currency)}</b></div>` : ''}${o.transport_seller > 0 && (me === o.seller_id || isStaff()) ? `<div class="tk"><span>النقل من قرية البائع إلى المركز، من ثمنه</span><b>− ${money(o.transport_seller, o.currency)}</b></div>` : ''}`;
+const boardLine = (o) => (o.boarding_fee > 0 ? `رسم الإيواء ${money(o.boarding_fee, o.currency)} عن <span class="num">${o.boarding_days}</span> يوم` : o.boarding_due?.fee > 0 ? `رسم الإيواء حتى الآن ${money(o.boarding_due.fee, o.currency)} عن <span class="num">${o.boarding_due.days}</span> يوم، يُدفع عند الاستلام` : o.arrived_at && o.status !== 'delivered' ? 'المواشي في المركز' : '');
+const weighForm = (o) => `<form data-form="weigh" data-id="${o.id}" class="row"><input name="kg" type="number" step="0.1" min="0.1" placeholder="الوزن القائم كغ" style="width:150px" required aria-label="الوزن القائم بالكيلو"><button class="btn sm">${o.weight_milli ? 'صحّح الوزن' : 'سجّل الوزن'}</button></form>`;
+const isLive = (a) => a.category === 'livestock' || a.category === 'sheep';
+const ageOf = (m) => (m >= 24 && m % 12 === 0 ? `<span class="num">${m / 12}</span> سنوات` : m === 12 ? 'سنة' : `<span class="num">${m}</span> شهرًا`);
+const liveLine = (a) => [a.species && SPECIES[a.species], a.breed && esc(a.breed), a.sex && SEX[a.sex], a.age_months && ageOf(a.age_months), a.avg_weight_kg && `متوسط الوزن <span class="num">${a.avg_weight_kg}</span> كغ`].filter(Boolean).join('، ');
+const A_ST = { pending: ['بانتظار الاعتماد', 'warn'], open: ['مفتوح', 'ok'], sold: ['أُرسي', 'info'], unsold: ['أُغلق دون بيع', 'bad'], cancelled: ['ملغى', 'bad'] };
+const O_ST = { draft: ['مسودة', 'warn'], open: ['مفتوحة للمشاركة', 'ok'], funded: ['اكتمل التمويل', 'info'], asset_purchased: ['اشتُري الأصل', 'info'], holding: ['تخزين أو رعاية', 'info'], listed: ['معروض للبيع', 'warn'], sold: ['تم البيع', 'ok'], distributed: ['وُزّعت الحصيلة', 'ok'], cancelled: ['ملغاة', 'bad'] };
+const FLOW = ['open', 'funded', 'asset_purchased', 'holding', 'listed', 'sold', 'distributed'];
+const R_ST = { held: ['حجز مؤقت', 'warn'], confirmed: ['مشاركة مؤكدة', 'ok'], refunded: ['أُعيد المبلغ', 'bad'] };
+const ORD = { awaiting_weight: ['بانتظار الوزن عند التسليم', 'warn'], awaiting_payment: ['بانتظار السداد', 'warn'], paid: ['مسدَّد — بانتظار التسليم', 'info'], delivered: ['سُلِّم', 'ok'], void: ['ملغى', 'bad'] };
+const tag = ([t, c]) => `<span class="tag ${c}">${t}</span>`;
+const isStaff = () => S.me && ['admin', 'ops', 'warehouse', 'accountant'].includes(S.me.role);
+const can = (...roles) => S.me && roles.includes(S.me.role);
+
+function countdown(ends) { return `<span class="num clock" data-ends="${ends}"></span>`; }
+function tick() {
+  for (const el of document.querySelectorAll('[data-ends]')) {
+    const left = +el.dataset.ends - serverNow();
+    if (left <= 0) { el.textContent = 'انتهى'; if (!el.dataset.fired) { el.dataset.fired = 1; setTimeout(route, 1200); } continue; }
+    el.classList.toggle('soon', left < 30 * 60 * 1000);
+    const s = Math.floor(left / 1000), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
+    el.textContent = h >= 24 ? `${Math.floor(h / 24)} يوم ${h % 24} س` : `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+  }
+}
+setInterval(tick, 1000);
+
+// ───────── الهيكل ─────────
+const phone = matchMedia('(max-width: 860px)'); // صفحة الإدارة للكمبيوتر فقط
+phone.addEventListener('change', () => { if ((location.hash || '') === '#/admin') route(); });
+const NAV = [
+  ['السوق', [['#/', 'الرئيسية', 'home'], ['#/auctions', 'السوق والمزادات', 'gavel'], ['#/livestock', 'المواشي', 'sheep'], ['#/opps', 'فرص الحصص', 'shares'], ['#/mine', 'حصصي', 'slip'], ['#/requests', 'طلبات الشراء', 'slip'], ['#/urgent', 'بيع مستعجل', 'truck'], ['#/feed', 'مراكز العلف والحبوب', 'feed'], ]],
+  ['التشغيل', [['#/supply', 'توريد المنصة', 'truck'], ['#/ops', 'أكمل الشحنة', 'board'], ['#/make', 'التصنيع والتعبئة', 'factory'], ['#/admin', 'الإدارة والتسويات', 'shield']], true],
+  ['تعرّف', [['#/scenario', 'سيناريو التطبيق', 'route'], ['#/staff', 'دخول الموظفين', 'shield']]],
+];
+function chrome() {
+  const h = location.hash || '#/';
+  const on = (href) => (href === '#/' ? h === '#/' : h.startsWith(href)) ? 'on' : '';
+  const groups = NAV.filter(([, , staff]) => !staff || isStaff());
+  const glyph = ic;
+  $('#nav').innerHTML = groups.map(([g, links]) => `<p class="navlabel">${g}</p>` + links.map(([href, t, i]) => `<a class="nav-button ${on(href)}" href="${href}">${glyph(i)}${t}</a>`).join('')).join('');
+  const flat = groups.flatMap(([, links]) => links).filter(([href]) => href !== '#/scenario');
+  // الشريط السفلي على الجوال: خمسة أزرار ثابتة بسطر واحد، والباقي في «المزيد»
+  const TABS5 = [['#/', 'الرئيسية', 'home'], ['#/auctions', 'السوق', 'gavel'], ['#/livestock', 'المواشي', 'sheep'], ['#/urgent', 'مستعجل', 'truck'], ['#/more', 'المزيد', 'board']];
+  const inTabs = TABS5.slice(0, 4).some(([href]) => on(href));
+  $('#tabbar').innerHTML = TABS5.map(([href, t, i]) => `<a class="${href === '#/more' ? (inTabs ? '' : 'on') : on(href)}" href="${href}">${glyph(i)}<span>${t}</span></a>`).join('');
+  $('#crumb').textContent = groups.flatMap(([, l]) => l).find(([href]) => on(href))?.[1] || 'حصاد البلد';
+  const usd = S.wallets.find((w) => w.currency === 'USD')?.balance ?? 0;
+  $('#who').innerHTML = `${S.fx?.rate ? `<span class="fxchip" title="سعر الصرف الذي حددته الإدارة">الدولار <b class="num">${nf.format(S.fx.rate / 100)}</b> ل.س</span>` : ''}${S.me ? '' : '<a class="btn sm" href="#/register">سجّل حسابًا</a>'}${S.me ? `<a class="bell" href="#/notifications" aria-label="الإشعارات${S.unread ? `، ${S.unread} جديدة` : ''}"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20a2 2 0 0 0 4 0"/></svg>${S.unread ? `<b class="num">${S.unread}</b>` : ''}</a>` : ''}${S.me ? `<span class="muted wl">رصيد تجريبي</span><span class="wallet">${money(usd)}</span>` : ''}
+    <select id="userSel" aria-label="تبديل المستخدم التجريبي"><option value="">زائر</option>
+    ${S.users.map((u) => `<option value="${u.id}" ${S.me?.id === u.id ? 'selected' : ''}>${esc(u.name)} — ${esc(u.kind || '')}</option>`).join('')}</select>`;
+  $('#sidefoot').innerHTML = `<span class="avatar">${esc((S.me?.name || 'ز')[0])}</span><div><b>${esc(S.me?.name || 'زائر')}</b><small>${esc(S.me?.kind || 'مساحة العمل التجريبية')}</small></div>`;
+}
+async function refreshMe() { const d = await api('GET', '/api/me'); S.me = d.user; S.wallets = d.wallets; S.unread = d.user ? (await api('GET', '/api/notifications')).unread : 0; try { S.fx = await api('GET', '/api/fx'); } catch { S.fx = null; } }
+
+// ───────── البطاقات ─────────
+function auctionRow(a) {
+  const open = a.status === 'open', fixed = a.mode === 'fixed';
+  return `<a class="lrow" href="#/auctions/${a.id}">${mark(a.category)}
+    <div><h3>${esc(a.title)}</h3><div class="sub">${a.urgent && open ? '<span class="tag warn">مستعجل</span> ' : ''}${fixed ? '<span class="tag info">بيع مباشر</span> ' : ''}${qty(a.quantity_milli, a.unit)}، ${esc(a.location || '')}${a.species ? `<br>${liveLine(a)}` : ''}</div></div>
+    <div><span class="lbl">${fixed ? 'السعر' : a.top_amount ? 'أعلى عرض' : 'سعر البداية'} ${BASIS[a.price_basis]}</span><span class="val">${money(a.top_amount ?? a.start_price, a.currency)}</span>${fxEq(a.top_amount ?? a.start_price, a.currency)}</div>
+    <div class="time">${!open ? tag(A_ST[a.status]) : fixed ? `<span class="lbl">المتاح</span><b>${qty(a.remaining_milli, a.unit)}</b>` : `<span class="lbl">يُغلق خلال</span>${countdown(a.ends_at)}`}</div>
+    <span class="go btn sm ${open ? '' : 'ghost'}">${!open ? 'النتيجة' : fixed ? 'اشترِ' : 'زايد'}</span></a>`;
+}
+// تقييم البائع: المتوسط وعدد التقييمات
+const starsOf = (r) => (r?.count ? `<span class="stars" title="${r.avg} من 5"><span aria-hidden="true">★</span> <b class="num">${nf.format(r.avg)}</b> <span class="small muted">(${r.count} تقييم)</span></span>` : '<span class="small muted">لا تقييم بعد</span>');
+// بطاقة العرض على الجوال، كما في الشاشات المعتمدة: العنوان والوصف والوسم، ثم السعر والمدة تحت خط متقطع
+const CAT_TAG = { grain: ['حبوب', 'g'], feed: ['أعلاف', 'f'], livestock: ['مواشٍ', 'l'], sheep: ['مواشٍ', 'l'], meat: ['ذبائح', 'l'], other: ['أخرى', 'g'] };
+function mcard(a, extra = '') {
+  const open = a.status === 'open', fixed = a.mode === 'fixed', price = a.top_amount ?? a.start_price;
+  const tagEl = a.urgent && open ? '<span class="mtag u">مستعجل</span>' : fixed ? '<span class="mtag d">بيع مباشر</span>' : '<span class="mtag a">مزاد</span>';
+  return `<a class="mc lrow-s" href="#/auctions/${a.id}"><div class="mc-top"><div class="mc-t"><b>${esc(a.title)}</b><span>${qty(a.quantity_milli, a.unit)}${a.location ? `، ${esc(a.location)}` : ''}${a.species ? `. ${liveLine(a)}` : ''}</span>${extra}</div>${tagEl}</div>
+    <div class="mc-foot"><div><span class="lbl">${fixed ? 'السعر' : a.top_amount ? 'أعلى عرض' : 'سعر البداية'} ${BASIS[a.price_basis]}</span><b class="mprice num">${money(price, a.currency)}</b>${fxEq(price, a.currency)}</div>
+    <div class="mc-meta">${!open ? tag(A_ST[a.status]) : fixed ? `<span class="lbl">المتاح</span><b>${qty(a.remaining_milli, a.unit)}</b>` : `<span class="lbl">يُغلق خلال</span><b>${countdown(a.ends_at)}</b>`}</div>
+    ${open ? `<span class="mc-go">${fixed ? 'اشترِ' : 'زايد'}</span>` : ''}</div></a>`;
+}
+// بطاقة صغيرة للشبكة ذات العمودين في الرئيسية
+const mtile = (a) => `<a class="mt lrow-s" href="#/auctions/${a.id}"><span class="mtag ${CAT_TAG[a.category]?.[1] || 'g'}">${CAT_TAG[a.category]?.[0] || ''}</span><b>${esc(a.title)}</b><span class="sub">المتاح ${qty(a.remaining_milli, a.unit)}${a.location ? `، ${esc(a.location)}` : ''}</span><span class="mprice"><b class="num">${money(a.start_price, a.currency)}</b> <small>${BASIS[a.price_basis]}</small></span></a>`;
+const ledger = (list, empty) => (list.length ? (phone.matches ? `<div class="mlist">${list.map((a) => mcard(a)).join('')}</div>` : `<div class="ledger">${list.map(auctionRow).join('')}</div>`) : `<div class="card empty">${empty}</div>`);
+// حقل الحصص: كل حصة خانة. الأخضر مؤكد، الرملي محجوز مؤقتًا، الليموني اختيارك، القمحي حصصك
+function shareGrid(o, { mine = 0, pick = 0, lg = false } = {}) {
+  const n = o.shares_total;
+  if (n > 240) return `<div class="bar"><i style="width:${Math.round(((o.confirmed_shares ?? mine) / n) * 100)}%"></i></div>`;
+  const conf = o.confirmed_shares ?? mine, held = o.available_shares == null ? 0 : n - conf - o.available_shares;
+  let h = '';
+  for (let i = 0; i < n; i++) h += `<i class="${i < mine ? 'm' : i < conf ? 'c' : i < conf + held ? 'h' : i < conf + held + pick ? 'p' : ''}" style="--i:${i}"></i>`;
+  return `<div class="sg ${lg ? 'lg' : ''}" role="img" aria-label="${conf} حصة مؤكدة من ${n}">${h}</div>`;
+}
+function oppCard(o) {
+  return `<a class="card opp" href="#/opps/${o.id}"><div class="row between">${mark(o.asset.kind)}<span class="stub num">${esc(o.asset.code)}</span></div>
+    <div><h3>${esc(o.title)}</h3><div class="muted small">${qty(o.asset.quantity_milli, o.asset.unit)}، ${esc(o.asset.location || '')}</div></div>
+    ${shareGrid(o)}
+    <div class="row between small"><span class="muted">مؤكد <b class="num">${o.confirmed_shares}</b> من <b class="num">${o.shares_total}</b> حصة</span>${tag(O_ST[o.status])}</div>
+    <div class="foot"><span class="muted small">سعر الحصة</span><b class="big">${money(o.share_price, o.currency)}</b></div></a>`;
+}
+
+// ───────── الشاشات ─────────
+const V = {};
+V.home = async () => {
+  const [aucs, opps, centers] = await Promise.all([api('GET', '/api/auctions?status=open'), api('GET', '/api/opportunities'), api('GET', '/api/feed/centers')]);
+  const open = opps.filter((o) => o.status === 'open');
+  if (phone.matches) { // الشاشة ١ المعتمدة
+    const auc = aucs.filter((a) => a.mode !== 'fixed').sort((x, y) => x.ends_at - y.ends_at), fx = aucs.filter((a) => a.mode === 'fixed'), c0 = centers[0];
+    const low = c0?.stock.filter((x) => x.bags > 0).sort((x, y) => x.price - y.price)[0];
+    return `<section class="mhero"><div class="hi"><span>${S.me ? `أهلًا ${esc(S.me.name.trim().split(' ').slice(0, 2).join(' '))}` : 'أهلًا بك في حصاد البلد'}</span><b>ماذا تريد أن تبيع أو تشتري اليوم؟</b></div>
+      <form data-form="homeSearch" class="msearch" role="search">${ic('search')}<label class="sr" for="hq">ابحث</label><input id="hq" name="q" type="search" placeholder="ابحث عن شعير، علف تسمين، خراف عواس" autocomplete="off"></form></section>
+      <div class="mtiles"><a class="p" href="#/auctions/new">${ic('gavel')}<b>بع بسرعة</b><span>بسعر ثابت أو بالمزاد</span></a><a href="#/opps">${ic('shares')}<b>فرص الحصص</b><span>شارك في دفعة أو قطيع</span></a><a href="#/requests/new">${ic('board')}<b>اطلب منتجًا</b><span>يصل إلى البائعين</span></a></div>
+      <div class="mchips">${[['all', 'الكل'], ['grain', 'حبوب'], ['feed', 'أعلاف'], ['livestock', 'مواشٍ'], ['auction', 'مزادات']].map(([k, t], i) => `<button type="button" class="chip ${i ? '' : 'on'}" data-act="homeCat" data-id="${k}">${t}</button>`).join('')}</div>
+      <section class="msec"><div class="mh"><h2>مزاد يُغلق قريبًا</h2><a href="#/auctions">كل المزادات</a></div>${auc.length ? `<div class="mlist">${auc.slice(0, 2).map((a) => mcard(a)).join('')}</div>` : '<div class="card empty">لا مزادات مفتوحة الآن. اطرح سلعتك لتكون الأول.</div>'}</section>
+      <section class="msec"><div class="mh"><h2>بيع مباشر بسعر ثابت</h2><a href="#/auctions">كل السوق</a></div>${fx.length ? `<div class="mgrid">${fx.slice(0, 4).map(mtile).join('')}</div>` : '<div class="card empty">لا عروض بسعر ثابت الآن.</div>'}</section>
+      ${c0 ? `<section class="msec"><div class="mh"><h2>أقرب مركز علف وحبوب</h2><a href="#/feed">كل المراكز</a></div><a class="mcenter" href="#/feed"><div><b>${esc(c0.name)}</b><span>${esc(c0.location || '')}${c0.hours ? `. ${esc(c0.hours)}` : ''}</span></div>${low ? `<div class="pr"><span>${esc(low.product)}</span><b class="num">${money(low.price, low.currency)}</b></div>` : ''}</a></section>` : ''}
+      <p class="mnote">وضع تجريبي: الأسعار والأرصدة أرقام للتجربة، وليست أسعار سوق.</p>`;
+  }
+  return `<div><section class="hero"><h1>حصاد البلد</h1><p>سوق الحبوب والأعلاف والأغنام في منطقتك. بع بالمزاد، شارك بحصة، أو اطلب توريدًا من مركز التجميع.</p></section>
+    <div class="actions">
+      <a class="action" href="#/auctions/new"><span class="mark">${ic('gavel')}</span><b>بع بسرعة</b><span>بمزاد أو بسعر ثابت، من جوالك</span></a>
+      <a class="action" href="#/opps"><span class="mark sheep">${ic('shares')}</span><b>استكشف فرص الحصص</b><span>شارك في دفعة حبوب أو قطيع أغنام</span></a>
+      <a class="action" href="#/requests/new"><span class="mark feed">${ic('truck')}</span><b>اطلب توريدًا</b><span>حبوب، أعلاف، أغنام حية أو ذبائح</span></a>
+    </div></div>
+    ${S.me?.account_type ? `<div class="card row between"><span><b>أهلًا ${esc(S.me.name)}</b> <span class="tag info">${TYPES[S.me.account_type][0]}</span><br><span class="muted small">ابدأ من هنا</span></span><span class="row">${START[S.me.account_type].map(([h, t], i) => `<a class="btn sm ${i ? 'ghost' : ''}" href="${h}">${t}</a>`).join('')}</span></div>` : ''}
+    <section class="sec"><div class="head"><h2>مزادات تُغلق قريبًا</h2><a href="#/auctions">كل السوق</a></div>${ledger(aucs.filter((a) => a.mode !== 'fixed').slice(0, 4), 'لا مزادات مفتوحة الآن. اطرح سلعتك لتكون الأول.')}</section>
+    <section class="sec"><div class="head"><h2>بيع مباشر بسعر ثابت</h2><a href="#/auctions">كل العروض</a></div>${ledger(aucs.filter((a) => a.mode === 'fixed').slice(0, 4), 'لا عروض بسعر ثابت الآن.')}</section>
+    <section class="sec"><div class="head"><h2>فرص الحصص المفتوحة</h2><a href="#/opps">كل الفرص</a></div><div class="grid g3">${open.slice(0, 3).map(oppCard).join('') || '<div class="card empty">لا فرص مفتوحة الآن.</div>'}</div></section>
+    <section class="sec"><div class="head"><h2>مراكز بيع العلف والحبوب</h2><a href="#/feed">كل الأصناف والأسعار</a></div><div class="ledger">${centers.map((c) => { const low = c.stock.filter((x) => x.bags > 0).sort((x, y) => x.price - y.price)[0]; return `<a class="lrow" href="#/feed">${mark(c.stock.length && c.stock.every((x) => x.category === 'grain') ? 'grain' : 'feed')}<div><h3>${esc(c.name)}</h3><div class="sub">${c.owner_name ? `تاجر مستقل، ${[...new Set(c.stock.map((x) => (x.category === 'grain' ? 'حبوب' : 'علف')))].join(' و')}` : `حصاد البلد، ${[...new Set(c.stock.map((x) => (x.category === 'grain' ? 'حبوب' : 'علف')))].join(' و')}`}</div></div>
+      <div><span class="lbl">${low ? `${esc(low.product)}، ${low.unit === 'ton' ? 'بالطن' : `كيس ${low.bag_kg} كغ`}` : 'المخزون'}</span><span class="val">${low ? money(low.price, low.currency) : '—'}</span></div><div class="time"><span class="lbl">أوقات العمل</span><span class="small">${esc(c.hours || '—')}</span></div><span class="go btn sm ghost">الأصناف</span></a>`; }).join('') || '<div class="empty">لا مراكز بعد.</div>'}</div></section>
+    <p class="small muted">أول مرة هنا؟ <a href="#/scenario">تابع شحنة شعير من الطلب حتى التسوية</a>.</p>`;
+};
+
+V.auctions = async () => {
+  const all = await api('GET', '/api/auctions');
+  const cat = S.mktCat || 'all', catOf = (a) => (['sheep', 'meat'].includes(a.category) ? 'livestock' : a.category);
+  const list = all.filter((a) => (S.mkt === 'all' || a.mode === S.mkt) && (cat === 'all' || catOf(a) === cat));
+  const open = list.filter((a) => a.status === 'open'), closed = list.filter((a) => a.status !== 'open');
+  if (phone.matches) return `<div class="mtop"><h1>السوق</h1><a class="msell" href="#/auctions/new">${ic('gavel')}اعرض للبيع</a></div>
+    <label class="msearch line">${ic('search')}<span class="sr">ابحث في السوق</span><input type="search" data-search value="${esc(S.mktQ || '')}" placeholder="ابحث باسم الصنف أو البائع" autocomplete="off"></label><p class="card empty" data-nohit style="display:none">لا عرض يطابق بحثك. جرّب كلمة أقصر، أو اطلب المنتج من «طلبات الشراء».</p>
+    <div class="mseg" role="tablist" aria-label="طريقة البيع">${[['all', 'الكل'], ['fixed', 'بيع مباشر'], ['auction', 'مزادات']].map(([k, t]) => `<button type="button" role="tab" aria-selected="${S.mkt === k}" class="${S.mkt === k ? 'on' : ''}" data-act="mkt" data-id="${k}">${t}</button>`).join('')}</div>
+    <div class="mchips">${[['all', 'الكل'], ['grain', 'حبوب'], ['feed', 'أعلاف'], ['livestock', 'مواشٍ']].map(([k, t]) => `<button type="button" class="chip ${cat === k ? 'on' : ''}" aria-pressed="${cat === k}" data-act="mktCat" data-id="${k}">${t}</button>`).join('')}</div>
+    <p class="mcount">${open.length ? `${nf.format(open.length)} عرض متاح الآن` : ''}</p>
+    ${open.length ? `<div class="mlist">${open.map((a) => mcard(a)).join('')}</div>` : '<div class="card empty dashed">لا عروض في هذا القسم الآن. غيّر التصفية، أو كن أول من يعرض.</div>'}
+    ${closed.length ? `<section class="msec"><div class="mh"><h2>النتائج</h2></div><div class="mlist">${closed.map((a) => mcard(a)).join('')}</div></section>` : ''}`;
+  return `<div class="head"><div><h1>السوق</h1><p class="lead">الحبوب والأعلاف والأغنام، بالمزاد أو بسعر ثابت دون مزايدة.</p></div><a class="btn gold" href="#/auctions/new">اعرض للبيع</a></div>
+    <div class="row">${[['all', 'الكل'], ['auction', 'مزادات'], ['fixed', 'بيع مباشر']].map(([k, t]) => `<button type="button" class="chip ${S.mkt === k ? 'on' : ''}" data-act="mkt" data-id="${k}">${t}</button>`).join('')}</div>
+    <label class="search"><span class="sr">ابحث في العروض</span><input type="search" data-search placeholder="ابحث: شعير، خراف، منبج، اسم البائع" autocomplete="off"></label><p class="card empty" data-nohit style="display:none">لا عرض يطابق بحثك. جرّب كلمة أقصر، أو اطلب المنتج من «طلبات الشراء».</p>
+    <section class="sec"><h2>المتاح الآن</h2>${ledger(open, 'لا عروض مفتوحة في هذا القسم.')}</section>
+    ${closed.length ? `<section class="sec"><h2>النتائج</h2>${ledger(closed, '')}</section>` : ''}`;
+};
+
+V.livestock = async () => {
+  const all = (await api('GET', '/api/auctions')).filter(isLive);
+  const sp = S.liveSp || 'all', list = all.filter((a) => sp === 'all' || (a.species || 'sheep') === sp);
+  const open = list.filter((a) => a.status === 'open'), closed = list.filter((a) => a.status !== 'open');
+  const heads = open.reduce((t, a) => t + (a.mode === 'fixed' ? a.remaining_milli : a.quantity_milli), 0) / 1000;
+  return `<div class="head"><div><h1>المواشي</h1><p class="lead">أغنام وماعز وأبقار وعجول وإبل من المربين والتجار، بالرأس بسعر ثابت أو بالمزاد. عاين قبل الشراء في الموعد الذي يحدده البائع.</p></div><a class="btn gold" href="#/livestock/new">أضف مواشيك للبيع</a></div>
+    <div class="row">${[['all', 'الكل'], ...Object.entries(SPECIES)].map(([k, t]) => `<button type="button" class="chip ${sp === k ? 'on' : ''}" data-act="liveSp" data-id="${k}">${t}</button>`).join('')}</div>
+    <label class="search"><span class="sr">ابحث في العروض</span><input type="search" data-search placeholder="ابحث: شعير، خراف، منبج، اسم البائع" autocomplete="off"></label><p class="card empty" data-nohit style="display:none">لا عرض يطابق بحثك. جرّب كلمة أقصر، أو اطلب المنتج من «طلبات الشراء».</p>
+    <section class="sec"><div class="head"><h2>المعروض الآن</h2><span class="muted small"><span class="num">${nf.format(heads)}</span> رأسًا في <span class="num">${open.length}</span> عروض</span></div>${ledger(open, 'لا مواشٍ معروضة في هذا النوع الآن.')}</section>
+    ${closed.length ? `<section class="sec"><h2>ما بيع أو أُغلق</h2>${ledger(closed, '')}</section>` : ''}`;
+};
+V.livestockNew = async () => {
+  if (!S.me) return needLogin();
+  if (!['sheep_trader', 'breeder'].includes(S.me.account_type) && !can('admin', 'ops')) return `<div><h1>أضف مواشيك للبيع</h1><p class="lead">إضافة المواشي لحساب تاجر الأغنام أو المربّي.</p></div><div class="card empty">حسابك من نوع آخر. تصفح <a href="#/livestock">المواشي المعروضة</a>، أو سجّل حساب مربّي من <a href="#/register">صفحة التسجيل</a>.</div>`;
+  const fixed = S.liveMode !== 'auction', fee = (await api('GET', '/api/market/commission')).bps, dcs = (await api('GET', '/api/feed/centers')).filter((c) => !c.owner_id), tr = await api('GET', '/api/transport');
+  return `<div><h1>أضف مواشيك للبيع</h1><p class="lead">سجّل الرؤوس بتفاصيلها. يراجع مسؤول التشغيل العرض ثم يُنشر في قسم المواشي.</p></div>
+  <fieldset class="types" style="grid-template-columns:repeat(auto-fit,minmax(260px,1fr))"><legend>طريقة البيع</legend>
+    <label class="type"><input type="radio" name="liveMode" value="fixed" ${fixed ? 'checked' : ''} data-live><span class="mark sheep">${ic('slip')}</span><span><b>بيع عادي بسعر ثابت</b><span class="muted small">تحدد سعر الرأس أو الكيلو، ويشتري كل مشترٍ العدد الذي يريده.</span></span></label>
+    <label class="type"><input type="radio" name="liveMode" value="auction" ${fixed ? '' : 'checked'} data-live><span class="mark">${ic('gavel')}</span><span><b>مزاد</b><span class="muted small">تحدد سعر البداية والمدة، ويرسو على أعلى عرض.</span></span></label></fieldset>
+  <form class="card f" data-form="livestockNew" data-mode="${fixed ? 'fixed' : 'auction'}">
+    <label>النوع<select name="species">${Object.entries(SPECIES).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></label>
+    <label>السلالة<input name="breed" maxlength="40" placeholder="مثال: عواس"></label>
+    <label>الجنس<select name="sex">${Object.entries(SEX).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></label>
+    <label>عدد الرؤوس<input name="quantity" type="number" step="1" min="1" required></label>
+    <label>العمر بالأشهر<input name="age_months" type="number" step="1" min="1" max="300"></label>
+    <label>متوسط وزن الرأس (كغ)<input name="avg_weight_kg" type="number" step="1" min="1" max="1500"></label>
+    <label class="full">عنوان العرض<input name="title" required maxlength="80" placeholder="مثال: خراف عواس للتسمين"></label>
+    <label>العملة<select name="currency"><option>USD</option><option>SYP</option></select></label>
+    ${fixed ? '<label>التسعير<select name="price_basis"><option value="head">بالرأس</option><option value="kg">بالكيلو قائمًا، والوزن عند التسليم</option></select></label><label>السعر، للرأس أو للكيلو<input name="start_price" type="number" step="0.01" min="0.01" required></label>'
+    : `<label>المزايدة على<select name="price_basis"><option value="lot">القطيع كاملًا</option><option value="head">سعر الرأس</option></select></label>
+    <label>سعر البداية<input name="start_price" type="number" step="0.01" min="0.01" required></label>
+    <label>الزيادة المطلوبة<input name="min_increment" type="number" step="0.01" min="0.01" required></label>
+    <label>الحد الأدنى للبيع (اختياري، لا يظهر للمزايدين)<input name="reserve_price" type="number" step="0.01" min="0.01"></label>`}
+    <label>${fixed ? 'مدة العرض' : 'مدة المزاد'}<select name="hours">${fixed ? '<option value="72">٣ أيام</option><option value="168" selected>أسبوع</option><option value="336">أسبوعان</option>' : '<option value="2">ساعتان</option><option value="6">٦ ساعات</option><option value="24" selected>٢٤ ساعة</option>'}</select></label>
+    <label>مكان المواشي الآن، للمعاينة<input name="location" required></label>
+    <label>مركز التسليم<select name="center_id" required>${dcs.map((c) => `<option value="${c.id}">${esc(c.name)}</option>`).join('')}</select><span class="small muted">تسلّم بضاعتك للمركز، ومنه يستلم المشتري.</span></label>
+    ${tr.mode !== 'off' && tr.villages.length ? `<label>نقل بضاعتي إلى المركز<select name="origin_village_id"><option value="">أسلّمها بنفسي في المركز</option>${tr.villages.map((v) => `<option value="${v.id}">تنقلها حصاد البلد من ${esc(v.name)}، ${esc(v.center)}</option>`).join('')}</select><span class="small muted">أجرة النقل تُخصم من ثمن بيعك. القرية يجب أن تتبع مركز التسليم المختار.</span></label>` : ''}
+    <label class="full row" style="gap:8px"><input type="checkbox" name="urgent" style="width:22px;height:22px"> <span><b>بيع مستعجل</b>: يُبلَّغ أقرب الجزارين والتجار في منطقتك فور اعتماد العرض، ويظهر أول السوق.</span></label>
+    <label>موعد المعاينة<input name="inspection_at" required placeholder="مثال: يوميًا بعد العصر"></label>
+    <label class="full">الحالة الصحية والتحصين (اختياري)<input name="health_note" maxlength="200" placeholder="مثال: محصّنة، بطاقة بيطرية عند المعاينة"></label>
+    <p class="full small muted">${feeNote(fee)} في البيع بالكيلو يلزم متوسط وزن الرأس، ويسجل موظف المستودع الوزن القائم عند التسليم فيُحسب الإجمالي. الصور تُضاف في المرحلة التالية.</p>
+    <div class="full"><button class="btn">أرسل للاعتماد</button></div>
+  </form>`;
+};
+
+V.auctionNew = async () => {
+  if (!S.me) return needLogin();
+  const fixed = S.sellMode === 'fixed', fee = (await api('GET', '/api/market/commission')).bps, dcs = (await api('GET', '/api/feed/centers')).filter((c) => !c.owner_id), tr = await api('GET', '/api/transport');
+  return `<div><h1>بع بسرعة</h1><p class="lead">يُراجَع العرض ثم يُنشر، وتبدأ مدته من لحظة الاعتماد.</p></div>
+  <fieldset class="types" style="grid-template-columns:repeat(auto-fit,minmax(260px,1fr))"><legend>طريقة البيع</legend>
+    <label class="type"><input type="radio" name="sellMode" value="auction" ${fixed ? '' : 'checked'} data-sell><span class="mark">${ic('gavel')}</span><span><b>مزاد</b><span class="muted small">تحدد سعر البداية والمدة، ويرسو على أعلى عرض.</span></span></label>
+    <label class="type"><input type="radio" name="sellMode" value="fixed" ${fixed ? 'checked' : ''} data-sell><span class="mark feed">${ic('slip')}</span><span><b>بيع عادي بسعر ثابت</b><span class="muted small">تحدد السعر، ويشتري المشتري الكمية التي يريدها مباشرة.</span></span></label></fieldset>
+  <form class="card f" data-form="auctionNew" data-mode="${fixed ? 'fixed' : 'auction'}">
+    <label class="full">اسم السلعة<input name="title" required maxlength="80" placeholder="مثال: شعير علفي نظيف"></label>
+    <label>الصنف<select name="category">${['grain', 'feed', 'other'].map((c) => `<option value="${c}">${CAT[c]}</option>`).join('')}</select><span class="small muted">للمواشي: <a href="#/livestock/new">أضف مواشيك من قسم المواشي</a></span></label>
+    <label>أساس السعر<select name="price_basis">${Object.entries(BASIS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></label>
+    <label>الكمية<input name="quantity" type="number" step="0.001" min="0.001" required></label>
+    <label>الوحدة<input name="unit" required placeholder="طن / كيس / رأس / دفعة"></label>
+    <label>وزن الكيس (كغ)، للبيع بالكيس<input name="bag_weight_kg" type="number" min="1"></label>
+    <label>العملة<select name="currency"><option>USD</option><option>SYP</option></select></label>
+    <label>${fixed ? 'السعر' : 'سعر البداية'}<input name="start_price" type="number" step="0.01" min="0.01" required></label>
+    ${fixed ? '' : `<label>الزيادة المطلوبة<input name="min_increment" type="number" step="0.01" min="0.01" required></label>
+    <label>الحد الأدنى للبيع (اختياري، لا يظهر للمزايدين)<input name="reserve_price" type="number" step="0.01" min="0.01"></label>`}
+    <label>${fixed ? 'مدة العرض' : 'مدة المزاد'}<select name="hours">${fixed ? '<option value="72">٣ أيام</option><option value="168" selected>أسبوع</option><option value="336">أسبوعان</option>' : '<option value="2">ساعتان</option><option value="6">٦ ساعات</option><option value="24" selected>٢٤ ساعة</option>'}</select></label>
+    <label>مكان البضاعة الآن، للمعاينة<input name="location" required></label>
+    <label>مركز التسليم<select name="center_id" required>${dcs.map((c) => `<option value="${c.id}">${esc(c.name)}</option>`).join('')}</select><span class="small muted">تسلّم بضاعتك للمركز، ومنه يستلم المشتري.</span></label>
+    ${tr.mode !== 'off' && tr.villages.length ? `<label>نقل بضاعتي إلى المركز<select name="origin_village_id"><option value="">أسلّمها بنفسي في المركز</option>${tr.villages.map((v) => `<option value="${v.id}">تنقلها حصاد البلد من ${esc(v.name)}، ${esc(v.center)}</option>`).join('')}</select><span class="small muted">أجرة النقل تُخصم من ثمن بيعك. القرية يجب أن تتبع مركز التسليم المختار.</span></label>` : ''}
+    <label class="full row" style="gap:8px"><input type="checkbox" name="urgent" style="width:22px;height:22px"> <span><b>بيع مستعجل</b>: يُبلَّغ أقرب الجزارين والتجار في منطقتك فور اعتماد العرض، ويظهر أول السوق.</span></label>
+    <label>موعد المعاينة<input name="inspection_at" required placeholder="مثال: الاستلام غدًا ٨ صباحًا"></label>
+    <p class="full small muted">${feeNote(fee)} بعد إرسال العرض ارفع الصور والفيديو من صفحته.</p>
+    <div class="full"><button class="btn">أرسل للاعتماد</button></div>
+  </form>`;
+};
+
+V.auction = async (id) => {
+  const [a, tr, media] = await Promise.all([api('GET', `/api/auctions/${id}`), api('GET', '/api/transport'), api('GET', `/api/auctions/${id}/media`).catch(() => [])]);
+  const vmax = (await api('GET', '/api/media/settings').catch(() => ({ video_max_s: 60 }))).video_max_s;
+  const near = a.urgent && S.me && (S.me.id === a.seller_id || isStaff()) ? await api('GET', `/api/auctions/${id}/nearby`).catch(() => []) : [];
+  const waN = (r) => { let p = String(r.phone || '').replace(/\D/g, ''); if (p.startsWith('00')) p = p.slice(2); else if (p.startsWith('0')) p = '963' + p.slice(1); return p ? `https://wa.me/${p}?text=${encodeURIComponent(`مرحبًا ${r.name}، معك إدارة حصاد البلد. عندنا بيع مستعجل: ${a.title}.`)}` : ''; };
+  const nearCard = a.urgent && near.length ? `<div class="card"><div class="row between"><h2 style="margin:0">الأقرب إلى هذا البيع المستعجل</h2><span class="small muted">${near.filter((n) => n.notified).length} أُبلغوا، ${near.filter((n) => n.opened).length} فتحوا العرض</span></div><p class="small muted" style="margin:4px 0 8px">الترتيب بالمنطقة المسجلة: القرية، ثم قرى المركز، ثم المحافظة. ${a.status === 'pending' ? 'يُبلَّغون عند اعتماد العرض.' : ''}</p><div class="scroll"><table><tr><th>الاسم</th><th>النوع</th><th>المكان</th><th>القرب</th><th></th></tr>${near.map((n) => `<tr><td><b>${esc(n.name)}</b></td><td>${TYPES[n.account_type]?.[0] || ''}</td><td>${esc([n.village, n.governorate].filter(Boolean).join('، ') || 'لم يحدد')}</td><td>${n.tier <= 3 ? `<span class="tag ok">${n.tier_label}</span>` : `<span class="small muted">${n.tier_label}</span>`}</td><td>${n.opened ? '<span class="tag ok">فتح العرض</span> ' : n.notified ? '<span class="small muted">أُبلغ</span> ' : ''}${waN(n) ? `<a class="btn sm" href="${waN(n)}" target="_blank" rel="noopener">واتساب</a>` : ''}</td></tr>`).join('')}</table></div></div>` : '';
+  const canMedia = S.me && (S.me.id === a.seller_id || can('admin', 'ops')) && a.status !== 'cancelled';
+  const gallery = media.length || canMedia ? `<div class="card"><h2 style="margin-bottom:10px">صور وفيديو البضاعة</h2>
+    ${media.length ? `<div class="gallery">${media.map((m) => `<figure>${m.kind === 'video' ? `<video controls preload="metadata" playsinline src="${m.url}"></video>` : `<a href="${m.url}" target="_blank" rel="noopener"><img loading="lazy" src="${m.url}" alt="صورة من ${esc(a.title)}"></a>`}${m.status === 'pending' ? `<span class="tag warn">بانتظار مراجعة الإدارة</span>${can('admin', 'ops') ? `<button type="button" class="btn sm" data-act="mediaOk" data-id="${m.id}">اعتمد</button>` : ''}` : ''}${canMedia ? `<button type="button" class="btn sm danger" data-act="mediaDel" data-id="${m.id}">احذف</button>` : ''}</figure>`).join('')}</div>` : '<p class="muted" style="margin:0 0 10px">لا صور ولا فيديو بعد. العرض المصوَّر يُباع أسرع.</p>'}
+    ${canMedia ? `<form data-form="mediaUp" data-id="${a.id}" data-vmax="${vmax}" class="row" style="margin-top:10px"><input name="files" type="file" accept="image/jpeg,image/png,image/webp,video/mp4,video/quicktime,video/webm" multiple required aria-label="اختر صورًا أو فيديو" style="flex:1;min-width:200px"><button class="btn sm">ارفع</button><span class="small muted" style="flex-basis:100%">حتى 8 صور (8 ميغابايت للصورة) وفيديوهين، مدة الواحد حتى ${vmax} ثانية (60 ميغابايت للفيديو). يراها كل من يفتح العرض.</span></form>` : ''}</div>` : '';
+  const vils = tr.mode === 'off' ? [] : tr.villages.filter((v) => v.center_id === a.center_id);
+  const gov = tr.centers.find((c) => c.id === a.center_id)?.governorate, linked = (g) => g && gov && g !== gov && tr.routes.some((r) => r.active && ((r.from_gov === gov && r.to_gov === g) || (r.from_gov === g && r.to_gov === gov)));
+  const far = tr.mode === 'off' ? [] : tr.centers.filter((c) => linked(c.governorate));
+  const dopts = (x) => [['', 'أستلم من مركز التجميع'], ...vils.map((v) => [`|${v.id}`, `توصيل إلى ${v.name}`]),
+    ...far.flatMap((c) => [[`${c.id}|`, `نقل إلى ${c.name}، ${c.governorate}`], ...tr.villages.filter((v) => v.center_id === c.id).map((v) => [`${c.id}|${v.id}`, `نقل إلى ${c.governorate} ثم توصيل إلى ${v.name}`])])]
+    .map(([val, label]) => `<option value="${val}" ${val === `${x.dest_center_id ?? ''}|${x.dest_village_id ?? ''}` || (val === '' && !x.dest_center_id && !x.dest_village_id) ? 'selected' : ''}>${esc(label)}</option>`).join('');
+  const destName = (x) => [x.dest_center_id && tr.centers.find((c) => c.id === x.dest_center_id)?.name, x.dest_village_id && tr.villages.find((v) => v.id === x.dest_village_id)?.name].filter(Boolean).join('، ');
+  const mine = S.me?.id === a.seller_id, o = a.order, open = a.status === 'open', fixed = a.mode === 'fixed';
+  const stepQ = a.price_basis === 'ton' ? '0.001' : '1', leftQ = a.remaining_milli / 1000;
+  return `<a href="#/auctions">العودة إلى السوق</a>
+  <div class="split"><div class="grid">
+    <div class="card"><div class="row between">${mark(a.category)}<span class="row">${fixed ? '<span class="tag info">بيع مباشر بسعر ثابت</span>' : ''}${tag(A_ST[a.status])}</span></div><h1 class="title" style="margin:10px 0 12px">${a.urgent ? '<span class="tag warn" style="vertical-align:middle">بيع مستعجل</span> ' : ''}${esc(a.title)}</h1>
+      <dl class="kv"><dt>الصنف</dt><dd>${CAT[a.category] || esc(a.category)}</dd><dt>الكمية</dt><dd>${qty(a.quantity_milli, a.unit)}${a.bag_weight_kg ? `، وزن الكيس ${a.bag_weight_kg} كغ` : ''}</dd>
+      ${a.species ? `<dt>النوع</dt><dd>${SPECIES[a.species]}${a.breed ? `، ${esc(a.breed)}` : ''}</dd><dt>الجنس</dt><dd>${SEX[a.sex]}</dd>${a.age_months ? `<dt>العمر</dt><dd>${ageOf(a.age_months)}</dd>` : ''}${a.avg_weight_kg ? `<dt>متوسط الوزن</dt><dd><span class="num">${a.avg_weight_kg}</span> كغ للرأس</dd>` : ''}${a.health_note ? `<dt>الحالة الصحية</dt><dd>${esc(a.health_note)}</dd>` : ''}` : ''}<dt>أساس السعر</dt><dd>${BASIS[a.price_basis]}</dd><dt>مكان المعاينة</dt><dd>${esc(a.location || '—')}</dd><dt>التسليم</dt><dd>${a.center_name ? `من ${esc(a.center_name)}${vils.length ? '، أو توصيل إلى قريتك بأجرة' : ''}${far.length ? `. نقل إلى ${far.map((c) => esc(c.governorate)).filter((g, i, l) => l.indexOf(g) === i).join(' و')} بأجرة` : ''}` : 'يُحدَّد مع الإدارة'}</dd><dt>موعد المعاينة</dt><dd>${esc(a.inspection_at || '—')}</dd>
+      <dt>البائع</dt><dd>${esc(a.seller_name)} ${starsOf(a.seller_rating)}</dd>${a.opportunity_id ? `<dt>أصل ممول</dt><dd><a href="#/opps/${a.opportunity_id}">الفرصة رقم ${a.opportunity_id}</a></dd>` : ''}
+      ${a.reserve_price != null ? `<dt>الحد الأدنى للبيع</dt><dd>${money(a.reserve_price, a.currency)} <span class="muted small">يظهر لك فقط</span></dd>` : a.has_reserve ? '<dt>الحد الأدنى</dt><dd>محدد من البائع</dd>' : ''}</dl></div>
+    ${nearCard}
+    ${gallery}
+    ${fixed ? '' : `<div class="card"><h2 style="margin-bottom:8px">سجل العروض</h2>
+      ${a.bids.length ? `<div class="scroll"><table><tr><th>المزايد</th><th>العرض</th><th>إجمالي الالتزام</th><th>وقت الخادم</th></tr>${a.bids.map((b) => `<tr><td>${b.mine ? '<b>أنت</b>' : esc(b.label)}</td><td>${money(b.amount, a.currency)}</td><td>${money(b.total, a.currency)}</td><td class="small">${dt(b.at)}</td></tr>`).join('')}</table></div>` : '<p class="muted">لا عروض بعد. كن أول من يزايد.</p>'}</div>`}
+  </div>
+  <div class="side">${fixed ? `<div class="ticket"><h3>${open ? 'قسيمة الشراء' : 'انتهى العرض'}</h3>
+      <div class="tk"><span>السعر ${BASIS[a.price_basis]}</span><b class="big">${money(a.start_price, a.currency)}</b></div>
+      <div class="tk"><span>المتاح</span><b>${qty(a.remaining_milli, a.unit)} من ${qty(a.quantity_milli, a.unit)}</b></div>
+      <div class="tk"><span>${open ? 'ينتهي العرض خلال' : 'انتهى'}</span><b>${open ? countdown(a.ends_at) : dt(a.ends_at)}</b></div>
+      ${open && !mine ? (S.me ? `<form data-form="buy" data-id="${a.id}" data-basis="${a.price_basis}" data-price="${a.price_basis === 'kg' ? a.start_price * a.avg_weight_kg : a.start_price}" data-cur="${esc(a.currency)}" style="margin-top:8px">
+        ${a.price_basis === 'lot' ? '<p class="small muted">يُباع دفعة كاملة.</p><input type="hidden" name="q" value="1">' : `<label>الكمية (${esc(a.unit)})</label><div class="stepper"><button type="button" data-act="stepQ" data-id="-1" aria-label="أنقص">−</button><input name="q" type="number" min="${stepQ === '1' ? 1 : 0.001}" max="${leftQ}" step="${stepQ}" value="${Math.min(1, leftQ)}" required aria-label="الكمية"><button type="button" data-act="stepQ" data-id="1" aria-label="زد">+</button></div>`}
+        <div class="tk total"><span>${a.price_basis === 'kg' ? 'الإجمالي التقريبي' : 'الإجمالي'}</span><b id="buyTotal">${money(a.price_basis === 'lot' ? a.start_price : Math.round((a.price_basis === 'kg' ? a.start_price * a.avg_weight_kg : a.start_price) * Math.min(1, leftQ)), a.currency)}</b></div>${a.price_basis === 'kg' ? `<p class="small muted" style="margin:6px 0 0">محسوب على متوسط <span class="num">${a.avg_weight_kg}</span> كغ للرأس. الإجمالي النهائي بعد الوزن القائم عند التسليم.</p>` : ''}
+        <button class="btn wide" style="margin-top:10px">اشترِ الآن</button><p class="small muted" style="margin:8px 0 0">يُنشأ أمر تسليم وتسوية. تسدّد من «حصصي»، وتستلم من مركز التجميع.</p></form>` : needLogin('سجّل الدخول لتشتري')) : ''}
+      ${open && mine ? '<p class="tag info" style="margin-top:10px">هذا عرضك</p>' : ''}
+      ${a.status === 'unsold' && (mine || can('admin', 'ops')) ? `<form data-form="relist" data-id="${a.id}" class="row" style="margin-top:10px"><select name="hours" style="width:auto"><option value="72">٣ أيام</option><option value="168">أسبوع</option></select><button class="btn">أعد العرض</button></form>` : ''}
+    </div>
+    ${a.orders.map((x) => `<div class="card"><div class="row between"><b>أمر التسليم والتسوية رقم ${x.id}</b>${tag(ORD[x.status])}</div><div class="tk"><span>الكمية</span><b>${qty(x.quantity_milli, a.unit)}</b></div>${x.weight_milli ? `<div class="tk"><span>الوزن القائم</span><b>${kgOf(x.weight_milli)}</b></div>` : ''}<div class="tk"><span>الإجمالي</span><b class="big">${x.status === 'awaiting_weight' ? 'بعد الوزن' : money(x.total, x.currency)}</b></div>${x.commission > 0 && (S.me?.id === x.seller_id || isStaff()) ? `<div class="tk"><span>نسبة المنصة، مخصومة من البائع</span><b>− ${money(x.commission, x.currency)}</b></div>` : ''}${trLines({ ...x, dest_village: destName(x) }, S.me?.id)}${S.me?.id === x.buyer_id && ['awaiting_payment', 'awaiting_weight'].includes(x.status) && (vils.length || far.length) ? `<form data-form="delivery" data-id="${x.id}" class="row"><select name="dest" style="width:auto;flex:1;min-width:0" aria-label="طريقة الاستلام">${dopts(x)}</select><button class="btn sm ghost">اعتمد</button></form>` : ''}${S.me?.id === x.buyer_id && x.status === 'awaiting_payment' && x.transport_buyer > 0 ? `<div class="tk total"><span>تدفعه الآن</span><b>${money(x.total + x.transport_buyer, x.currency)}</b></div>` : ''}${a.price_basis === 'kg' && ['awaiting_weight', 'awaiting_payment'].includes(x.status) && can('admin', 'ops', 'warehouse') ? weighForm(x) : ''}
+        ${x.status === 'awaiting_payment' && S.me?.id === x.buyer_id ? `<button class="btn wide" data-act="pay" data-id="${x.id}">سدِّد من الرصيد التجريبي</button>` : ''}</div>`).join('')}` : `<div class="ticket"><h3>${open ? 'قسيمة المزايدة' : 'نتيجة المزاد'}</h3>
+      <div class="tk"><span>${a.top_amount ? 'أعلى عرض' : 'سعر البداية'} ${BASIS[a.price_basis]}</span><b class="big">${money(a.top_amount ?? a.start_price, a.currency)}</b></div>
+      <div class="tk"><span>${open ? 'يُغلق خلال' : 'أُغلق'}</span><b>${open ? countdown(a.ends_at) : dt(a.ends_at)}</b></div>
+      <div class="tk"><span>الزيادة المطلوبة</span><b>${money(a.min_increment, a.currency)}</b></div>
+      <div class="tk"><span>عدد العروض</span><b class="num">${a.bid_count}</b></div>
+      ${open && !mine ? (S.me ? `<form data-form="bid" data-id="${a.id}" data-basis="${a.price_basis}" data-qty="${a.quantity_milli}" data-cur="${esc(a.currency)}" data-unit="${esc(a.unit)}" style="margin-top:10px">
+        <label>عرضك ${BASIS[a.price_basis]}، وأقل عرض مقبول ${money(a.next_minimum, a.currency)}<input name="amount" type="number" step="0.01" min="${a.next_minimum / 100}" value="${a.next_minimum / 100}" required></label>
+        <div class="confirm" hidden></div><button class="btn wide" style="margin-top:10px">راجع المزايدة</button><p class="small muted" style="margin:8px 0 0">بدخولك المزاد يظهر اسمك ورقم جوالك لإدارة حصاد البلد، وقد تتواصل معك على واتساب بخصوصه.</p></form>` : needLogin('سجّل الدخول لتزايد')) : ''}
+      ${open && mine ? '<p class="tag info" style="margin-top:10px">هذا عرضك، ولا يمكنك المزايدة عليه</p>' : ''}
+      ${a.status === 'unsold' && (mine || can('admin', 'ops')) && !a.opportunity_id ? `<form data-form="relist" data-id="${a.id}" class="row" style="margin-top:10px"><select name="hours" style="width:auto"><option value="2">ساعتان</option><option value="6">٦ ساعات</option><option value="24">٢٤ ساعة</option></select><button class="btn">أعد الطرح</button></form>` : ''}
+    </div>
+    ${o ? `<div class="card"><div class="row between"><b>أمر التسليم والتسوية رقم ${o.id}</b>${tag(ORD[o.status])}</div><div class="tk"><span>الإجمالي</span><b class="big">${money(o.total, o.currency)}</b></div>
+        ${o.status === 'awaiting_payment' && S.me?.id === o.buyer_id ? `<button class="btn wide" data-act="pay" data-id="${o.id}">سدِّد من الرصيد التجريبي</button>` : ''}</div>` : ''}`}
+  </div></div>`;
+};
+
+V.opps = async () => {
+  const list = await api('GET', '/api/opportunities');
+  return `<div class="head"><div><h1>فرص الحصص</h1><p class="lead">الحصة نصيب مالي من صافي بيع الأصل كاملًا. كل فرصة مرتبطة بدفعة مرقمة أو قطيع موثّق، والنتيجة ربح أو خسارة حسب سعر البيع.</p></div><a class="btn ghost" href="#/mine">حصصي</a></div>
+    <div class="grid g3">${list.map(oppCard).join('') || '<div class="card empty">لا فرص بعد.</div>'}</div>`;
+};
+
+V.opp = async (id) => {
+  const o = S.opp = await api('GET', `/api/opportunities/${id}`);
+  const a = o.asset, idx = FLOW.indexOf(o.status), spent = o.expenses.reduce((t, e) => t + e.amount, 0);
+  const canJoin = o.status === 'open' && o.available_shares > 0;
+  return `<a href="#/opps">العودة إلى الفرص</a>
+  <div class="split"><div class="grid">
+    <div class="card"><div class="row between">${mark(a.kind)}<span class="row"><span class="stub num">${esc(a.code)}</span>${tag(O_ST[o.status])}</span></div>
+      <h1 class="title" style="margin:10px 0 6px">${esc(o.title)}</h1><p class="lead" style="margin-bottom:14px">${esc(o.description || '')}</p>
+      <dl class="kv"><dt>الكمية</dt><dd>${qty(a.quantity_milli, a.unit)}</dd><dt>الموقع</dt><dd>${esc(a.location || '—')}</dd>
+      <dt>من يدير الأصل</dt><dd>${esc(o.manager || '—')}</dd><dt>طريقة البيع</dt><dd>${esc(o.sale_method || '—')}</dd>
+      <dt>قاعدة التوزيع</dt><dd>${esc(o.distribution_rule || '—')}</dd><dt>إن لم يكتمل التمويل</dt><dd>${esc(o.if_not_funded || '—')}</dd>
+      <dt>إثبات الوزن</dt><dd>${a.weight_net_kg != null ? `إجمالي <span class="num">${nf.format(a.weight_gross_kg)}</span> ناقص فارغ <span class="num">${nf.format(a.weight_tare_kg)}</span> يساوي صافي <b class="num">${nf.format(a.weight_net_kg)}</b> كغ` : '<span class="muted">يُسجَّل عند شراء الأصل</span>'}</dd>
+      <dt>الفحص أو المعاينة</dt><dd>${a.inspection ? esc(a.inspection) : '<span class="muted">تُسجَّل عند شراء الأصل</span>'}</dd></dl></div>
+    <div class="card"><h2 style="margin-bottom:14px">مسار الفرصة</h2><ol class="steps">${FLOW.map((st, i) => `<li class="${o.status === 'cancelled' ? '' : i < idx ? 'done' : i === idx ? 'now' : ''}">${O_ST[st][0]}</li>`).join('')}</ol></div>
+    <div class="grid g2">
+      <div class="box est"><h3>تقديرات، وليست نتائج</h3><div class="tk"><span>المصاريف المقدرة</span><b>${money(o.est_expenses, o.currency)}</b></div><div class="tk"><span>سعر البيع المتوقع</span><b>${money(o.est_sale, o.currency)}</b></div><div class="tk"><span>رسوم المنصة من حصيلة البيع</span><b class="num">${o.fee_bps / 100}%</b></div></div>
+      <div class="box act"><h3>نتائج محققة</h3><div class="tk"><span>المصاريف والرسوم الفعلية</span><b>${money(spent, o.currency)}</b></div><div class="tk"><span>حصيلة البيع</span><b>${money(o.sale_amount, o.currency)}</b></div>
+        ${o.expenses.map((e) => `<div class="tk small"><span>${esc(e.label)}</span><b>${money(e.amount, o.currency)}</b></div>`).join('')}
+        ${o.auctions.length ? `<p class="small" style="margin:6px 0 0">سجل البيع: ${o.auctions.map((x) => `<a href="#/auctions/${x.id}">المزاد رقم ${x.id}</a>`).join('، ')}</p>` : ''}</div>
+    </div>
+    <div class="card"><h2 style="margin-bottom:6px">سجل العمليات</h2><div class="scroll"><table>${o.events.map((e) => `<tr><td class="small">${dt(e.at)}</td><td>${tag(O_ST[e.status])}</td><td>${esc(e.note || '')}</td></tr>`).join('')}</table></div></div>
+  </div>
+  <div class="side"><div class="ticket"><h3>${canJoin ? 'قسيمة المشاركة' : 'حالة الحصص'}</h3>
+    <div id="sgWrap">${shareGrid(o, { lg: true, pick: canJoin && S.me ? 1 : 0 })}</div>
+    <div class="legend" style="margin:8px 0 10px"><span><i style="background:var(--green)"></i>مؤكدة</span><span><i style="background:#c9b27a"></i>محجوزة مؤقتًا</span>${canJoin ? '<span><i style="background:var(--lime);box-shadow:inset 0 0 0 1.5px var(--green)"></i>اختيارك</span>' : ''}<span><i style="background:#e3eae1"></i>متاحة</span></div>
+    <div class="tk"><span>تكلفة شراء الأصل</span><b>${money(o.asset_cost, o.currency)}</b></div>
+    <div class="tk"><span>سعر الحصة</span><b>${money(o.share_price, o.currency)}</b></div>
+    <div class="tk"><span>المتاح</span><b><span class="num">${o.available_shares}</span> من <span class="num">${o.shares_total}</span></b></div>
+    <div class="tk"><span>إغلاق التمويل</span><b>${o.status === 'open' ? countdown(o.funding_deadline) : dt(o.funding_deadline)}</b></div>
+    ${canJoin ? (S.me ? `<form data-form="reserve" data-id="${o.id}" data-price="${o.share_price}" data-total="${o.shares_total}" data-cur="${esc(o.currency)}">
+      <label style="margin-top:8px">عدد الحصص</label><div class="stepper"><button type="button" data-act="stepShares" data-id="-1" aria-label="أنقص حصة">−</button><input name="shares" type="number" min="1" max="${o.available_shares}" value="1" required aria-label="عدد الحصص"><button type="button" data-act="stepShares" data-id="1" aria-label="زد حصة">+</button></div>
+      <div class="tk"><span>نسبة مشاركتك في صافي البيع</span><b class="num" id="tkPct"></b></div>
+      <div class="tk total"><span>المبلغ الإجمالي</span><b id="tkTotal"></b></div>
+      <button class="btn wide" style="margin-top:10px">احجز الحصص</button><p class="small muted" style="margin:8px 0 0">الحجز لا يخصم مالًا، وينتهي تلقائيًا بعد ١٥ دقيقة إن لم تؤكّد من «حصصي».</p></form>` : needLogin('سجّل الدخول لتشارك')) : ''}
+  </div></div></div>`;
+};
+
+V.mine = async () => {
+  if (!S.me) return needLogin();
+  const [list, orders] = await Promise.all([api('GET', '/api/portfolio'), api('GET', '/api/orders')]);
+  const conf = list.filter((p) => p.state === 'confirmed');
+  const paid = conf.reduce((t, p) => t + p.cost, 0), back = conf.reduce((t, p) => t + (p.payout ?? p.due ?? 0), 0);
+  const settled = conf.filter((p) => (p.payout ?? p.due) != null), net = settled.reduce((t, p) => t + (p.payout ?? p.due) - p.cost, 0);
+  const item = (p) => {
+    const spent = p.actuals.expenses.reduce((t, e) => t + e.amount, 0);
+    return `<div class="ticket"><h3 class="row between"><a href="#/opps/${p.opportunity_id}">${esc(p.title)}</a><span class="row">${tag(R_ST[p.state])}${tag(O_ST[p.opportunity_status])}</span></h3>
+      ${shareGrid({ shares_total: p.shares_total }, { mine: p.shares })}
+      <div class="tk" style="margin-top:8px"><span>حصصك</span><b><span class="num">${p.shares}</span> من <span class="num">${p.shares_total}</span>، أي <span class="num">${nf.format((p.shares / p.shares_total) * 100)}%</span></b></div>
+      <div class="tk"><span>تكلفة الشراء</span><b>${money(p.cost, p.currency)}</b></div>
+      <div class="tk"><span>الأصل</span><b><span class="num">${esc(p.asset.code)}</span>، ${O_ST[p.opportunity_status][0]}</b></div>
+      ${p.state === 'held' ? `<div class="confirm" style="margin-top:8px">حجز مؤقت ينتهي خلال <b>${countdown(p.hold_expires_at)}</b><button class="btn wide" data-act="confirmRes" data-id="${p.reservation_id}">أكّد المشاركة واخصم ${money(p.cost, p.currency)}</button></div>` : ''}
+      ${p.state === 'confirmed' ? `<div class="tk"><span>المصاريف والرسوم الفعلية</span><b>${money(spent, p.currency)}</b></div><div class="tk"><span>حصيلة البيع</span><b>${money(p.actuals.sale, p.currency)}</b></div>
+        ${res(p)}
+        <details class="small" style="margin-top:8px"><summary>سجل العمليات والمصاريف${p.auctions.length ? ' والبيع' : ''}</summary>
+          ${p.events.map((e) => `<div class="tk small"><span>${dt(e.at)}</span><b>${esc(e.note || O_ST[e.status][0])}</b></div>`).join('')}
+          ${p.actuals.expenses.map((e) => `<div class="tk small"><span>مصروف: ${esc(e.label)}</span><b>${money(e.amount, p.currency)}</b></div>`).join('')}
+          ${p.auctions.map((x) => `<div class="tk small"><span>سجل البيع</span><b><a href="#/auctions/${x.id}">المزاد رقم ${x.id}</a></b></div>`).join('')}
+          <div class="tk small"><span>تقدير المصاريف عند الطرح</span><b>${money(p.estimates.expenses, p.currency)}</b></div></details>` : ''}</div>`;
+  };
+  return `<div class="head"><div><h1>حصصي</h1><p class="lead">ما دفعته، وما عاد إليك، ونتيجة كل حصة بعد البيع والمصاريف.</p></div><a class="btn ghost" href="#/opps">فرص الحصص</a></div>
+    <div class="sum"><div><span>مشاركاتك المؤكدة</span><strong>${money(paid)}</strong></div><div><span>المستحق والمستلم</span><strong>${money(back)}</strong></div>
+      <div><span>صافي ما بيع حتى الآن</span><strong class="${net >= 0 ? 'up' : 'down'}">${settled.length ? (net >= 0 ? 'ربح ' : 'خسارة ') + money(Math.abs(net)) : '—'}</strong></div></div>
+    <div class="grid g2">${list.map(item).join('') || '<div class="card empty">لم تشارك في أي فرصة بعد. <a href="#/opps">استكشف الفرص</a></div>'}</div>
+    <section class="sec"><h2>متابعة التسليم والتسويات</h2>${ordersTable(orders)}</section>
+    <div class="card row between"><span class="small muted">تحتاج رصيدًا للتجربة؟ هذه أموال افتراضية.</span><button class="btn ghost sm" data-act="topup">أضف 5,000 $ تجريبية</button></div>`;
+};
+function res(p) { // المستحق بعد البيع، ثم التوزيع المستلم، مع الربح أو الخسارة
+  const amt = p.payout ?? p.due;
+  if (amt == null) return '<div class="tk total"><span>النتيجة</span><b style="font-size:15px" class="muted">تظهر بعد البيع</b></div>';
+  const pl = amt - p.cost;
+  return `<div class="tk total"><span>${p.payout != null ? 'التوزيع المستلم' : 'المستحق لك'}</span><b>${money(amt, p.currency)}</b></div>
+    <div class="tk"><span>نتيجة الحصة</span><b>${pl >= 0 ? `<span class="tag ok">ربح ${money(pl, p.currency)}</span>` : `<span class="tag bad">خسارة ${money(-pl, p.currency)}</span>`}</b></div>`;
+}
+function ordersTable(orders) {
+  if (!orders.length) return '<div class="card empty">لا أوامر تسليم بعد</div>';
+  return `<div class="card scroll"><table><tr><th>الأمر</th><th>السلعة</th><th>المشتري</th><th>البائع</th><th>الإجمالي</th><th>الحالة</th><th></th></tr>
+    ${orders.map((o) => `<tr><td class="num">${o.id}</td><td><a href="#/auctions/${o.auction_id}">${esc(o.title)}</a></td><td>${esc(o.buyer_name)}</td><td>${esc(o.seller_name)}</td><td>${o.status === 'awaiting_weight' ? '<span class="muted small">بعد الوزن</span>' : money(o.total, o.currency) + fxEq(o.total, o.currency)}${o.weight_milli ? `<div class="small muted">${kgOf(o.weight_milli)}</div>` : ''}${o.commission > 0 ? `<div class="small muted">نسبة المنصة ${money(o.commission, o.currency)}</div>` : ''}${boardLine(o) ? `<div class="small muted">${boardLine(o)}</div>` : ''}${o.transport_buyer > 0 ? `<div class="small muted">نقل إلى ${esc([o.dest_center, o.dest_village].filter(Boolean).join('، '))} ${money(o.transport_buyer, o.currency)}</div>` : ''}${o.transport_seller > 0 && (S.me.id === o.seller_id || isStaff()) ? `<div class="small muted">نقل البائع ${money(o.transport_seller, o.currency)}</div>` : ''}</td><td>${tag(ORD[o.status])}</td>
+    <td>${o.status === 'delivered' && S.me?.id === o.buyer_id ? (o.my_stars ? `<span class="stars small">قيّمتَ البائع <b aria-hidden="true">${'★'.repeat(o.my_stars)}${'☆'.repeat(5 - o.my_stars)}</b><span class="sr">${o.my_stars} من 5</span></span>` : `<form data-form="rate" data-id="${o.id}" class="row" style="gap:6px"><select name="stars" required aria-label="تقييم البائع" style="width:auto"><option value="">قيّم البائع</option><option value="5">٥ ممتاز</option><option value="4">٤ جيد جدًا</option><option value="3">٣ مقبول</option><option value="2">٢ ضعيف</option><option value="1">١ سيئ</option></select><input name="comment" maxlength="300" placeholder="ملاحظة، اختياري" aria-label="ملاحظة" style="width:150px"><button class="btn sm">أرسل</button></form>`) : ''}
+    ${o.status === 'awaiting_payment' && S.me?.id === o.buyer_id ? `<a class="btn sm" href="#/pay/${o.id}">سدِّد</a>` : ''}${o.status === 'awaiting_payment' && can('admin', 'accountant') ? `<a class="btn sm ghost" href="#/pay/${o.id}">قبض نقدي</a>` : ''}
+    ${o.category === 'livestock' && !o.arrived_at && ['awaiting_weight', 'awaiting_payment', 'paid'].includes(o.status) && can('admin', 'ops', 'warehouse') ? `<button class="btn sm ghost" data-act="arrived" data-id="${o.id}">وصلت المركز</button>` : ''}
+    ${o.status === 'paid' && (o.category !== 'livestock' || o.arrived_at) && can('admin', 'ops', 'warehouse') ? `<button class="btn sm" data-act="deliver" data-id="${o.id}">سُلِّم</button>` : ''}
+    ${o.price_basis === 'kg' && ['awaiting_weight', 'awaiting_payment'].includes(o.status) && can('admin', 'ops', 'warehouse') ? weighForm(o) : ''}
+    ${['awaiting_payment', 'awaiting_weight'].includes(o.status) && can('admin', 'ops') ? `<button class="btn sm danger" data-act="voidOrder" data-id="${o.id}">${o.status === 'awaiting_weight' ? 'ألغِ الأمر' : 'ألغِ لعدم السداد'}</button>` : ''}</td></tr>`).join('')}</table></div>`;
+}
+
+const sq = (s, milli) => `<span class="num">${nf.format(milli / 1000)}</span> ${SHIP_UNIT[s.category]}`;
+function shipCard(s, staff) {
+  const pct = Math.min(100, Math.round((s.reserved_milli / s.goal_milli) * 100));
+  const toReceive = s.reserved_milli - s.accepted_milli, toDeliver = s.accepted_milli - s.delivered_milli;
+  const forms = [];
+  if (staff && s.gap_milli > 0 && can('admin', 'ops')) forms.push(`<form data-form="shipReserve" data-id="${s.id}" class="row"><input name="qty" type="number" step="${s.category === 'grain' ? '0.001' : '1'}" min="0" max="${s.gap_milli / 1000}" value="${s.gap_milli / 1000}" style="width:105px" required aria-label="الكمية">
+    <select name="source" style="width:auto" aria-label="مصدر التغطية"><option>مخزون المركز</option><option>مورد آخر</option></select><button class="btn sm ghost">تأكيد كمية إضافية</button></form>`);
+  if (staff && toReceive > 0 && can('admin', 'ops', 'warehouse')) forms.push(`<form data-form="shipReceive" data-id="${s.id}" class="row"><input name="name" placeholder="المورّد أو مرجع الدفعة" style="width:170px" maxlength="90" required>
+    <input name="qty" type="number" step="${s.category === 'grain' ? '0.001' : '1'}" min="0" max="${toReceive / 1000}" placeholder="المقبول" style="width:95px" required>${s.category === 'grain' ? '<input name="rejected" type="number" step="0.001" min="0" value="0" style="width:95px" aria-label="المرفوض بالطن" title="المرفوض بالطن">' : ''}<button class="btn sm">${SHIP_ACT[s.category]}</button></form>`);
+  if (staff && toDeliver > 0 && can('admin', 'ops', 'warehouse')) forms.push(`<form data-form="shipDeliver" data-id="${s.id}" class="row"><input name="qty" type="number" step="${s.category === 'grain' ? '0.001' : '1'}" min="0" max="${toDeliver / 1000}" value="${toDeliver / 1000}" style="width:105px" required aria-label="الكمية المسلّمة"><button class="btn sm ghost">تسجيل تسليم</button></form>`);
+  return `<article class="card"><div class="row between">${mark(s.category)}<span class="tag ${SHIP_TAG[s.state]}">${s.state_label}</span></div>
+    <h3>${esc(s.title)} <span class="muted small num">#${s.id}</span></h3><p class="muted small">${esc(s.delivery_at || '—')} · ${esc(s.party)}${s.recurring ? ' · <span class="tag info">أسبوعي متكرر</span>' : ''}</p>
+    <div class="grid g4 small" style="gap:6px;margin:8px 0"><div><span class="muted">مطلوب</span><br><b>${sq(s, s.goal_milli)}</b></div><div><span class="muted">مؤكد</span><br><b>${sq(s, s.reserved_milli)}</b></div><div><span class="muted">مقبول</span><br><b>${sq(s, s.accepted_milli)}</b></div><div><span class="muted">مسلَّم</span><br><b>${sq(s, s.delivered_milli)}</b></div></div>
+    <div class="bar" role="progressbar" aria-label="تغطية الطلب" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><i style="width:${pct}%"></i></div>
+    ${s.gap_milli > 0 ? `<p class="small" style="margin:8px 0 0;color:var(--warn)">العجز ${sq(s, s.gap_milli)}${staff ? ' — غطِّه من مخزون المركز أو من مورد آخر' : ''}</p>` : ''}
+    ${forms.length ? `<div class="grid" style="gap:8px;margin-top:10px">${forms.join('')}</div>` : ''}
+    ${s.receipts.length ? `<details style="margin-top:8px"><summary class="small">دفعات الاستلام (${s.receipts.length})</summary><div class="grid" style="gap:6px;margin-top:6px">${s.receipts.map((r) => `<div class="receipt small"><span>${esc(r.name)}${r.rejected_milli ? ` <span class="muted">· مرفوض ${sq(s, r.rejected_milli)}</span>` : ''}</span><b>${sq(s, r.qty_milli)}</b></div>`).join('')}</div></details>` : ''}</article>`;
+}
+V.supply = async () => {
+  if (!S.me) return `<h1>طلبات التوريد</h1>${needLogin('سجّل الدخول لتطلب توريدًا')}`;
+  const list = await api('GET', '/api/shipments');
+  const mine = isStaff() ? list.filter((s) => s.user_id === S.me.id) : list;
+  return `<h1>طلبات التوريد</h1><p class="muted">اختر الخدمة وسجّل طلبًا من الجوال.</p>
+  <div class="grid g4">${Object.keys(SHIP_UNIT).map((c) => `<button type="button" class="card tile" data-act="pickCat" data-id="${c}" style="text-align:start;cursor:pointer">${mark(c)}<h3 style="margin-top:6px">${CAT[c]}</h3><p class="muted small" style="margin:0">${SHIP_DESC[c]}</p></button>`).join('')}</div>
+  <form class="card f" data-form="shipNew" id="shipNew">
+    <label>القسم<select name="category">${Object.keys(SHIP_UNIT).map((c) => `<option value="${c}">${CAT[c]}</option>`).join('')}</select></label>
+    <label>الكمية (<span id="shipUnit">طن</span>)<input name="qty" type="number" step="0.001" min="0.001" required></label>
+    <label>وصف الطلب<input name="title" maxlength="90" required placeholder="مثال: شحنة شعير"></label>
+    <label>العميل أو الجهة<input name="party" maxlength="90" value="${esc(S.me.name)}" required></label>
+    <label>موعد التسليم<input name="delivery_at" maxlength="60" placeholder="مثال: الخميس، أو كل خميس ٦ صباحًا"></label>
+    <label class="row"><input name="recurring" type="checkbox" style="width:auto"> طلب أسبوعي متكرر (للجزارين)</label>
+    <div class="full"><button class="btn">حفظ الطلب</button></div>
+  </form>
+  <h2>طلباتي</h2><div class="grid g3">${mine.map((s) => shipCard(s, false)).join('') || '<div class="card empty">لا طلبات بعد</div>'}</div>`;
+};
+
+function opsList() {
+  const { st, cat, q } = S.ops;
+  const list = S.ships.filter((s) => (cat === 'all' || s.category === cat) && (st === 'all' || s.state === st) && (s.title.includes(q) || s.party.includes(q)));
+  return list.map((s) => shipCard(s, true)).join('') || '<div class="card empty">لا توجد طلبات مطابقة.</div>';
+}
+V.ops = async () => {
+  if (!isStaff()) return '<div class="card empty">هذه الصفحة للموظفين</div>';
+  S.ships = await api('GET', '/api/shipments');
+  const active = S.ships.filter((s) => s.state !== 'done');
+  const chip = (group, key, label) => `<button type="button" class="chip ${S.ops[group] === key ? 'on' : ''}" data-act="opsFilter" data-id="${group}:${key}">${label}</button>`;
+  return `<h1>أكمل الشحنة</h1><p class="muted">تابع المطلوب، والمؤكد من الموردين، والمقبول بعد الفحص، والمسلَّم للعميل.</p>
+  <div class="grid g4"><div class="card stat"><span>الطلبات النشطة</span><strong class="num">${active.length}</strong></div><div class="card stat"><span>تحتاج استكمالًا</span><strong class="num">${active.filter((s) => s.gap_milli > 0).length}</strong></div>
+    <div class="card stat"><span>جاهزة للتسليم</span><strong class="num">${active.filter((s) => s.state === 'ready').length}</strong></div><div class="card stat"><span>تم تسليمها</span><strong class="num">${S.ships.length - active.length}</strong></div></div>
+  <div class="row">${chip('st', 'all', 'الكل')}${chip('st', 'need', 'قيد التنفيذ')}${chip('st', 'ready', 'جاهز')}${chip('st', 'done', 'تم التسليم')}<span class="muted">|</span>${chip('cat', 'all', 'كل الأقسام')}${Object.keys(SHIP_UNIT).map((c) => chip('cat', c, CAT[c])).join('')}
+    <input id="opsSearch" type="search" placeholder="ابحث باسم العملية أو العميل" aria-label="البحث في الطلبات" value="${esc(S.ops.q)}" style="width:min(100%,260px);margin-inline-start:auto"></div>
+  <div class="grid g2" id="opsList">${opsList()}</div>`;
+};
+
+V.make = async () => {
+  if (!isStaff()) return '<div class="card empty">هذه الصفحة للموظفين</div>';
+  const list = await api('GET', '/api/production');
+  return `<h1>التصنيع والتعبئة</h1><p class="muted">أمر الإنتاج، قائمة المواد، والإنتاج الجزئي.</p>${list.map((p) => { const left = p.planned_kg - p.made_kg; return `
+  <div class="grid g4"><div class="card stat"><span>المخطط بالكيلوغرام</span><strong class="num">${nf.format(p.planned_kg)}</strong></div><div class="card stat"><span>المعبأ بالكيلوغرام</span><strong class="num">${nf.format(p.made_kg)}</strong></div>
+    <div class="card stat"><span>الأكياس المنتجة</span><strong class="num">${nf.format(p.made_kg / p.bag_kg)}</strong></div><div class="card stat"><span>متبقي بالكيلوغرام</span><strong class="num">${nf.format(left)}</strong></div></div>
+  <div class="card"><h3>${esc(p.title)}</h3><p class="muted small">قائمة المواد · ${esc(p.bom)} · وزن الكيس ${p.bag_kg} كغ</p>
+    ${left > 0 ? (can('admin', 'ops', 'warehouse') ? `<form data-form="produce" data-id="${p.id}" class="row"><label>عدد الأكياس<input name="bags" type="number" min="1" max="${left / p.bag_kg}" step="1" required style="width:130px"></label><button class="btn" style="align-self:end">تسجيل إنتاج جزئي</button></form>` : '') : '<p class="tag ok">اكتمل إنتاج الكمية المخططة.</p>'}</div>`; }).join('')}
+  <p class="small muted">الصرف الفعلي للمواد، الفاقد، وتكلفة الدفعة الناتجة: في المرحلة التالية.</p>`;
+};
+
+const sheet = (title, no, body) => `<div class="row between noprint"><a href="#/feed">العودة إلى المراكز</a><button class="btn" type="button" data-act="print">اطبع</button></div>
+  <article class="sheet"><header><div><b class="sheet-brand">حصاد البلد</b><span>مركز التجميع</span></div><div><h2>${title}</h2><span class="num">رقم ${no}</span></div></header>${body}
+  <footer>وثيقة تجريبية من الوضع التجريبي، وليست مستندًا ماليًا معتمدًا.</footer></article>`;
+V.printOrder = async (id) => {
+  const o = await api('GET', `/api/feed/orders/${id}`);
+  return sheet('إيصال استلام', `F-${o.id}`, `<dl class="kv"><dt>المستلم</dt><dd>${esc(o.buyer)}</dd><dt>تاريخ الاستلام</dt><dd>${o.picked_at ? dt(o.picked_at) : '<span class="tag warn">لم يُستلم بعد</span>'}</dd>
+    <dt>مصدر البضاعة</dt><dd>${esc(o.center)}${o.owner_name ? `، التاجر ${esc(o.owner_name)}` : '، مخزون حصاد البلد'}</dd><dt>مكان الاستلام</dt><dd>مركز التجميع</dd></dl>
+    <table><tr><th>الصنف</th><th>الوحدة</th><th>الكمية</th><th>سعر الوحدة</th><th>الإجمالي</th></tr>
+    <tr><td><b>${esc(o.product)}</b></td><td>${packOf(o)}</td><td><span class="num">${o.bags}</span> ${unitOf(o)}</td><td>${money(o.unit_price, o.currency)}</td><td><b>${money(o.total, o.currency)}</b></td></tr></table>
+    <div class="tk total"><span>المدفوع نقدًا عند الاستلام</span><b>${o.status === 'picked_up' ? money(o.total, o.currency) : '—'}</b></div>
+    <div class="signs"><span>توقيع المستلم</span><span>موظف المستودع</span></div>`);
+};
+V.printPayout = async (id) => {
+  const p = await api('GET', `/api/feed/payouts/${id}`);
+  return sheet('كشف صرف للتاجر', `P-${p.id}`, `<dl class="kv"><dt>التاجر</dt><dd>${esc(p.owner_name)}</dd><dt>المخزون</dt><dd>${esc(p.center)}</dd><dt>تاريخ الصرف</dt><dd>${dt(p.created_at)}</dd><dt>صرفه</dt><dd>${esc(p.actor || '—')}</dd></dl>
+    <table><tr><th>الطلب</th><th>تاريخ الاستلام</th><th>الصنف</th><th>الكمية</th><th>السعر</th><th>الإجمالي</th><th>نسبة المنصة</th></tr>
+    ${p.lines.map((l) => `<tr><td class="num">F-${l.id}</td><td class="small">${l.picked_at ? dt(l.picked_at) : '—'}</td><td>${esc(l.product)}</td><td><span class="num">${l.bags}</span> ${unitOf(l)}</td><td>${money(l.unit_price)}</td><td>${money(l.total)}</td><td>${money(l.commission)}</td></tr>`).join('') || '<tr><td colspan="7" class="empty">لا مبيعات في هذا الكشف</td></tr>'}</table>
+    ${p.storage_days.length ? `<table><tr><th>يوم التخزين</th><th>أكياس</th><th>أطنان</th><th>الرسم</th></tr>${p.storage_days.map((x) => `<tr><td class="num">${x.day}</td><td class="num">${x.units_bag}</td><td class="num">${x.units_ton}</td><td>${money(x.fee)}</td></tr>`).join('')}</table>` : ''}
+    <div class="tk"><span>مبيعات مستلمة</span><b>${money(p.sales)}</b></div><div class="tk"><span>نسبة المنصة</span><b>− ${money(p.commission)}</b></div><div class="tk"><span>رسوم التخزين</span><b>− ${money(p.storage)}</b></div>
+    <div class="tk total"><span>الصافي المصروف للتاجر</span><b>${money(p.net)}</b></div>
+    <div class="signs"><span>توقيع التاجر</span><span>المحاسب</span></div>`);
+};
+
+// دخول الموظفين: رقم الجوال ثم رمز لمرة واحدة
+V.staff = async () => {
+  const p = S.staffPhone;
+  return `<div><h1>دخول الموظفين</h1><p class="lead">لموظفي حصاد البلد في الإدارة العامة والفروع. تدخل برقم جوالك المسجّل عند المدير، ثم برمز يصلك.</p></div>
+  ${!p ? `<form class="card f" data-form="staffCode" style="max-width:460px"><label class="full">رقم الجوال<input name="phone" type="tel" inputmode="tel" required autocomplete="tel" placeholder="09xxxxxxxx" dir="ltr" style="text-align:right"></label>
+    <div class="full"><button class="btn">أرسل رمز الدخول</button></div></form>`
+  : `<form class="card f" data-form="staffLogin" style="max-width:460px"><p class="full" style="margin:0">أُرسل رمز من 6 أرقام إلى <b class="num" dir="ltr">${esc(p)}</b>. <button type="button" class="btn sm ghost" data-act="staffReset">غيّر الرقم</button></p>
+    ${S.staffDemo ? `<p class="full tag warn" style="margin:0">وضع تجريبي: لا رسائل نصية الآن، ورمزك <b class="num" dir="ltr">${esc(S.staffDemo)}</b></p>` : ''}
+    <label class="full">رمز الدخول<input name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required autocomplete="one-time-code" dir="ltr" style="text-align:center;font-size:22px;letter-spacing:6px"></label>
+    <div class="full row"><button class="btn">ادخل</button><span class="small muted">الرمز صالح 10 دقائق ولمرة واحدة. بعد 5 محاولات خاطئة تطلب رمزًا جديدًا.</span></div></form>`}
+  <p class="small muted">لست موظفًا؟ <a href="#/register">سجّل حسابًا</a> أو ادخل برقمك من صفحة التسجيل.</p>`;
+};
+
+// ───────── طلبات الشراء ─────────
+const RQ_CAT = { livestock: 'مواشٍ', meat: 'ذبائح', feed: 'أعلاف', grain: 'حبوب' }, RQ_UNIT = { head: 'رأس', carcass: 'ذبيحة', bag: 'كيس', ton: 'طن' };
+const RQ_UNITS = { livestock: ['head'], meat: ['carcass'], feed: ['bag', 'ton'], grain: ['ton', 'bag'] };
+const RQ_ST = { open: ['مفتوح للعروض', 'ok'], fulfilled: ['اختير عرض', 'info'], cancelled: ['ملغى', 'bad'], expired: ['انتهت مدته', 'done'] };
+const OF_ST = { pending: ['بانتظار القرار', 'warn'], accepted: ['مقبول', 'ok'], rejected: ['اختير غيره', 'done'], withdrawn: ['مسحوب', 'done'] };
+const rqQty = (r) => `<span class="num">${nf.format(r.quantity_milli / 1000)}</span> ${RQ_UNIT[r.unit]}${r.bag_kg ? `، كيس ${r.bag_kg} كغ` : ''}`;
+const rqRow = (r) => `<a class="lrow" href="#/requests/${r.id}">${mark(r.category === 'meat' ? 'meat' : r.category)}
+  <div><h3>${esc(r.product)}</h3><div class="sub">${RQ_CAT[r.category]}${r.species ? `، ${SPECIES[r.species]}` : ''}، يطلبه ${esc(r.buyer_name)}<br>الاستلام من ${esc(r.center_name || '')}</div></div>
+  <div><span class="lbl">الكمية</span><span class="val">${rqQty(r)}</span></div>
+  <div class="time">${r.status === 'open' ? `<span class="lbl">ينتهي خلال</span>${countdown(r.expires_at)}` : tag(RQ_ST[r.status])}</div>
+  <span class="go btn sm ${r.status === 'open' ? '' : 'ghost'}"><span class="num">${r.offers_count}</span> عروض</span></a>`;
+V.requests = async () => {
+  const mineOnly = S.rqMine && S.me, list = await api('GET', `/api/requests${mineOnly ? '?mine=1' : ''}`), cat = S.rqCat || 'all';
+  const rows = list.filter((r) => cat === 'all' || r.category === cat);
+  return `<div class="head"><div><h1>طلبات الشراء</h1><p class="lead">اكتب ما تحتاجه، فيصل طلبك إلى المسجلين من أصحاب هذا الصنف، ثم اختر من عروضهم. والبائع يتصفح الطلبات ويعرض سعره.</p></div><a class="btn gold" href="#/requests/new">اطلب منتجًا</a></div>
+    <div class="row">${[['all', 'كل الأصناف'], ...Object.entries(RQ_CAT)].map(([k, t]) => `<button type="button" class="chip ${cat === k ? 'on' : ''}" data-act="rqCat" data-id="${k}">${t}</button>`).join('')}
+      ${S.me ? `<button type="button" class="chip ${mineOnly ? 'on' : ''}" data-act="rqMine" aria-pressed="${!!mineOnly}">طلباتي</button>` : ''}</div>
+    ${rows.length ? `<div class="ledger">${rows.map(rqRow).join('')}</div>` : `<div class="card empty">${mineOnly ? 'لم تطلب شيئًا بعد.' : 'لا طلبات مفتوحة في هذا الصنف الآن.'}</div>`}`;
+};
+V.requestNew = async () => {
+  if (!S.me) return needLogin();
+  const cat = S.rqNew || (S.me.account_type === 'butcher' ? 'livestock' : 'feed'), dcs = (await api('GET', '/api/feed/centers')).filter((c) => !c.owner_id);
+  return `<div><h1>اطلب منتجًا</h1><p class="lead">حدّد نوع المنتج والكمية ومركز الاستلام. يصل طلبك إلى البائعين المسجلين من أصحاب هذا الصنف، وتصلك عروضهم في الإشعارات.</p></div>
+  <fieldset class="types" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr))"><legend>نوع المنتج</legend>
+    ${Object.entries(RQ_CAT).map(([k, t]) => `<label class="type"><input type="radio" name="rqNew" value="${k}" ${cat === k ? 'checked' : ''} data-rqnew><span class="mark ${k === 'livestock' ? 'sheep' : k}">${ic(k === 'livestock' ? 'sheep' : k)}</span><span><b>${t}</b></span></label>`).join('')}</fieldset>
+  <form class="card f" data-form="requestNew" data-cat="${cat}">
+    ${cat === 'livestock' ? `<label>نوع المواشي<select name="species">${Object.entries(SPECIES).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></label>` : ''}
+    <label class="${cat === 'livestock' ? '' : 'full'}">المنتج المطلوب<input name="product" required minlength="2" maxlength="80" placeholder="${{ livestock: 'مثال: خراف عواس للذبح', meat: 'مثال: ذبائح خراف', feed: 'مثال: علف تسمين أغنام', grain: 'مثال: شعير علفي' }[cat]}"></label>
+    <label>الكمية<input name="qty" type="number" min="${RQ_UNITS[cat].includes('ton') ? '0.001' : '1'}" step="${RQ_UNITS[cat].includes('ton') ? '0.001' : '1'}" required></label>
+    <label>الوحدة<select name="unit">${RQ_UNITS[cat].map((u) => `<option value="${u}">${RQ_UNIT[u]}</option>`).join('')}</select></label>
+    ${RQ_UNITS[cat].includes('bag') ? '<label>وزن الكيس (كغ)، إن طلبت بالكيس<input name="bag_kg" type="number" min="1" max="100" value="50"></label>' : ''}
+    <label>مركز الاستلام<select name="center_id" required>${dcs.map((c) => `<option value="${c.id}">${esc(c.name)}</option>`).join('')}</select></label>
+    <label>أقصى سعر للوحدة (اختياري)<input name="max_price" type="number" min="0.01" step="0.01"></label>
+    <label>مدة الطلب<select name="days"><option value="1">يوم</option><option value="3" selected>٣ أيام</option><option value="7">أسبوع</option><option value="14">أسبوعان</option></select></label>
+    <label class="full">ملاحظات (اختياري)<input name="note" maxlength="300" placeholder="مثال: وزن الرأس بين 40 و50 كغ، التسليم يوم الخميس"></label>
+    <label class="full row" style="gap:8px"><input type="checkbox" name="weekly" style="width:22px;height:22px"> كرّر هذا الطلب كل أسبوع حتى أوقفه (مدة الطلب أسبوع أو أقل)</label>
+    <p class="full small muted">العروض لا يراها إلا أنت، وكل بائع يرى عرضه فقط. تقبل عرضًا أو أكثر حتى تكتمل كميتك، وكل قبول يُنشئ أمر تسليم وتسوية تسدّد منه. الاستلام من مركز التجميع.</p>
+    <div class="full"><button class="btn">انشر الطلب</button></div></form>`;
+};
+V.request = async (id) => {
+  const r = await api('GET', `/api/requests/${id}`), mine = S.me?.id === r.user_id, open = r.status === 'open';
+  const my = !mine && S.me ? r.offers.find((o) => o.seller_id === S.me.id) : null;
+  return `<a href="#/requests">العودة إلى الطلبات</a>
+  <div class="split"><div class="grid">
+    <div class="card"><div class="row between">${mark(r.category === 'meat' ? 'meat' : r.category)}${tag(RQ_ST[r.status])}</div><h1 class="title" style="margin:10px 0 12px">${esc(r.product)}</h1>
+      <dl class="kv"><dt>النوع</dt><dd>${RQ_CAT[r.category]}${r.species ? `، ${SPECIES[r.species]}` : ''}</dd><dt>الكمية</dt><dd>${rqQty(r)}${r.filled_milli ? `، قُبل منها <span class="num">${nf.format(r.filled_milli / 1000)}</span> وبقي <span class="num">${nf.format((r.quantity_milli - r.filled_milli) / 1000)}</span>` : ''}</dd>${r.repeat_weekly ? `<dt>التكرار</dt><dd>كل أسبوع، التالي ${dt(r.next_at)}</dd>` : ''}<dt>الاستلام</dt><dd>من ${esc(r.center_name || '')}</dd>
+      ${r.max_price ? `<dt>أقصى سعر</dt><dd>${money(r.max_price, r.currency)} لل${RQ_UNIT[r.unit]}</dd>` : ''}${r.note ? `<dt>ملاحظات</dt><dd>${esc(r.note)}</dd>` : ''}<dt>صاحب الطلب</dt><dd>${esc(r.buyer_name)}</dd><dt>${open ? 'ينتهي خلال' : 'نُشر'}</dt><dd>${open ? countdown(r.expires_at) : dt(r.created_at)}</dd></dl>
+      <div class="row" style="margin-top:10px">${mine && open ? `<button class="btn sm danger" data-act="rqCancel" data-id="${r.id}">ألغِ الطلب</button>` : ''}${mine && r.repeat_weekly ? `<button class="btn sm ghost" data-act="rqStop" data-id="${r.id}">أوقف التكرار الأسبوعي</button>` : ''}</div>
+      ${r.filled_milli && (mine || isStaff()) ? `<p style="margin:10px 0 0"><a class="btn sm" href="#/mine">افتح أوامر التسليم وسدِّد</a></p>` : ''}</div>
+  </div><div class="side">
+    ${mine || isStaff() ? `<div class="ticket"><h3>العروض المقدَّمة (<span class="num">${r.offers.filter((o) => o.status !== 'withdrawn').length}</span>)</h3>
+      ${r.offers.filter((o) => o.status !== 'withdrawn').map((o) => `<div class="tk" style="align-items:flex-start"><span><b>${esc(o.seller_name)}</b>${o.note ? `<br><span class="small">${esc(o.note)}</span>` : ''}<br><span class="small muted"><span class="num">${nf.format(o.quantity_milli / 1000)}</span> ${RQ_UNIT[r.unit]}، الإجمالي ${money(Math.round((o.price * o.quantity_milli) / 1000), r.currency)}</span></span>
+        <span style="text-align:end"><b class="big">${money(o.price, r.currency)}</b><br>${o.status === 'pending' && mine && open ? `<button class="btn sm" data-act="rqAccept" data-id="${r.id}:${o.id}">اقبل</button>` : tag(OF_ST[o.status])}</span></div>`).join('') || '<p class="muted">لا عروض بعد. وصل طلبك إلى البائعين، وتصلك إشعارات عند كل عرض.</p>'}</div>`
+    : `<div class="ticket"><h3>قدّم عرضك</h3>${!S.me ? needLogin('سجّل الدخول لتعرض سعرك') : !open ? '<p class="muted">الطلب مغلق.</p>' : `
+      ${my ? `<div class="tk"><span>عرضك الحالي</span><b>${money(my.price, r.currency)} ${tag(OF_ST[my.status])}</b></div>` : ''}
+      <form data-form="rqOffer" data-id="${r.id}"><label>سعرك لل${RQ_UNIT[r.unit]}<input name="price" type="number" min="0.01" step="0.01" required value="${my ? my.price / 100 : ''}"></label>
+        <label>الكمية التي تورّدها (${RQ_UNIT[r.unit]})<input name="qty" type="number" min="${r.unit === 'ton' ? '0.001' : '1'}" step="${r.unit === 'ton' ? '0.001' : '1'}" max="${(r.quantity_milli - r.filled_milli) / 1000}" required value="${(my && my.status === 'pending' ? Math.min(my.quantity_milli, r.quantity_milli - r.filled_milli) : r.quantity_milli - r.filled_milli) / 1000}"></label>
+        <label>ملاحظة (اختياري)<input name="note" maxlength="200" value="${esc(my?.note || '')}" placeholder="مثال: جاهزة خلال يومين"></label>
+        <button class="btn wide" style="margin-top:10px">${my ? 'عدّل عرضي' : 'أرسل عرضي'}</button></form>
+      ${my && my.status === 'pending' ? `<button class="btn sm ghost" data-act="rqWithdraw" data-id="${r.id}" style="margin-top:8px">اسحب عرضي</button>` : ''}
+      <p class="small muted" style="margin:8px 0 0">تعرض الكمية كلها أو جزءًا منها، وسعرك لا يراه البائعون الآخرون. إن قُبل سلّمت البضاعة لمركز التجميع، وتُخصم نسبة المنصة من ثمنك.</p>`}</div>`}
+  </div></div>`;
+};
+V.urgent = async () => {
+  if (!S.me) return needLogin();
+  const u = await api('GET', '/api/urgent'), f = S.urgF || 0, list = u.items.filter((a) => !f || a.tier === f);
+  return `<div class="head"><div><h1 class="title" style="font-size:20px">بيع مستعجل</h1><p class="lead" style="font-size:14px">عروض يريد أصحابها بيعها سريعًا، الأقرب إلى منطقتك أولًا: قريتك، ثم منطقة مركزك، ثم محافظتك.</p></div><a class="btn ghost sm" href="#/notifications">منطقتي</a></div>
+    ${u.located ? '' : '<div class="card" style="background:var(--warn-bg)"><b>لم تحدد منطقتك بعد.</b> حدّدها من «منطقتي» ليصلك القريب منك أولًا. <a href="#/notifications">حدّدها الآن</a></div>'}
+    <div class="row">${[[0, 'الكل'], [1, 'قريتي'], [2, 'منطقة المركز'], [3, 'المحافظة']].map(([k, t]) => `<button type="button" class="chip ${f === k ? 'on' : ''}" data-act="urgF" data-id="${k}">${t}</button>`).join('')}</div>
+    ${list.length && phone.matches ? `<div class="mlist">${list.map((a) => mcard(a, a.tier <= 3 ? `<em class="near">${a.tier_label}</em>` : '')).join('')}</div>` : list.length ? `<div class="list">${list.map((a) => auctionRow(a).replace('</h3>', `</h3><div class="small" style="margin:2px 0">${a.tier <= 3 ? `<span class="tag ok">${a.tier_label}</span>` : `<span class="muted">${a.tier_label}</span>`}</div>`)).join('')}</div>` : `<div class="card empty">لا بيع مستعجل ${f ? 'في هذا النطاق' : 'الآن'}. يصلك إشعار عند نشر عرض قريب منك.</div>`}`;
+};
+// صفحة السداد: ملخص الأمر، ثم طريقة الدفع. نقدًا في المركز أولًا، ومن الرصيد إن وُجد
+V.pay = async (id) => {
+  if (!S.me) return needLogin();
+  const o = await api('GET', `/api/orders/${id}/pay`), cashier = can('admin', 'accountant') && !o.mine, cur = o.currency;
+  const m = S.payM || 'cash', enough = o.due != null && o.balance >= o.due;
+  const head = `<a href="${cashier ? '#/admin' : '#/mine'}">رجوع</a><div><h1 class="title">${cashier ? 'قبض نقدي' : 'السداد'}</h1></div>`;
+  const slip = `<div class="ticket"><h3>أمر التسليم رقم <span class="num">${o.id}</span></h3>
+      <div class="tk"><span>السلعة</span><b><a href="#/auctions/${o.auction_id}">${esc(o.title)}</a></b></div>
+      <div class="tk"><span>الكمية</span><b>${qty(o.quantity_milli, o.unit)}${o.weight_milli ? `، ${kgOf(o.weight_milli)}` : ''}</b></div>
+      <div class="tk"><span>البائع</span><b>${esc(o.seller_name)}</b></div>${cashier ? `<div class="tk"><span>المشتري</span><b>${esc(o.buyer_name)}</b></div>` : ''}
+      <div class="tk"><span>الاستلام</span><b>${esc(o.dest_village ? `توصيل إلى ${o.dest_village}` : o.center_name || 'مركز التجميع')}</b></div>
+      ${o.due == null ? '' : `<div class="tk"><span>ثمن البضاعة</span><b>${money(o.total, cur)}</b></div>${o.transport_buyer > 0 ? `<div class="tk"><span>أجرة التوصيل</span><b>${money(o.transport_buyer, cur)}</b></div>` : ''}
+      <div class="tk total"><span>المطلوب</span><b>${money(o.due, cur)}${fxEq(o.due, cur)}</b></div>`}</div>`;
+  if (o.status === 'awaiting_weight') return `${head}${slip}<div class="minfo">الإجمالي يُحسب بعد وزن البضاعة في مركز التجميع. يصلك إشعار عند تسجيل الوزن، ثم تسدّد من هنا.</div>`;
+  if (o.status !== 'awaiting_payment') return `${head}${slip}<div class="card" style="background:var(--ok-bg)"><b>${o.status === 'void' ? 'أُلغي هذا الأمر.' : 'هذا الأمر مسدَّد.'}</b>${o.status === 'paid' ? ' استلم بضاعتك من مركز التجميع.' : ''}</div><a class="btn ghost wide" href="#/mine">افتح أوامر التسليم</a>`;
+  if (cashier) return `${head}${slip}<div class="minfo">استلم المبلغ من المشتري نقدًا وعُدَّه أمامه، ثم سجّل القبض. يُقيَّد باسمك في سجل التدقيق، ولا يُكرَّر للأمر نفسه.</div>
+    <button type="button" class="btn wide" data-act="payCash" data-id="${o.id}">سجّل قبض ${money(o.due, cur)} نقدًا</button>`;
+  return `${head}${slip}
+    <fieldset class="paym"><legend>طريقة الدفع</legend>
+      <label class="${m === 'cash' ? 'on' : ''}"><input type="radio" name="paym" value="cash" data-paym ${m === 'cash' ? 'checked' : ''}><span><b>نقدًا في مركز التجميع</b><small>ادفع عند المحاسب في ${esc(o.center_name || 'المركز')}، واذكر رقم الأمر <span class="num">${o.id}</span>.</small></span></label>
+      <label class="${m === 'wallet' ? 'on' : ''}"><input type="radio" name="paym" value="wallet" data-paym ${m === 'wallet' ? 'checked' : ''}><span><b>من رصيدي في المنصة</b><small>رصيدك ${money(o.balance, cur)}${enough ? '' : '، لا يكفي لهذا الأمر'}. الرصيد الآن تجريبي.</small></span></label>
+    </fieldset>
+    ${m === 'cash' ? `<div class="minfo">أمرك محجوز لك. بعد أن يسجّل المحاسب المبلغ يصلك إشعار، ويُبلَّغ البائع ليحضر البضاعة إلى المركز.</div><a class="btn ghost wide" href="#/mine">تم، سأدفع في المركز</a>`
+      : `<button type="button" class="btn wide" data-act="pay" data-id="${o.id}" ${enough ? '' : 'disabled'}>ادفع ${money(o.due, cur)} من رصيدي</button>`}
+    <p class="small muted" style="margin:0;text-align:center">الدفع بالبطاقات والمحافظ الإلكترونية غير متاح الآن.</p>`;
+};
+// «حسابي» (الشاشة ٢٠): البطاقة والعدّادات، نشاطي، الإعدادات، الخروج والحذف
+const mrow = (href, t, i, sub = '', badge = '') => `<a href="${href}">${ic(i)}<span class="t"><b>${t}</b>${sub ? `<small>${sub}</small>` : ''}</span>${badge ? `<em class="badge num">${badge}</em>` : ''}<i aria-hidden="true">›</i></a>`;
+V.account = async () => {
+  if (!S.me) return needLogin();
+  const m = await api('GET', '/api/me/summary'), staff = isStaff();
+  return `<div><h1>حسابي</h1></div>
+    <div class="acard"><div class="who2"><span class="av" aria-hidden="true">${esc(S.me.name.trim()[0] || '')}</span><div><b>${esc(S.me.name)}</b><span>${staff ? esc(S.me.kind || 'موظف') : TYPES[S.me.account_type]?.[0] || ''}${S.me.governorate ? `. ${esc(S.me.governorate)}` : ''}</span></div></div>
+      <div class="stats3"><div><span>طلباتي</span><b class="num">${m.requests}</b></div><div><span>حصصي</span><b class="num">${m.holdings}</b></div><div><span>بانتظار السداد</span><b class="num hl">${m.to_pay}</b></div></div></div>
+    <section class="moresec"><h2>نشاطي</h2><div class="card morelist">${mrow('#/notifications', 'الإشعارات', 'slip', 'طلبات وعروض جديدة', S.unread || '')}${mrow('#/requests', 'طلبات الشراء', 'board', 'طلباتي والعروض التي وصلتني', m.requests || '')}${mrow('#/mine', 'حصصي وأوامر التسليم', 'shares', 'المشاركات والسداد والاستلام', m.to_pay || '')}${mrow('#/feed', 'حجوزاتي في المراكز', 'feed', 'الحجز وإيصال الاستلام', m.reservations || '')}${mrow('#/account/listings', 'عروضي للبيع', 'gavel', 'ما عرضته في السوق والمزادات', m.listings || '')}</div></section>
+    <section class="moresec"><h2>الإعدادات</h2><div class="card morelist"><div class="srow"><span class="t"><b>رسائل نصية إلى جوالي</b><small>عند وصول طلب أو عرض جديد</small></span><button type="button" role="switch" aria-checked="${!!S.me.notify_sms}" aria-label="رسائل نصية إلى جوالي" class="switch ${S.me.notify_sms ? 'on' : ''}" data-act="smsToggle"><i></i></button></div>
+      ${mrow('#/account/profile', 'بياناتي ونوع الحساب', 'home', 'الاسم، نوع الحساب، المنطقة')}${standalone ? '' : `<a href="#/account" data-act="installNow">${ic('board')}<span class="t"><b>ثبّت التطبيق على الهاتف</b></span><i aria-hidden="true">›</i></a>`}${mrow('#/scenario', 'كيف يعمل التطبيق', 'route')}</div></section>
+    <div class="grid" style="gap:10px"><button type="button" class="btn ghost wide" data-act="logout">سجّل الخروج</button>${staff ? '' : '<a class="dangerlink" href="#/account/delete">احذف حسابي</a>'}</div>`;
+};
+// «عروضي للبيع» (الشاشة ٢٢)
+V.myListings = async () => {
+  if (!S.me) return needLogin();
+  const all = await api('GET', '/api/me/listings'), f = S.myF || 'all';
+  const st = (a) => (a.awaiting_weight ? 'weigh' : a.status === 'open' || a.status === 'pending' ? 'open' : 'done');
+  const list = all.filter((a) => f === 'all' || st(a) === f);
+  const card = (a) => { const fixed = a.mode === 'fixed', price = a.top_amount ?? a.start_price;
+    return `<div class="mc"><div class="mc-top"><div class="mc-t"><b>${esc(a.title)}</b><span>${fixed ? 'بيع مباشر' : 'مزاد'}. ${qty(a.quantity_milli, a.unit)}${a.center_name ? `. ${esc(a.center_name)}` : ''}</span></div>${a.awaiting_weight ? '<span class="mtag u">بانتظار الوزن</span>' : a.urgent && a.status === 'open' ? '<span class="mtag u">مستعجل</span>' : tag(A_ST[a.status])}</div>
+      <div class="mc-foot"><div><span class="lbl">${fixed ? 'السعر' : a.top_amount ? 'أعلى عرض' : 'سعر البداية'} ${BASIS[a.price_basis]}</span><b class="mprice num">${money(price, a.currency)}</b></div>
+      <div class="mc-meta">${a.status === 'open' ? (fixed ? `<span class="lbl">بقي</span><b>${qty(a.remaining_milli, a.unit)}</b>` : `<span class="lbl">يغلق خلال</span><b>${countdown(a.ends_at)}</b>`) : a.orders_count ? `<span class="lbl">أوامر التسليم</span><b class="num">${a.orders_count}</b>` : `<span class="lbl">الحالة</span><b>${A_ST[a.status][0]}</b>`}</div>
+      <a class="btn sm ghost" href="#/auctions/${a.id}">افتح</a></div>${a.awaiting_weight ? '<p class="mnote2">دفع المشتري. أحضر البضاعة إلى المركز للوزن والتسليم.</p>' : a.status === 'pending' ? '<p class="mnote2">يظهر في السوق بعد اعتماد الإدارة.</p>' : ''}</div>`; };
+  return `<a href="#/account">رجوع</a><div><h1 class="title">عروضي للبيع</h1></div>
+    <a class="btn wide" href="#/auctions/new">${ic('gavel')} أضف عرضًا للبيع</a>
+    <div class="mchips">${[['all', 'الكل'], ['open', 'معروضة'], ['weigh', 'بانتظار الوزن'], ['done', 'انتهت']].map(([k, t]) => `<button type="button" class="chip ${f === k ? 'on' : ''}" aria-pressed="${f === k}" data-act="myF" data-id="${k}">${t}</button>`).join('')}</div>
+    ${list.length ? `<div class="mlist">${list.map(card).join('')}</div>` : `<div class="card empty dashed">${all.length ? 'لا عروض في هذا القسم.' : 'لم تعرض شيئًا للبيع بعد. ابدأ بعرضك الأول.'}</div>`}
+    <div class="minfo">كل بيع يُسلَّم من مركز التجميع. بعد أن يدفع المشتري تحضر بضاعتك إلى المركز، وتُوزن هناك، ثم تصلك حصيلتك بعد خصم نسبة المنصة ونقلتك إن طلبتها.</div>`;
+};
+// «بياناتي ونوع الحساب» (الشاشة ٢٥)
+V.profile = async () => {
+  if (!S.me) return needLogin();
+  const tr = await api('GET', '/api/transport').catch(() => ({ governorates: [], villages: [] })), staff = isStaff();
+  return `<a href="#/account">رجوع</a><div><h1 class="title">بياناتي ونوع الحساب</h1></div>
+    <form data-form="profile" class="card grid" style="gap:14px"><label>الاسم الكامل<input name="name" minlength="3" maxlength="60" required value="${esc(S.me.name)}" autocomplete="name"></label>
+      ${staff ? `<p class="small muted" style="margin:0">دور الموظف وفرعه يغيّرهما مدير الإدارة.</p>` : `<label>نوع الحساب<select name="account_type" required>${Object.entries(TYPES).map(([k, [label]]) => `<option value="${k}" ${S.me.account_type === k ? 'selected' : ''}>${label}</option>`).join('')}</select></label><div class="minfo">نوع الحساب يحدد ما يصلك من طلبات الشراء والبيع المستعجل: يصل إلى أصحاب الصنف فقط.</div>`}
+      <label>المحافظة<select name="governorate"><option value="">اختر المحافظة</option>${tr.governorates.map((g) => `<option ${S.me.governorate === g ? 'selected' : ''}>${g}</option>`).join('')}</select></label>
+      <label>القرية، إن وُجدت في القائمة<select name="village_id"><option value="">ليست في القائمة</option>${tr.villages.map((v) => `<option value="${v.id}" ${S.me.village_id === v.id ? 'selected' : ''}>${esc(v.name)}</option>`).join('')}</select></label>
+      <p class="small muted" style="margin:0">رقم الجوال هو وسيلة الدخول. تغييره يحتاج رمز تحقق على الرقم الجديد، ويُفعَّل مع ربط الرسائل النصية.</p>
+      <div><button class="btn wide">احفظ التغييرات</button></div></form>`;
+};
+// «المزيد»: كل ما ليس في الشريط السفلي، في قائمة واحدة
+V.more = async () => {
+  const skip = ['#/', '#/auctions', '#/livestock', '#/urgent'];
+  const SUB = { '#/opps': 'شارك بحصة في قطيع أو دفعة حبوب', '#/mine': 'مشاركاتك وأوامر التسليم والسداد', '#/requests': 'اطلب منتجًا وتصلك عروض البائعين', '#/feed': 'مخزون التجار في مركز التجميع والحجز منه',
+    '#/supply': 'طلبات التوريد التي تتابعها المنصة', '#/ops': 'الشحنات والميزان والتسليم', '#/make': 'تصنيع العلف وتعبئته', '#/admin': 'تُدار من الكمبيوتر', '#/scenario': 'شرح مسار البيع والشراء خطوة خطوة', '#/staff': 'لأمناء المستودع والمحاسبين' };
+  const ICON = { '#/requests': 'board', '#/mine': 'slip' };
+  const row = ([href, t, i]) => `<a href="${href}">${ic(ICON[href] || i)}<span class="t"><b>${t}</b>${SUB[href] ? `<small>${SUB[href]}</small>` : ''}</span><i aria-hidden="true">›</i></a>`;
+  const groups = NAV.filter(([, , staffOnly]) => !staffOnly || isStaff()).map(([title, items]) => [title === 'السوق' ? 'البيع والشراء' : title === 'تعرّف' ? 'عن التطبيق' : title, items.filter(([href]) => !skip.includes(href))]).filter(([, items]) => items.length);
+  const usd = S.wallets.find((w) => w.currency === 'USD')?.balance ?? 0;
+  const me = S.me ? `<a class="card mecard" href="#/account"><span class="av" aria-hidden="true">${esc(S.me.name.trim()[0] || '')}</span><span class="t"><b>${esc(S.me.name)}</b><small>${TYPES[S.me.account_type]?.[0] || 'موظف'}${S.me.governorate ? `، ${esc(S.me.governorate)}` : ''}</small></span><span class="bal"><small>الرصيد</small><b class="num">${money(usd, 'USD')}</b></span></a>`
+    : `<div class="card mecard"><span class="t"><b>أنت زائر</b><small>سجّل لتشتري وتبيع وتزايد</small></span><a class="btn sm" href="#/register">سجّل حسابًا</a></div>`;
+  return `<div><h1 class="title" style="font-size:20px">المزيد</h1></div>${me}
+    <section class="moresec demo"><h2>وضع تجريبي</h2><div class="card"><label>جرّب بحساب آخر<select data-usersel aria-label="تبديل المستخدم التجريبي"><option value="">زائر</option>${S.users.map((u) => `<option value="${u.id}" ${S.me?.id === u.id ? 'selected' : ''}>${esc(u.name)} — ${esc(u.kind || '')}</option>`).join('')}</select></label>${S.fx?.rate ? `<p class="small muted" style="margin:8px 0 0">سعر الصرف: الدولار <b class="num">${nf.format(S.fx.rate / 100)}</b> ل.س</p>` : ''}</div></section>
+    ${S.me ? `<section class="moresec"><h2>حسابي</h2><div class="card morelist">${row(['#/account', 'حسابي', 'home'])}${row(['#/notifications', `الإشعارات${S.unread ? ` (${S.unread} جديدة)` : ''}`, 'slip'])}${row(['#/account/listings', 'عروضي للبيع', 'gavel'])}${row(['#/account/profile', 'بياناتي ومنطقتي', 'route'])}</div></section>` : ''}
+    ${groups.map(([title, items]) => `<section class="moresec"><h2>${title}</h2><div class="card morelist">${items.map(row).join('')}</div></section>`).join('')}
+    ${S.me && !isStaff() ? `<p class="small" style="margin:4px 0 0;text-align:center"><a href="#/account/delete" style="color:#8a2f25">احذف حسابي</a></p>` : ''}`;
+};
+
+V.accountDelete = async () => {
+  if (!S.me) return needLogin();
+  const { blockers } = await api('GET', '/api/account/delete-check');
+  return `<a href="#/notifications">رجوع</a><div><h1>احذف حسابي</h1><p class="lead">حذف الحساب لا يمكن التراجع عنه.</p></div>
+    <div class="grid g2"><div class="card"><h2>ماذا يُحذف</h2><p>اسمك ورقم جوالك وبيانات الدخول، والإشعارات. طلبات الشراء المفتوحة وعروضك المعروضة تُلغى.</p></div>
+    <div class="card"><h2>ماذا يبقى</h2><p>سجلات البيع والدفع والتسليم المكتملة تبقى دون اسمك، لأنها تخص الطرف الآخر والحسابات.</p></div></div>
+    ${blockers.length ? `<div class="card" style="border-color:#e6b9b2;background:#fbe9e6"><h2 style="color:#8a2f25">لا يمكن الحذف الآن</h2><ul style="margin:6px 0 10px;padding-inline-start:18px">${blockers.map((b) => `<li>${esc(b)}</li>`).join('')}</ul><a class="btn sm ghost" href="#/mine">افتح «حصصي» وأوامر التسليم</a></div>`
+      : `<form data-form="accountDelete" class="card f"><label class="full">للتأكيد اكتب كلمة: احذف<input name="confirm" required autocomplete="off" placeholder="احذف"></label><div class="full row"><button class="btn danger">احذف حسابي نهائيًا</button><a class="btn ghost" href="#/">تراجع</a></div></form>`}`;
+};
+V.notifications = async () => {
+  if (!S.me) return needLogin();
+  const n = await api('GET', '/api/notifications');
+  const trL = await api('GET', '/api/transport').catch(() => ({ governorates: [], villages: [] }));
+  const locForm = `<form data-form="myLocation" class="card row" style="margin-top:14px"><b>منطقتي</b><select name="governorate" style="width:auto" aria-label="المحافظة"><option value="">المحافظة</option>${trL.governorates.map((g) => `<option ${S.me.governorate === g ? 'selected' : ''}>${g}</option>`).join('')}</select><select name="village_id" style="width:auto" aria-label="القرية"><option value="">القرية، إن وُجدت في القائمة</option>${trL.villages.map((v) => `<option value="${v.id}" ${S.me.village_id === v.id ? 'selected' : ''}>${esc(v.name)}</option>`).join('')}</select><button class="btn sm">احفظ</button><span class="small muted" style="flex-basis:100%">بها يصلك البيع المستعجل القريب منك أولًا.</span></form>`;
+  if (n.unread) { await api('POST', '/api/notifications/read'); S.unread = 0; }
+  return `<div class="head"><h1>الإشعارات</h1><button type="button" class="chip ${S.me.notify_sms ? 'on' : ''}" data-act="smsToggle" aria-pressed="${!!S.me.notify_sms}">${S.me.notify_sms ? 'الرسائل النصية مفعّلة' : 'الرسائل النصية متوقفة'}</button></div><p class="small muted" style="margin:0">تصلك الطلبات والعروض هنا دائمًا. الرسالة النصية إلى جوالك تُرسل عند ربط مزوّد الرسائل، ولك إيقافها.</p>${n.items.length ? `<div class="ledger">${n.items.map((x) => `<a class="lrow" href="${esc(x.link || '#/')}" style="grid-template-columns:1fr auto"><div><h3>${x.read_at ? '' : '<span class="tag warn">جديد</span> '}${esc(x.title)}</h3><div class="sub">${esc(x.body || '')}</div></div><div class="time"><span class="lbl">${dt(x.created_at)}</span></div></a>`).join('')}</div>` : '<div class="card empty">لا إشعارات بعد.</div>'}${locForm}<p class="small" style="margin-top:18px"><a href="#/account/delete" style="color:#8a2f25">احذف حسابي</a></p>`;
+};
+
+V.register = async () => `<div><h1>سجّل حسابًا</h1><p class="lead">اختر نوع حسابك. يمكنك البيع والشراء والمشاركة بأي نوع، والنوع يرتّب لك ما تحتاجه أولًا.</p></div>
+  <form class="card grid" data-form="register" style="gap:16px">
+    <fieldset class="types"><legend>نوع الحساب</legend>${Object.entries(TYPES).map(([k, [label, icon, desc]], i) => `<label class="type"><input type="radio" name="account_type" value="${k}" ${i === 4 ? 'checked' : ''} required><span class="mark ${icon}">${ic(icon)}</span><span><b>${label}</b><span class="muted small">${desc}</span></span></label>`).join('')}</fieldset>
+    <div class="f" style="display:grid;gap:12px 16px;grid-template-columns:repeat(auto-fit,minmax(220px,1fr))"><label>الاسم الكامل<input name="name" minlength="3" maxlength="60" required autocomplete="name"></label>
+      <label>رقم الجوال<input name="phone" type="tel" inputmode="tel" pattern="\\+?[0-9 \\-]{9,18}" required autocomplete="tel" placeholder="09xxxxxxxx" dir="ltr" style="text-align:right"></label></div>
+    <p class="small muted" style="margin:0">في الوضع التجريبي يُنشأ الحساب مباشرة برصيد افتراضي 10,000 $. في التشغيل الحقيقي يصلك رمز تحقق على الجوال، ولا تُطلب كلمة مرور.</p>
+    <div><button class="btn">أنشئ الحساب</button></div>
+  </form>
+  <form class="card row" data-form="loginPhone"><b>عندك حساب؟</b><input name="phone" type="tel" inputmode="tel" required placeholder="رقم الجوال" dir="ltr" style="width:200px;text-align:right" aria-label="رقم الجوال"><button class="btn ghost">ادخل</button></form>`;
+
+V.feed = async () => {
+  const seller = ['feed_trader', 'grain_trader'].includes(S.me?.account_type);
+  const sees = can('admin', 'accountant', 'ops') || seller;
+  const [centers, orders, comm, cfg] = await Promise.all([api('GET', '/api/feed/centers'), S.me ? api('GET', '/api/feed/orders') : [], sees ? api('GET', '/api/feed/commissions') : null, api('GET', '/api/feed/settings')]);
+  const pctOf = (bps) => `<span class="num">${nf.format(bps / 100)}%</span>`, money$ = can('admin', 'accountant');
+  const commBox = !comm ? '' : `<section class="sec"><div class="head"><h2>مبيعات التجار ومستحقاتهم</h2><span class="muted small">المشتري يدفع في مركز التجميع، فتخصم المنصة نسبتها ورسوم التخزين وتصرف الباقي للتاجر</span></div>
+    <div class="card scroll"><table><tr><th>التاجر</th><th>النسبة</th><th>مبيعات مستلمة</th><th>نسبة المنصة</th><th>رسوم تخزين غير مسوّاة</th><th>المستحق للتاجر</th><th>كشوف الصرف</th>${money$ ? '<th></th>' : ''}</tr>
+    ${comm.centers.map((x) => `<tr><td><b>${esc(x.name)}</b><div class="small muted">${esc(x.owner_name)}</div></td><td>${money$ ? `<form data-form="commRate" data-id="${x.center_id}" class="row"><input name="pct" type="number" step="0.01" min="0" max="30" value="${x.commission_bps / 100}" style="width:80px" aria-label="نسبة المنصة من ${esc(x.name)}"><button class="btn sm ghost">حدّث</button></form>` : pctOf(x.commission_bps)}</td>
+      <td>${money(x.sales)}</td><td>${money(x.commission)}</td><td>${money(x.storage)}</td><td>${x.due < 0 ? `<span class="tag bad">على التاجر ${money(-x.due)}</span>` : `<b>${money(x.due)}</b>`}</td>
+      <td>${x.payouts.map((p) => `<a href="#/print/payout/${p.id}">كشف ${p.id}</a>`).join('، ') || '<span class="muted small">لا كشوف بعد</span>'}</td>
+      ${money$ ? `<td>${x.due > 0 ? `<button class="btn sm" data-act="commSettle" data-id="${x.center_id}">اصرف وأصدر كشفًا</button>` : x.due < 0 ? '<span class="small muted">الرسوم تتجاوز المبيعات</span>' : '<span class="tag ok">لا مستحقات</span>'}</td>` : ''}</tr>`).join('') || `<tr><td colspan="8" class="empty">${seller ? 'افتح مخزونك لتبدأ البيع.' : 'لا تجار مستقلين بعد.'}</td></tr>`}</table></div>
+    ${money$ ? `<form data-form="feedSettings" class="card f"><label>نسبة المنصة للتجار الجدد (%)<input name="pct" type="number" step="0.01" min="0" max="30" value="${comm.default_bps / 100}" required></label>
+      <label>مهلة استلام الحجز (ساعة)<input name="hold" type="number" min="1" max="720" step="1" value="${comm.hold_hours}" required></label>
+      <label>رسم تخزين الكيس في اليوم<input name="fee_bag" type="number" min="0" step="0.01" value="${comm.storage_fee_bag / 100}" required></label>
+      <label>رسم تخزين الطن في اليوم<input name="fee_ton" type="number" min="0" step="0.01" value="${comm.storage_fee_ton / 100}" required></label>
+      <div class="full row"><button class="btn sm">احفظ الإعدادات</button><span class="small muted">صفر يعني بلا رسوم تخزين. التغيير يسري على ما يأتي بعده، ولا رسوم على بضاعة المنصة.</span></div></form>`
+    : `<p class="small muted">نسبة المنصة للتجار الجدد ${pctOf(comm.default_bps)}. رسم التخزين اليومي: ${money(comm.storage_fee_bag)} للكيس و${money(comm.storage_fee_ton)} للطن.</p>`}</section>`;
+  const staffStock = can('admin', 'ops', 'warehouse');
+  const owns = (ownerId) => staffStock || (!!S.me && ownerId === S.me.id);
+  const fc = S.feedCat, show = (x) => fc === 'all' || x.category === fc;
+  const center = (c) => { const rows = c.stock.filter(show); if (!rows.length && fc !== 'all' && !owns(c.owner_id)) return ''; return `<div class="card"><div class="row between"><span class="row">${mark(c.stock.every((x) => x.category === 'grain') && c.stock.length ? 'grain' : 'feed')}<span><h3>${esc(c.name)}</h3><span class="muted small">${c.owner_name ? `مخزون التاجر ${esc(c.owner_name)}، يُستلم من مركز التجميع` : `${esc(c.location)}، مخزون حصاد البلد`}</span></span></span><span class="tag info">${esc(c.hours || '')}</span></div>
+    <div class="scroll" style="margin-top:10px"><table><tr><th>الصنف</th><th>القسم</th><th>الوحدة</th><th>السعر</th><th>المتاح</th><th>احجز للاستلام من مركز التجميع</th></tr>
+    ${rows.map((x) => `<tr><td><b>${esc(x.product)}</b></td><td><span class="tag ${x.category === 'grain' ? 'ok' : 'warn'}">${x.category === 'grain' ? 'حبوب' : 'علف'}</span></td><td>${packOf(x)}</td><td><b>${money(x.price, x.currency)}</b> <span class="small muted">لل${unitOf(x)}</span></td>
+      <td>${x.bags > 0 ? `<span class="num">${nf.format(x.bags)}</span> ${unitOf(x)}${x.bags <= 10 ? ' <span class="tag warn">كمية قليلة</span>' : ''}` : '<span class="tag done">نفد</span>'}${owns(c.owner_id) && x.reserved ? `<div class="small muted">محجوز <span class="num">${x.reserved}</span></div>` : ''}</td>
+      <td>${x.bags > 0 ? (S.me ? `<form data-form="feedReserve" data-id="${x.id}" data-price="${x.price}" data-cur="${esc(x.currency)}" class="row"><input name="bags" type="number" min="1" max="${x.bags}" step="1" value="1" required style="width:84px" aria-label="الكمية من ${esc(x.product)}"><button class="btn sm">احجز</button><span class="small muted" data-feed-total>${money(x.price, x.currency)}</span></form>` : '<span class="small muted">سجّل الدخول لتحجز</span>') : ''}</td></tr>`).join('') || '<tr><td colspan="6" class="empty">لا أصناف هنا بعد</td></tr>'}</table></div>
+    ${owns(c.owner_id) ? `<details style="margin-top:10px"><summary class="small">${staffStock ? 'استلام كمية واردة أو تعديل السعر' : 'أضف صنفًا أو عدّل سعرك'}</summary><form data-form="feedStock" data-id="${c.id}" class="row" style="margin-top:8px"><input name="product" placeholder="الصنف" style="width:160px" maxlength="80" required>
+      <select name="category" style="width:auto" aria-label="القسم"><option value="feed">علف</option><option value="grain">حبوب</option></select><select name="unit" style="width:auto" aria-label="الوحدة"><option value="bag">بالكيس</option><option value="ton">بالطن</option></select>
+      <input name="bag_kg" type="number" min="1" placeholder="وزن الكيس كغ" style="width:120px"><input name="price" type="number" step="0.01" min="0.01" placeholder="سعر الوحدة" style="width:110px" required>${staffStock ? '<input name="add_bags" type="number" min="0" step="1" placeholder="كمية واردة" style="width:110px" required>' : ''}<button class="btn sm ghost">سجّل</button></form>${staffStock ? '' : '<p class="small muted" style="margin:6px 0 0">سلّم بضاعتك إلى مركز التجميع، وموظف المستودع يعدّها أو يزنها ويضيفها إلى المتاح.</p>'}${staffStock && c.owner_id && c.stock.length ? `<form data-form="feedReturn" class="row" style="margin-top:8px"><select name="stock" style="width:auto" aria-label="الصنف المعاد">${c.stock.map((x) => `<option value="${x.id}">${esc(x.product)}، المتاح ${x.bags}</option>`).join('')}</select><input name="qty" type="number" min="1" step="1" placeholder="الكمية" style="width:100px" required><input name="note" placeholder="ملاحظة" style="width:150px" maxlength="80"><button class="btn sm danger">أعِد غير المباع إلى التاجر</button></form>` : ''}</details>` : ''}</div>`; };
+  const mine = (o) => `<tr><td class="num">${o.id}</td><td><b>${esc(o.product)}</b>، ${packOf(o)}<div class="small muted">${esc(o.center)}، الاستلام من مركز التجميع${isStaff() || o.at_my_center ? `، الحاجز ${esc(o.buyer)}` : ''}</div></td>
+    <td><span class="num">${o.bags}</span> ${unitOf(o)}</td><td><b>${money(o.total, o.currency)}</b><div class="small muted">يُدفع في مركز التجميع عند الاستلام</div></td><td>${tag(FEED_ST[o.status])}${o.status === 'reserved' && o.expires_at ? `<div class="small muted">يُستلم خلال ${countdown(o.expires_at)}</div>` : ''}</td>
+    <td class="row">${o.status === 'picked_up' ? `<a class="btn sm ghost" href="#/print/order/${o.id}">الإيصال</a>` : ''}${o.status === 'reserved' && staffStock ? `<button class="btn sm" data-act="feedPicked" data-id="${o.id}">سُلِّم ودُفع</button>` : ''}${o.status === 'reserved' && (o.user_id === S.me.id || can('admin', 'ops') || o.at_my_center) ? `<button class="btn sm danger" data-act="feedCancel" data-id="${o.id}">ألغِ الحجز</button>` : ''}</td></tr>`;
+  return `<div class="head"><div><h1>مراكز العلف والحبوب</h1><p class="lead">أصناف حصاد البلد وتجار العلف والحبوب المستقلين وأسعارها، بالكيس أو بالطن. احجز كميتك، واستلمها وادفع في مركز التجميع خلال <span class="num">${cfg.hold_hours}</span> ساعة من الحجز.</p></div><a class="btn ghost" href="#/supply">طلب توريد كبير</a></div>
+    <div class="row">${[['all', 'الكل'], ['feed', 'الأعلاف'], ['grain', 'الحبوب']].map(([k, t]) => `<button type="button" class="chip ${fc === k ? 'on' : ''}" data-act="feedCat" data-id="${k}">${t}</button>`).join('')}</div>
+    <div class="grid">${centers.map(center).join('') || '<div class="card empty">لا أصناف في هذا القسم بعد.</div>'}</div>
+    ${can('admin', 'ops') || seller ? `<details class="card"><summary><b>${seller ? 'افتح مخزونك في مركز التجميع' : 'أضف مركز بيع جديدًا'}</b></summary><form class="f" data-form="feedCenter" style="margin-top:12px"><label>اسم المركز<input name="name" maxlength="80" required></label><label>الموقع<input name="location" maxlength="120" required></label><label>أوقات العمل<input name="hours" maxlength="80"></label><div class="full"><button class="btn">أضف المركز</button></div></form></details>` : ''}
+    ${commBox}
+    ${S.me ? `<section class="sec"><h2>${isStaff() ? 'حجوزات العلف' : seller ? 'حجوزاتي وحجوزات مخزوني' : 'حجوزاتي'}</h2>${orders.length ? `<div class="card scroll"><table><tr><th>رقم</th><th>الصنف والمركز</th><th>الكمية</th><th>الإجمالي</th><th>الحالة</th><th></th></tr>${orders.map(mine).join('')}</table></div>` : '<div class="card empty">لا حجوزات بعد. اختر صنفًا واحجز كميتك.</div>'}</section>` : ''}
+    <p class="small muted">الأسعار والمخزون بيانات تجريبية. التوصيل إلى المزرعة والطلبيات الجماعية بشرط الاكتمال في المرحلة التالية.</p>`;
+};
+
+const STORY = [
+  ['طلب التاجر', 'يحدد التاجر ٢٠ طن شعير، وموعد التسليم ومواصفات الكمية المقبولة.', '٢٠ طنًا مطلوبة'],
+  ['أكمل الشحنة', 'يخصص مسؤول العمليات ٦ أطنان من المخزون ويؤكد ١٤ طنًا من موردين.', '٢٠ طنًا مؤكدة'],
+  ['الوزن والفحص', 'يقبل المستودع ١٣٫٨ طنًا من دفعات الموردين. مع المخزون تصبح الكمية المقبولة ١٩٫٨ طن.', '٢٠٠ كغ تحتاج استكمالًا'],
+  ['التحميل والتسليم', 'بعد استكمال ٢٠٠ كغ وقبولها، يعتمد الموظف إذن التحميل. يسجل السائق ما استلمه التاجر.', '٢٠ طنًا جاهزة للشحن'],
+  ['الفاتورة والتسوية', 'تُطابق الكمية المسلّمة مع الفاتورة، ويُحتفظ بإيصال ومستحق مستقل لكل مورد.', 'تسوية لكل مورد'],
+];
+V.scenario = async () => {
+  const i = S.step, step = STORY[i];
+  return `<h1>سيناريو التطبيق</h1><p class="muted">نتابع شحنة شعير من طلب الشراء حتى تسوية مستحقات المزارعين.</p>
+  <div class="row">${STORY.map(([n], k) => `<button type="button" class="chip ${k === i ? 'on' : ''}" data-act="step" data-id="${k}">${k + 1} · ${n}</button>`).join('')}</div>
+  <article class="story"><span class="eyebrow">الخطوة ${i + 1} من ${STORY.length}</span><h2>${step[0]}</h2><p>${step[1]}</p><strong>${step[2]}</strong></article>
+  <div class="row">${i > 0 ? `<button type="button" class="btn ghost" data-act="step" data-id="${i - 1}">الخطوة السابقة</button>` : ''}${i < STORY.length - 1 ? `<button type="button" class="btn" data-act="step" data-id="${i + 1}">الخطوة التالية</button>` : `<a class="btn" href="#/ops">افتح «أكمل الشحنة»</a>`}</div>
+  <h2>المسارات الأخرى</h2><div class="grid g3">${[['feed', 'حجز حصة ← اكتمال الحد الأدنى ← تأكيد المورد ← توزيع الحصص'], ['sheep', 'طلب شراء ← مطابقة القطيع ← المعاينة ← التسليم'], ['meat', 'طلب الجزار ← التنسيق مع المسلخ ← الوزن ← التسليم']].map(([c, flow]) => `<div class="card">${mark(c)}<h3 style="margin-top:6px">${CAT[c]}</h3><p class="muted small">${flow}</p><a href="#/supply">سجّل طلبًا</a></div>`).join('')}</div>`;
+};
+
+V.admin = async () => {
+  if (!isStaff()) return '<div class="card empty">هذه الصفحة للموظفين</div>';
+  if (phone.matches) return '<div><h1>الإدارة والتسويات</h1><p class="lead">هذه الصفحة تُدار من الكمبيوتر.</p></div><div class="card empty">افتح حصاد البلد من متصفح الكمبيوتر لإدارة كل الأقسام. من الهاتف يبقى لك «أكمل الشحنة» لتسجيل الوزن والاستلام والتسليم.</div>';
+  const tab = S.admTab || 'overview', money$ = can('admin', 'accountant'), manage = can('admin', 'ops');
+  const [d, st, ob] = await Promise.all([api('GET', '/api/admin/overview'), api('GET', '/api/admin/stats'), api('GET', '/api/admin/outbox')]);
+  const TABS = [['overview', 'نظرة عامة'], ['listings', `العروض والمواشي${st.listings_pending ? ` (${st.listings_pending})` : ''}`], ['bidders', 'المزايدون'], ['orders', 'الأوامر والتسويات'], ['centers', 'المراكز والتجار'], ['opps', 'الحصص'], ['transport', 'النقل'], ['branches', 'الفروع والموظفون'], ['users', 'المستخدمون'], ['settings', 'الإعدادات'], ['audit', 'سجل التدقيق']];
+  const ord = (k) => st.orders.find((o) => o.status === k) || { n: 0, total: 0 };
+  const usd = (ws) => ws.find((w) => w.currency === 'USD')?.balance ?? 0;
+  const kpi = (label, value, sub, go) => `<button type="button" class="card kpi" data-act="admTab" data-id="${go}"><span class="muted small">${label}</span><b class="big">${value}</b><span class="small muted">${sub}</span></button>`;
+  let body = '';
+  if (tab === 'overview') {
+    body = `<div class="sum"><div><span>إيرادات المنصة</span><strong>${money(usd(d.revenue))}</strong></div><div><span>حساب أمانات الفرص</span><strong>${money(usd(d.escrow))}</strong></div><div><span>مستحق للتجار، لم يُصرف</span><strong>${money(st.trader_due)}</strong></div></div>
+    <div class="grid g3">
+      ${kpi('عروض تنتظر الاعتماد', `<span class="num">${st.listings_pending}</span>`, `<span class="num">${st.listings_open}</span> عرضًا مفتوحًا، منها <span class="num">${nf.format(st.livestock_heads)}</span> رأس مواشٍ`, 'listings')}
+      ${kpi('أوامر تنتظر الوزن أو السداد', `<span class="num">${ord('awaiting_weight').n + ord('awaiting_payment').n}</span>`, `<span class="num">${ord('paid').n}</span> مسدَّدة تنتظر التسليم`, 'orders')}
+      ${kpi('حجوزات المراكز غير المستلمة', `<span class="num">${st.feed_reserved}</span>`, `مبيعات مستلمة ${money(st.feed_sales)}`, 'centers')}
+      ${kpi('فرص الحصص الجارية', `<span class="num">${st.opps_open}</span>`, 'تمويل، شراء، رعاية، بيع، توزيع', 'opps')}
+      ${kpi('المستخدمون', `<span class="num">${st.users}</span>`, `<span class="num">${st.staff}</span> موظفين`, 'users')}
+      ${kpi('نسبة المنصة من السوق', money(st.market_commission), 'من أوامر مسدَّدة', 'settings')}
+    </div>
+    <div class="card"><h2 style="margin-bottom:8px">المستخدمون حسب نوع الحساب</h2><div class="row">${st.users_by_type.map((t) => `<span class="tag info">${TYPES[t.account_type]?.[0] || 'بلا نوع'} <b class="num">${t.n}</b></span>`).join('')}</div></div>
+    <div class="card"><h2 style="margin-bottom:6px">الرسائل النصية الصادرة</h2><p style="margin:0"><b class="num">${ob.queued}</b> رسالة تنتظر مزوّد الرسائل، و<b class="num">${ob.sent}</b> أُرسلت. <span class="small muted">مزوّد الرسائل غير مربوط بعد، فالرسائل تُحفظ ولا تخرج.</span></p></div>
+    <p class="small muted">الشحنات والميزان في <a href="#/ops">«أكمل الشحنة»</a>، وأوامر الإنتاج في <a href="#/make">«التصنيع والتعبئة»</a>.</p>`;
+  } else if (tab === 'listings') {
+    const rows = await api('GET', '/api/admin/listings'), f = S.admList || 'pending';
+    const list = rows.filter((a) => f === 'all' || (f === 'live' ? isLive(a) : a.status === f));
+    body = `<div class="row">${[['pending', 'تنتظر الاعتماد'], ['open', 'مفتوحة'], ['live', 'المواشي'], ['all', 'الكل']].map(([k, t]) => `<button type="button" class="chip ${f === k ? 'on' : ''}" data-act="admList" data-id="${k}">${t}</button>`).join('')}<a class="btn sm ghost" href="#/auctions/new">اعرض باسم المنصة</a></div>
+    <div class="card scroll"><table><tr><th>رقم</th><th>العرض</th><th>البائع</th><th>الكمية</th><th>السعر</th><th>الحالة</th><th></th></tr>
+    ${list.map((a) => `<tr><td class="num">${a.id}</td><td><a href="#/auctions/${a.id}"><b>${esc(a.title)}</b></a><div class="small muted">${CAT[a.category] || esc(a.category)}، ${a.mode === 'fixed' ? 'بيع مباشر' : 'مزاد'}${a.species ? `<br>${liveLine(a)}` : ''}</div></td><td>${esc(a.seller_name)}</td>
+      <td>${qty(a.quantity_milli, a.unit)}${a.mode === 'fixed' && a.status !== 'pending' ? `<div class="small muted">المتاح ${qty(a.remaining_milli, a.unit)}</div>` : ''}</td><td>${money(a.top_amount ?? a.start_price, a.currency)} <span class="small muted">${BASIS[a.price_basis]}</span></td><td>${tag(A_ST[a.status])}</td>
+      <td>${a.status === 'pending' && manage ? `<div class="row"><button class="btn sm" data-act="approve" data-id="${a.id}">اعتمد وانشر</button><button class="btn sm danger" data-act="rejectListing" data-id="${a.id}">ارفض</button></div>` : ''}</td></tr>`).join('') || '<tr><td colspan="7" class="empty">لا عروض في هذا القسم.</td></tr>'}</table></div>`;
+  } else if (tab === 'orders') {
+    const [orders, feed] = await Promise.all([api('GET', '/api/orders'), api('GET', '/api/feed/orders')]);
+    body = `<h2>أوامر السوق والمزادات والمواشي</h2>${ordersTable(orders)}
+    <h2>حجوزات مراكز التجميع</h2><div class="card scroll"><table><tr><th>رقم</th><th>الصنف والمركز</th><th>المشتري</th><th>الكمية</th><th>الإجمالي</th><th>الحالة</th><th></th></tr>
+    ${feed.map((o) => `<tr><td class="num">F-${o.id}</td><td><b>${esc(o.product)}</b><div class="small muted">${esc(o.center)}</div></td><td>${esc(o.buyer || '—')}</td><td><span class="num">${o.bags}</span> ${unitOf(o)}</td><td>${money(o.total, o.currency)}</td><td>${tag(FEED_ST[o.status])}</td>
+      <td>${o.status === 'picked_up' ? `<a class="btn sm ghost" href="#/print/order/${o.id}">الإيصال</a>` : ''}${o.status === 'reserved' && can('admin', 'ops', 'warehouse') ? `<button class="btn sm" data-act="feedPicked" data-id="${o.id}">سُلِّم ودُفع</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="7" class="empty">لا حجوزات.</td></tr>'}</table></div>`;
+  } else if (tab === 'centers') {
+    const [centers, comm] = await Promise.all([api('GET', '/api/feed/centers'), api('GET', '/api/feed/commissions')]);
+    body = `<div class="card scroll"><h2>مستحقات التجار</h2><table><tr><th>التاجر</th><th>النسبة</th><th>مبيعات مستلمة</th><th>نسبة المنصة</th><th>رسوم تخزين</th><th>المستحق</th><th>كشوف الصرف</th><th></th></tr>
+    ${comm.centers.map((x) => `<tr><td><b>${esc(x.name)}</b><div class="small muted">${esc(x.owner_name)}</div></td><td>${money$ ? `<form data-form="commRate" data-id="${x.center_id}" class="row"><input name="pct" type="number" step="0.01" min="0" max="30" value="${x.commission_bps / 100}" style="width:80px" aria-label="نسبة المنصة من ${esc(x.name)}"><button class="btn sm ghost">حدّث</button></form>` : `<span class="num">${x.commission_bps / 100}%</span>`}</td>
+      <td>${money(x.sales)}</td><td>${money(x.commission)}</td><td>${money(x.storage)}</td><td>${x.due < 0 ? `<span class="tag bad">على التاجر ${money(-x.due)}</span>` : `<b>${money(x.due)}</b>`}</td>
+      <td>${x.payouts.map((p) => `<a href="#/print/payout/${p.id}">كشف ${p.id}</a>`).join('، ') || '<span class="muted small">لا كشوف</span>'}</td><td>${money$ && x.due > 0 ? `<button class="btn sm" data-act="commSettle" data-id="${x.center_id}">اصرف وأصدر كشفًا</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="8" class="empty">لا تجار مستقلين بعد.</td></tr>'}</table></div>
+    <div class="card scroll"><h2>ساعات مراكز التجميع</h2><table><tr><th>المركز</th><th>الساعات الآن</th><th>التحكم</th></tr>
+    ${centers.filter((c) => !c.owner_id).map((c) => `<tr><td><b>${esc(c.name)}</b></td><td>${esc(c.hours)}</td><td>${manage ? `<form data-form="centerHours" data-id="${c.id}" class="row"><label class="row" style="margin:0;gap:6px"><input type="checkbox" name="all24" ${c.open_24h ? 'checked' : ''} style="width:20px;height:20px"> 24 ساعة</label>
+      <label class="row" style="margin:0;gap:6px">من <input type="time" name="from" value="${c.open_from || '07:00'}" style="width:auto"></label><label class="row" style="margin:0;gap:6px">إلى <input type="time" name="to" value="${c.open_to || '17:00'}" style="width:auto"></label><button class="btn sm ghost">احفظ</button></form>` : ''}</td></tr>`).join('')}</table>
+    <p class="small muted">التطبيق نفسه يعمل 24 ساعة دائمًا. هذه ساعات الاستلام والتسليم في المركز. عند إلغاء «24 ساعة» تُعتمد ساعتا الفتح والإغلاق.</p></div>
+    <div class="card scroll"><h2>المراكز والمخزون</h2><table><tr><th>المركز</th><th>المالك</th><th>الأصناف</th><th>المتاح</th><th>المحجوز</th></tr>
+    ${centers.map((c) => `<tr><td><b>${esc(c.name)}</b><div class="small muted">${esc(c.location || '')}</div></td><td>${c.owner_id ? esc(c.owner_name || 'تاجر مستقل') : 'حصاد البلد'}</td><td class="num">${c.stock.length}</td><td>${c.stock.filter((x) => x.bags > 0).map((x) => `${esc(x.product)} <span class="num">${x.bags}</span> ${unitOf(x)}`).join('، ') || '<span class="muted">نفد</span>'}</td><td class="num">${c.stock.reduce((t, x) => t + (x.reserved || 0), 0)}</td></tr>`).join('')}</table></div>
+    <p class="small muted">استلام الوارد، تعديل الأسعار، وإعادة غير المباع من <a href="#/feed">صفحة مراكز العلف والحبوب</a>.</p>`;
+  } else if (tab === 'opps') {
+    const oppRow = (o) => {
+      const acts = [];
+      if (o.status === 'draft' && can('admin', 'ops')) acts.push(`<button class="btn sm" data-act="publish" data-id="${o.id}">اعتمد وانشر</button>`);
+      if (['draft', 'open'].includes(o.status) && can('admin', 'ops')) acts.push(`<button class="btn sm danger" data-act="cancelOpp" data-id="${o.id}">ألغِ وأعد المبالغ</button>`);
+      if (o.status === 'funded' && can('admin', 'ops', 'warehouse')) acts.push(`<form data-form="purchase" data-id="${o.id}" class="row"><input name="gross" type="number" placeholder="إجمالي كغ" style="width:105px"><input name="tare" type="number" placeholder="فارغ كغ" style="width:95px"><input name="inspection" placeholder="نتيجة الفحص/المعاينة" style="width:190px"><button class="btn sm">سجّل شراء الأصل</button></form>`);
+      if (o.status === 'asset_purchased' && can('admin', 'ops')) acts.push(`<button class="btn sm" data-act="hold" data-id="${o.id}">إلى التخزين/الرعاية</button>`);
+      if (o.status === 'holding' && can('admin', 'ops')) acts.push(`<form data-form="listOpp" data-id="${o.id}" class="row"><select name="price_basis" style="width:auto">${Object.entries(BASIS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select><input name="start_price" type="number" step="0.01" placeholder="سعر البداية" style="width:110px" required><input name="min_increment" type="number" step="0.01" placeholder="الزيادة" style="width:90px" required><input name="reserve_price" type="number" step="0.01" placeholder="حد أدنى" style="width:95px"><select name="hours" style="width:auto"><option value="2">ساعتان</option><option value="6">٦ س</option><option value="24">٢٤ س</option></select><button class="btn sm">اطرح بالمزاد</button></form>`);
+      if (['asset_purchased', 'holding', 'listed', 'sold'].includes(o.status) && can('admin', 'accountant')) acts.push(`<form data-form="expense" data-id="${o.id}" class="row"><input name="label" placeholder="بيان المصروف" style="width:170px" required><input name="amount" type="number" step="0.01" placeholder="المبلغ" style="width:95px" required><button class="btn sm ghost">سجّل مصروفًا</button></form>`);
+      if (o.status === 'sold' && can('admin', 'accountant')) acts.push(`<button class="btn sm gold" data-act="distribute" data-id="${o.id}">وزّع صافي الحصيلة</button>`);
+      const holders = d.holders.filter((h) => h.opportunity_id === o.id);
+      return `<tr><td class="num">${o.id}</td><td><a href="#/opps/${o.id}">${esc(o.title)}</a><div class="small muted">${esc(o.asset.code)} · نقد الفرصة ${money(o.cash, o.currency)}</div>
+        ${holders.length ? `<details><summary class="small">سجل الملكية (${holders.length})</summary>${holders.map((h) => `<div class="small">${esc(h.name)} — <span class="num">${h.shares}</span> حصة</div>`).join('')}</details>` : ''}</td>
+        <td>${tag(O_ST[o.status])}<div class="small num">${o.confirmed_shares}/${o.shares_total}</div></td><td><div class="grid" style="gap:6px">${acts.join('') || '<span class="muted small">—</span>'}</div></td></tr>`;
+    };
+    body = `<div class="card scroll"><h2>الفرص ودفعات الأصول</h2><table><tr><th>رقم</th><th>الفرصة</th><th>الحالة</th><th>الإجراء التالي</th></tr>${d.opportunities.map(oppRow).join('')}</table></div>
+  ${can('admin', 'ops') ? `<details class="card"><summary><b>أنشئ فرصة جديدة</b></summary><form class="f" data-form="oppNew" style="margin-top:12px">
+    <label class="full">عنوان الفرصة<input name="title" required></label><label>رقم الأصل (فريد)<input name="asset_code" required placeholder="SH-2612-01"></label>
+    <label>النوع<select name="kind"><option value="grain">حبوب</option><option value="sheep">أغنام</option></select></label>
+    <label>الكمية<input name="quantity" type="number" step="0.001" required></label><label>الوحدة<input name="unit" required placeholder="طن / رأس"></label>
+    <label>الموقع<input name="location" required></label><label>تكلفة شراء الأصل<input name="asset_cost" type="number" step="0.01" required></label>
+    <label>المصاريف المقدرة<input name="est_expenses" type="number" step="0.01" required></label><label>عدد الحصص<input name="shares_total" type="number" min="1" required></label>
+    <label>سعر البيع المتوقع (تقدير)<input name="est_sale" type="number" step="0.01"></label><label>رسوم المنصة %<input name="fee_pct" type="number" step="0.01" value="2" required></label>
+    <label>مدة التمويل (أيام)<input name="days" type="number" min="1" value="5" required></label><label>من يدير الأصل<input name="manager" required></label>
+    <label class="full">الوصف<textarea name="description" rows="2"></textarea></label>
+    <p class="full small muted">سعر الحصة يُحسب: (تكلفة الأصل + المصاريف المقدرة) ÷ عدد الحصص، ويجب أن يكون بلا كسور دون القرش.</p>
+    <div class="full"><button class="btn">احفظ كمسودة</button></div></form></details>` : ''}`;
+  } else if (tab === 'transport') {
+    const [tr, centers] = await Promise.all([api('GET', '/api/transport'), api('GET', '/api/feed/centers')]), dcs = centers.filter((c) => !c.owner_id);
+    const csel = (cur) => `<select name="center_id" style="width:auto" aria-label="مركز التجميع">${dcs.map((c) => `<option value="${c.id}" ${cur === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>`;
+    const num = (n, v, w = 80, step = '0.01') => `<input name="${n}" type="number" min="0" step="${step}" value="${v}" style="width:${w}px" aria-label="${n}" required>`;
+    body = `<div class="card"><h2 style="margin-bottom:6px">أساس أجرة النقل</h2><p class="small muted" style="margin:0 0 10px">حصاد البلد تنقل من قرية البائع إلى المركز، ومن المركز إلى قرية المشتري. البائع تُخصم نقلته من ثمنه، والمشتري يدفع التوصيل مع الثمن. جرّب الأسس الثلاثة ثم ثبّت ما يناسب السوق.</p>
+      ${money$ ? `<form data-form="trSettings" class="row"><select name="mode" style="width:auto" aria-label="أساس الأجرة">${tr.modes.map((m) => `<option value="${m}" ${tr.mode === m ? 'selected' : ''}>${TR_MODE[m]}</option>`).join('')}</select>
+        <label class="row" style="margin:0;gap:6px">أجرة الكيلومتر ${num('rate_km', tr.rate_km / 100, 90)}</label><button class="btn sm">احفظ</button><span class="small muted">التغيير يسري على الأوامر الجديدة. ما ثُبّت على أمر سابق لا يتغيّر.</span></form>`
+      : `<p style="margin:0">الأساس الحالي: <b>${TR_MODE[tr.mode]}</b>. التعديل للمدير والمحاسب.</p>`}</div>
+    <div class="card scroll"><h2>القرى وتعرفتها</h2><table><tr><th>القرية</th><th>المركز</th><th>للرأس</th><th>للكيس</th><th>للطن</th><th>المسافة كم</th><th>للنقلة</th><th>مفعّلة</th><th></th></tr>
+    ${tr.villages.map((v) => (money$ ? `<tr><td colspan="9" style="padding:6px 0"><form data-form="village" data-id="${v.id}" class="row" style="flex-wrap:nowrap"><input name="name" value="${esc(v.name)}" style="width:150px" aria-label="اسم القرية" required>${csel(v.center_id)}${num('fee_head', v.fee_head / 100)}${num('fee_bag', v.fee_bag / 100)}${num('fee_ton', v.fee_ton / 100)}${num('distance_km', v.distance_km, 70, '1')}${num('fee_trip', v.fee_trip / 100)}<input type="checkbox" name="active" ${v.active ? 'checked' : ''} style="width:20px;height:20px" aria-label="مفعّلة"><button class="btn sm ghost">احفظ</button></form></td></tr>`
+      : `<tr><td><b>${esc(v.name)}</b></td><td>${esc(v.center)}</td><td>${money(v.fee_head)}</td><td>${money(v.fee_bag)}</td><td>${money(v.fee_ton)}</td><td class="num">${v.distance_km}</td><td>${money(v.fee_trip)}</td><td>${v.active ? 'نعم' : 'لا'}</td><td></td></tr>`)).join('') || '<tr><td colspan="9" class="empty">لا قرى بعد.</td></tr>'}</table>
+    <p class="small muted">أعمدة الحقول بالترتيب: الاسم، المركز، للرأس، للكيس، للطن، المسافة، للنقلة، مفعّلة. الأرقام الموجودة تجريبية وليست أجور سوق.</p></div>
+    <div class="card scroll"><h2>خطوط النقل بين المحافظات</h2><table><tr><th>من</th><th>إلى</th><th>للرأس</th><th>للكيس</th><th>للطن</th><th>المسافة كم</th><th>للنقلة</th><th>مفعّل</th><th></th></tr>
+    ${tr.routes.map((r) => { const gsel = (n, cur) => `<select name="${n}" style="width:auto" aria-label="${n}">${tr.governorates.map((g) => `<option ${g === cur ? 'selected' : ''}>${g}</option>`).join('')}</select>`;
+      return money$ ? `<tr><td colspan="9" style="padding:6px 0"><form data-form="route" data-id="${r.id}" class="row" style="flex-wrap:nowrap">${gsel('from_gov', r.from_gov)}${gsel('to_gov', r.to_gov)}${num('fee_head', r.fee_head / 100)}${num('fee_bag', r.fee_bag / 100)}${num('fee_ton', r.fee_ton / 100)}${num('distance_km', r.distance_km, 70, '1')}${num('fee_trip', r.fee_trip / 100)}<input type="checkbox" name="active" ${r.active ? 'checked' : ''} style="width:20px;height:20px" aria-label="مفعّل"><button class="btn sm ghost">احفظ</button></form></td></tr>`
+      : `<tr><td>${esc(r.from_gov)}</td><td>${esc(r.to_gov)}</td><td>${money(r.fee_head)}</td><td>${money(r.fee_bag)}</td><td>${money(r.fee_ton)}</td><td class="num">${r.distance_km}</td><td>${money(r.fee_trip)}</td><td>${r.active ? 'نعم' : 'لا'}</td><td></td></tr>`; }).join('') || '<tr><td colspan="9" class="empty">لا خطوط بعد.</td></tr>'}</table>
+    <p class="small muted">الخط واحد في الاتجاهين. المشتري يطلب نقل ما اشتراه إلى مركز في محافظته، وتُضاف أجرة الخط إلى ما يدفعه، ثم يستلم هناك أو يطلب التوصيل إلى قريته. المركز يُنسب إلى محافظة فرعه.</p></div>
+    ${money$ ? `<details class="card"><summary><b>أضف خط نقل بين محافظتين</b></summary><form class="f" data-form="route" style="margin-top:12px"><label>من محافظة<select name="from_gov">${tr.governorates.map((g) => `<option>${g}</option>`).join('')}</select></label><label>إلى محافظة<select name="to_gov">${tr.governorates.map((g, i) => `<option ${i === 1 ? 'selected' : ''}>${g}</option>`).join('')}</select></label>
+      <label>أجرة الرأس${num('fee_head', 0, 140)}</label><label>أجرة الكيس${num('fee_bag', 0, 140)}</label><label>أجرة الطن${num('fee_ton', 0, 140)}</label><label>المسافة (كم)${num('distance_km', 0, 140, '1')}</label><label>أجرة النقلة${num('fee_trip', 0, 140)}</label>
+      <div class="full"><button class="btn">أضف الخط</button></div></form></details>` : ''}
+    ${money$ ? `<details class="card"><summary><b>أضف قرية</b></summary><form class="f" data-form="village" style="margin-top:12px"><label>اسم القرية<input name="name" required maxlength="60"></label><label>مركز التجميع${csel(null)}</label>
+      <label>أجرة الرأس${num('fee_head', 0, 140)}</label><label>أجرة الكيس${num('fee_bag', 0, 140)}</label><label>أجرة الطن${num('fee_ton', 0, 140)}</label><label>المسافة إلى المركز (كم)${num('distance_km', 0, 140, '1')}</label><label>أجرة النقلة${num('fee_trip', 0, 140)}</label>
+      <div class="full"><button class="btn">أضف القرية</button></div></form></details>` : ''}`;
+  } else if (tab === 'branches') {
+    const [br, users, centers] = await Promise.all([api('GET', '/api/branches'), api('GET', '/api/admin/users'), api('GET', '/api/feed/centers')]);
+    const hq = can('admin') && S.me.branch_id == null, RL = { warehouse: 'موظف مستودع', ops: 'مسؤول تشغيل', accountant: 'محاسب', admin: 'مدير' };
+    const staff = users.filter((u) => u.role !== 'user' && (S.me.branch_id == null || u.branch_id === S.me.branch_id));
+    const bsel = (cur, label) => `<select name="branch_id" style="width:auto" aria-label="${label}"><option value="">الإدارة العامة</option>${br.branches.map((b) => `<option value="${b.id}" ${cur === b.id ? 'selected' : ''}>${esc(b.name)}</option>`).join('')}</select>`;
+    body = `<div class="card scroll"><h2>الفروع</h2><table><tr><th>الفرع</th><th>المحافظة</th><th>العنوان</th><th>الهاتف</th><th>الموظفون</th><th>المراكز</th></tr>
+    ${br.branches.map((b) => `<tr><td><b>${esc(b.name)}</b></td><td>${esc(b.governorate)}</td><td>${esc(b.address || '—')}</td><td class="num">${esc(b.phone || '—')}</td><td class="num">${b.staff}</td><td class="num">${b.centers}</td></tr>`).join('') || '<tr><td colspan="6" class="empty">لا فروع بعد.</td></tr>'}</table></div>
+    ${hq ? `<details class="card"><summary><b>أضف فرعًا في محافظة</b></summary><form class="f" data-form="branchNew" style="margin-top:12px"><label>اسم الفرع<input name="name" required maxlength="60" placeholder="مثال: فرع حماة"></label>
+      <label>المحافظة<select name="governorate">${br.governorates.map((g) => `<option>${g}</option>`).join('')}</select></label><label>العنوان<input name="address" maxlength="120"></label><label>هاتف الفرع<input name="phone" type="tel" dir="ltr" style="text-align:right"></label>
+      <div class="full"><button class="btn">أنشئ الفرع</button></div></form></details>` : ''}
+    <div class="card scroll"><h2>الموظفون</h2><table><tr><th>رقم</th><th>الاسم</th><th>الدور</th><th>الجوال</th><th>الفرع</th></tr>
+    ${staff.map((u) => `<tr><td class="num">${u.id}</td><td><b>${esc(u.name)}</b></td><td>${RL[u.role]}</td><td class="num">${u.phone ? esc(u.phone) : '—'}</td>
+      <td>${hq && u.id !== S.me.id ? `<form data-form="userBranch" data-id="${u.id}" class="row">${bsel(u.branch_id, `فرع ${esc(u.name)}`)}<button class="btn sm ghost">انقل</button></form>` : esc(u.branch || 'الإدارة العامة')}</td></tr>`).join('')}</table></div>
+    ${can('admin') ? `<details class="card"><summary><b>أضف موظفًا</b></summary><form class="f" data-form="staffNew" style="margin-top:12px"><label>الاسم الكامل<input name="name" required minlength="3" maxlength="60"></label>
+      <label>رقم الجوال، وبه يدخل<input name="phone" type="tel" required dir="ltr" style="text-align:right" placeholder="09xxxxxxxx"></label>
+      <label>الدور<select name="role">${Object.entries(RL).filter(([k]) => hq || k !== 'admin').map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></label>
+      ${hq ? `<label>الفرع${bsel(null, 'فرع الموظف الجديد')}</label>` : `<p class="small muted">يُضاف إلى فرعك: ${esc(S.me.branch || '')}.</p>`}
+      <div class="full row"><button class="btn">أضف الموظف</button><span class="small muted">يدخل الموظف من صفحة <a href="#/staff">دخول الموظفين</a> برقمه ورمز يصله. لا كلمات مرور.</span></div></form></details>` : ''}
+    <div class="card scroll"><h2>مراكز التجميع وفروعها</h2><table><tr><th>المركز</th><th>المالك</th><th>الفرع</th></tr>
+    ${centers.map((c) => `<tr><td><b>${esc(c.name)}</b><div class="small muted">${esc(c.location || '')}</div></td><td>${c.owner_id ? esc(c.owner_name || 'تاجر') : 'حصاد البلد'}</td>
+      <td>${hq ? `<form data-form="centerBranch" data-id="${c.id}" class="row">${bsel(c.branch_id, `فرع ${esc(c.name)}`)}<button class="btn sm ghost">أسند</button></form>` : esc(c.branch || 'لم يُسنَد')}</td></tr>`).join('')}</table></div>
+    <p class="small muted">موظف الفرع يستلم ويسلّم ويعيد في مراكز فرعه فقط. موظفو الإدارة العامة يعملون على كل الفروع. مخزون تاجر جديد يبقى بلا فرع حتى تسنده.</p>`;
+  } else if (tab === 'bidders') {
+    if (!can('admin', 'ops')) body = '<div class="card empty">أسماء المزايدين وأرقامهم للمدير ومسؤول التشغيل فقط.</div>';
+    else {
+      const rows = await api('GET', '/api/admin/bidders'), by = new Map();
+      for (const r of rows) (by.get(r.auction_id) || by.set(r.auction_id, []).get(r.auction_id)).push(r);
+      // رقم سوري محلي 09xxxxxxxx يصير 9639xxxxxxxx في رابط واتساب
+      const wa = (r) => { let p = String(r.phone || '').replace(/\D/g, ''); if (p.startsWith('00')) p = p.slice(2); else if (p.startsWith('0')) p = '963' + p.slice(1); return p ? `https://wa.me/${p}?text=${encodeURIComponent(`مرحبًا ${r.name}، معك إدارة حصاد البلد بخصوص مزاد «${r.title}».`)}` : ''; };
+      body = `<p class="small muted" style="margin:0">كل من زايد في مزاد يظهر هنا باسمه ورقمه. زر واتساب يفتح المحادثة معه، ومنها ترسل الصور والفيديوهات. كل فتح لهذه القائمة يُسجَّل في سجل التدقيق.</p>
+      ${[...by.values()].map((g) => `<div class="card"><div class="row between"><h2 style="margin:0"><a href="#/auctions/${g[0].auction_id}">${esc(g[0].title)}</a></h2><span class="row">${tag(A_ST[g[0].status])}<span class="small muted">${g.length} مزايد</span></span></div>
+        <div class="scroll"><table><tr><th>الاسم</th><th>نوع الحساب</th><th>الجوال</th><th>أعلى عرض له</th><th>عدد عروضه</th><th>آخر عرض</th><th></th></tr>
+        ${g.map((r) => `<tr><td><b>${esc(r.name)}</b>${r.leading ? ' <span class="tag ok">الأعلى</span>' : ''}</td><td>${TYPES[r.account_type]?.[0] || '<span class="muted">—</span>'}</td><td class="num" dir="ltr">${r.phone ? esc(r.phone) : '<span class="muted small">لا رقم</span>'}</td><td>${money(r.top, r.currency)}</td><td class="num">${r.bids}</td><td class="small">${dt(r.last_at)}</td>
+          <td>${wa(r) ? `<a class="btn sm" href="${wa(r)}" target="_blank" rel="noopener">واتساب</a> <a class="btn sm ghost" href="tel:${esc(r.phone)}">اتصال</a>` : ''}</td></tr>`).join('')}</table></div></div>`).join('') || '<div class="card empty">لا مزايدات بعد.</div>'}`;
+    }
+  } else if (tab === 'users') {
+    const users = await api('GET', '/api/admin/users'), RL = { user: 'مستخدم', warehouse: 'موظف مستودع', ops: 'مسؤول تشغيل', accountant: 'محاسب', admin: 'مدير' };
+    body = `<div class="card scroll"><table><tr><th>رقم</th><th>الاسم</th><th>نوع الحساب</th><th>الجوال</th><th>الرصيد التجريبي</th><th>عروضه</th><th>مشترياته</th><th>انضم</th><th>الدور</th></tr>
+    ${users.map((u) => `<tr><td class="num">${u.id}</td><td><b>${esc(u.name)}</b></td><td>${TYPES[u.account_type]?.[0] || '<span class="muted">—</span>'}</td><td class="num">${u.phone ? esc(u.phone) : '<span class="muted small">للمدير والمحاسب</span>'}</td><td>${money(u.balance)}</td><td class="num">${u.listings}</td><td class="num">${u.purchases}</td><td class="small">${u.created_at ? dt(u.created_at) : '—'}</td>
+      <td>${can('admin') && u.id !== S.me.id ? `<form data-form="userRole" data-id="${u.id}" class="row"><select name="role" style="width:auto" aria-label="دور ${esc(u.name)}">${Object.entries(RL).map(([k, v]) => `<option value="${k}" ${u.role === k ? 'selected' : ''}>${v}</option>`).join('')}</select><button class="btn sm ghost">احفظ</button></form>` : RL[u.role]}</td></tr>`).join('')}</table></div>
+    <p class="small muted">تغيير الدور للمدير فقط، ويُسجَّل في سجل التدقيق، ويخرج المستخدم ليدخل بصلاحيته الجديدة. إيقاف الحساب وحذفه غير مبنيين بعد.</p>`;
+  } else if (tab === 'settings') {
+    const [mc, cfg, fx, fxh, ms] = await Promise.all([api('GET', '/api/market/commission'), api('GET', '/api/feed/settings'), api('GET', '/api/fx'), api('GET', '/api/admin/fx'), api('GET', '/api/media/settings')]), mfee = mc.bps, mvis = mc.visible, pend = can('admin', 'ops') ? await api('GET', '/api/admin/media') : [];
+    body = `<h2>صور وفيديو العروض</h2>${can('admin') ? `<form data-form="mediaReview" class="card row"><label class="row" style="margin:0;gap:6px"><input type="checkbox" name="on" ${ms.review ? 'checked' : ''} style="width:20px;height:20px"> راجع صور وفيديوهات البائعين قبل ظهورها للعموم</label><button class="btn sm">احفظ</button><span class="small muted">ما ترفعه الإدارة يظهر مباشرة. ${ms.compress ? 'ضغط الفيديو يعمل على هذا الخادم.' : 'ضغط الفيديو متوقف: برنامج ffmpeg غير موجود على الخادم.'}</span></form>` : ''}
+    ${pend.length ? `<div class="card"><b>${pend.length} ملف ينتظر المراجعة</b><div class="gallery" style="margin-top:10px">${pend.map((m) => `<figure>${m.kind === 'video' ? `<video controls preload="metadata" playsinline src="${m.url}"></video>` : `<a href="${m.url}" target="_blank" rel="noopener"><img loading="lazy" src="${m.url}" alt="صورة من ${esc(m.title)}"></a>`}<a class="small" href="#/auctions/${m.auction_id}">${esc(m.title)}</a><span class="small muted">${esc(m.uploader)}</span><span class="row" style="gap:6px"><button type="button" class="btn sm" data-act="mediaOk" data-id="${m.id}">اعتمد</button><button type="button" class="btn sm danger" data-act="mediaDel" data-id="${m.id}">احذف</button></span></figure>`).join('')}</div></div>` : ''}
+    ${can('admin') ? `<form data-form="videoMax" class="card row"><label style="margin:0">أقصى مدة للفيديو (ثانية)</label><input name="secs" type="number" min="5" max="600" step="1" value="${ms.video_max_s}" style="width:110px" required aria-label="أقصى مدة للفيديو بالثواني"><button class="btn sm">احفظ</button><span class="small muted">يسري على ما يُرفع بعد الحفظ. الفيديوهات المرفوعة من قبل تبقى.</span></form>` : `<div class="card">أقصى مدة للفيديو <b class="num">${ms.video_max_s}</b> ثانية. <span class="small muted">يغيّرها المدير فقط.</span></div>`}
+    <h2>سعر الصرف</h2>${can('admin', 'accountant') ? `<form data-form="fxRate" class="card row"><label style="margin:0">سعر الدولار بالليرة السورية</label><input name="rate" type="number" step="0.01" min="0.01" value="${fx.rate ? fx.rate / 100 : ''}" placeholder="لم يُدخل بعد" style="width:150px" required aria-label="سعر الدولار بالليرة السورية"><label class="row" style="margin:0;gap:6px"><input type="checkbox" name="visible" ${fx.visible ? 'checked' : ''} style="width:20px;height:20px"> أظهر السعر والمقابل بالليرة للمستخدمين</label><button class="btn sm">احفظ</button><span class="small muted">${fx.rate ? `آخر تحديث ${dt(fx.at)}.` : 'لم يُدخل سعر بعد، فلا يظهر مقابل بالليرة.'} يظهر السعر أعلى التطبيق، ومعه المقابل بالليرة بجانب أسعار الدولار. المقابل للعرض فقط، والدفع والتسوية بعملة العرض.</span></form>` : `<div class="card">${fx.rate ? `الدولار <b class="num">${nf.format(fx.rate / 100)}</b> ل.س` : 'لم يُدخل سعر بعد.'} <span class="small muted">يغيّره المدير أو المحاسب.</span></div>`}
+    ${fxh.length ? `<details class="card small"><summary>سجل تغييرات السعر</summary>${fxh.map((x) => `<div class="tk small"><span>${dt(x.at)}، ${esc(x.by_name || '')}</span><b class="num">${nf.format(x.rate / 100)} ل.س</b></div>`).join('')}</details>` : ''}
+    <h2>السوق والمزادات والمواشي</h2>${can('admin', 'accountant') ? `<form data-form="marketFee" class="card row"><label style="margin:0">نسبة المنصة على السوق والمزادات والمواشي (%)</label><input name="pct" type="number" step="0.01" min="0" max="30" value="${mfee / 100}" style="width:100px" required aria-label="نسبة المنصة على السوق"><label class="row" style="margin:0;gap:6px"><input type="checkbox" name="visible" ${mvis ? 'checked' : ''} style="width:20px;height:20px"> أظهر النسبة للبائع قبل نشر عرضه</label><button class="btn sm">احفظ</button><span class="small muted">تُخصم من البائع عند سداد المشتري، وتسري على الأوامر اللاحقة. عند الإخفاء لا تظهر النسبة في نموذج البيع، لكن المبلغ المخصوم يظهر للبائع في أمر التسوية دائمًا. أصول الحصص مستثناة.</span></form>` : ''}
+    <h2>مراكز التجميع</h2>${money$ ? `<form data-form="feedSettings" class="card f"><label>نسبة المنصة للتجار الجدد (%)<input name="pct" type="number" step="0.01" min="0" max="30" value="${cfg.default_bps / 100}" required></label>
+      <label>مهلة استلام الحجز (ساعة)<input name="hold" type="number" min="1" max="720" step="1" value="${cfg.hold_hours}" required></label>
+      <label>رسم تخزين الكيس في اليوم<input name="fee_bag" type="number" min="0" step="0.01" value="${cfg.storage_fee_bag / 100}" required></label>
+      <label>رسم تخزين الطن في اليوم<input name="fee_ton" type="number" min="0" step="0.01" value="${cfg.storage_fee_ton / 100}" required></label>
+      <label>رسم إيواء رأس المواشي في اليوم<input name="board" type="number" min="0" step="0.01" value="${cfg.boarding_fee_head / 100}" required></label>
+      <label>ساعات إيواء مجانية بعد الوصول<input name="board_free" type="number" min="0" max="720" step="1" value="${cfg.boarding_free_hours}" required></label>
+      <div class="full row"><button class="btn sm">احفظ الإعدادات</button><span class="small muted">صفر يعني بلا رسوم. الإيواء يُحسب من وصول المواشي إلى المركز حتى تسليمها، ويدفعه المشتري عند الاستلام. نسبة كل تاجر تُعدَّل من تبويب «المراكز والتجار».</span></div></form>`
+    : `<div class="card"><dl class="kv"><dt>نسبة السوق</dt><dd class="num">${mfee / 100}%</dd><dt>نسبة التجار الجدد</dt><dd class="num">${cfg.default_bps / 100}%</dd><dt>مهلة الاستلام</dt><dd><span class="num">${cfg.hold_hours}</span> ساعة</dd><dt>رسم التخزين</dt><dd>${money(cfg.storage_fee_bag)} للكيس، ${money(cfg.storage_fee_ton)} للطن</dd></dl><p class="small muted">التعديل للمدير والمحاسب.</p></div>`}
+    <p class="small muted">رسوم المنصة على فرص الحصص تُحدَّد لكل فرصة عند إنشائها من تبويب «الحصص».</p>`;
+  } else {
+    body = `<div class="card scroll"><h2>سجل التدقيق</h2><table><tr><th>الوقت</th><th>المنفّذ</th><th>الإجراء</th><th>الكيان</th><th>تفاصيل</th></tr>${d.audit.map((l) => `<tr><td class="small">${dt(l.at)}</td><td>${esc(l.actor || 'النظام')}</td><td class="num">${esc(l.action)}</td><td class="num">${esc(l.entity)} #${l.entity_id ?? ''}</td><td class="small num">${esc(l.detail || '')}</td></tr>`).join('')}</table></div>`;
+  }
+  return `<div class="head"><div><h1>مركز الإدارة</h1><p class="lead">كل أقسام حصاد البلد من مكان واحد. دورك: ${esc(S.me.kind || S.me.role)}، ${esc(S.me.branch || 'الإدارة العامة')}.</p></div></div>
+  <div class="row tabs" role="tablist">${TABS.map(([k, t]) => `<button type="button" role="tab" aria-selected="${tab === k}" class="chip ${tab === k ? 'on' : ''}" data-act="admTab" data-id="${k}">${t}</button>`).join('')}</div>
+  ${body}`;
+};
+
+// على الجوال قائمة الحسابات التجريبية في «المزيد» لا أعلى الصفحة
+const needLogin = (msg = 'هذه الصفحة تحتاج تسجيل الدخول') => `<div class="card empty">${msg}<br><span class="small">${phone.matches ? '<a href="#/register">سجّل حسابًا</a>، أو جرّب حسابًا تجريبيًا من <a href="#/more">المزيد</a>.' : 'اختر مستخدمًا تجريبيًا من القائمة أعلى الصفحة.'}</span></div>`;
+
+// ───────── التوجيه ─────────
+async function route() {
+  const h = (location.hash || '#/').slice(1);
+  const m = (re) => re.exec(h);
+  let view, x;
+  if (h === '/') view = V.home();
+  else if (h === '/auctions') view = V.auctions();
+  else if (h === '/auctions/new') view = V.auctionNew();
+  else if (h === '/livestock') view = V.livestock();
+  else if (h === '/livestock/new') view = V.livestockNew();
+  else if ((x = m(/^\/auctions\/(\d+)$/))) view = V.auction(x[1]);
+  else if (h === '/opps') view = V.opps();
+  else if ((x = m(/^\/opps\/(\d+)$/))) view = V.opp(x[1]);
+  else if (h === '/mine') view = V.mine();
+  else if (h === '/supply') view = isStaff() ? V.supply() : V.requests(); // للمستخدم صفحة طلب واحدة؛ توريد المنصة للموظفين
+  else if (h === '/admin') view = V.admin();
+  else if (h === '/feed') view = V.feed();
+  else if (h === '/register') view = V.register();
+  else if (h === '/staff') view = V.staff();
+  else if (h === '/urgent') view = V.urgent();
+  else if (h === '/requests') view = V.requests();
+  else if (h === '/requests/new') view = V.requestNew();
+  else if ((x = m(/^\/requests\/(\d+)$/))) view = V.request(x[1]);
+  else if (h === '/notifications') view = V.notifications();
+  else if (h === '/account/delete') view = V.accountDelete();
+  else if ((x = m(/^\/print\/order\/(\d+)$/))) view = V.printOrder(x[1]);
+  else if ((x = m(/^\/print\/payout\/(\d+)$/))) view = V.printPayout(x[1]);
+  else if (h === '/ops') view = V.ops();
+  else if (h === '/make') view = V.make();
+  else if (h.startsWith('/pay/')) view = V.pay(+h.slice(5));
+  else if (h === '/more') view = V.more();
+  else if (h === '/account') view = V.account();
+  else if (h === '/account/listings') view = V.myListings();
+  else if (h === '/account/profile') view = V.profile();
+  else if (h === '/scenario') view = V.scenario();
+  else view = Promise.resolve('<div class="card empty">الصفحة غير موجودة</div>');
+  try { app.innerHTML = await view; if (phone.matches) cardTables(); const sq = app.querySelector('[data-search]'); if (sq?.value) sq.dispatchEvent(new Event('input', { bubbles: true })); } catch (e) { app.innerHTML = `<div class="card empty">${esc(e.message)}</div>`; }
+  chrome(); tick(); previewShares();
+}
+window.addEventListener('hashchange', () => { route(); window.scrollTo(0, 0); });
+
+// معاينة المبلغ والنسبة قبل التأكيد
+function previewShares() {
+  const f = $('form[data-form="reserve"]'); if (!f || !S.opp) return;
+  const n = Math.min(Math.max(0, parseInt(f.shares.value || '0', 10)), S.opp.available_shares);
+  $('#tkTotal').innerHTML = money(n * +f.dataset.price, f.dataset.cur);
+  $('#tkPct').textContent = nf.format((n / +f.dataset.total) * 100) + '%';
+  $('#sgWrap').innerHTML = shareGrid(S.opp, { lg: true, pick: n });
+}
+document.addEventListener('input', (e) => {
+  if (e.target.closest('form[data-form="reserve"]')) previewShares();
+  const bf = e.target.closest('form[data-form="buy"]'); if (bf && bf.dataset.basis !== 'lot') $('#buyTotal').innerHTML = money(Math.round(+bf.dataset.price * (parseFloat(bf.q.value) || 0)), bf.dataset.cur);
+  const ff = e.target.closest('form[data-form="feedReserve"]'); if (ff) $('[data-feed-total]', ff).innerHTML = money((parseInt(ff.bags.value, 10) || 0) * +ff.dataset.price, ff.dataset.cur);
+  if (e.target.id === 'opsSearch') { S.ops.q = e.target.value.trim(); $('#opsList').innerHTML = opsList(); }
+  const bid = e.target.closest('form[data-form="bid"]'); if (bid) { $('.confirm', bid).hidden = true; delete bid.dataset.reviewed; $('button', bid).textContent = 'راجع المزايدة'; }
+});
+document.addEventListener('change', async (e) => {
+  if (e.target.matches('[data-sell]')) { S.sellMode = e.target.value; route(); return; }
+  if (e.target.matches('[data-live]')) { S.liveMode = e.target.value; route(); return; }
+  if (e.target.matches('[data-paym]')) { S.payM = e.target.value; route(); return; }
+  if (e.target.matches('[data-rqnew]')) { S.rqNew = e.target.value; route(); return; }
+  if (e.target.id === 'userSel' || e.target.matches('[data-usersel]')) {
+    try { e.target.value ? await api('POST', '/api/login', { user_id: +e.target.value }) : await api('POST', '/api/logout'); await refreshMe(); route(); } catch (err) { toast(err.message, true); }
+  }
+  const sf = e.target.closest('#shipNew'); if (sf && e.target.name === 'category') { $('#shipUnit').textContent = SHIP_UNIT[e.target.value]; sf.qty.step = e.target.value === 'grain' ? '0.001' : '1'; sf.qty.min = sf.qty.step; }
+});
+
+async function run(fn, okMsg, after) {
+  try { const out = await fn(); await refreshMe(); if (okMsg) toast(okMsg); if (after) after(out); else route(); return out; }
+  catch (e) { toast(e.message, true); if (['AUCTION_CLOSED', 'BID_TOO_LOW', 'SOLD_OUT', 'HOLD_EXPIRED'].includes(e.code)) route(); }
+}
+// مدة الفيديو قبل الرفع، حتى لا يُرفع ملف طويل ثم يُرفض. الخادم يتحقق منها أيضًا
+const videoDuration = (file) => new Promise((res) => { const v = document.createElement('video'), u = URL.createObjectURL(file), done = (x) => { URL.revokeObjectURL(u); res(x); }; v.preload = 'metadata'; v.onloadedmetadata = () => done(Number.isFinite(v.duration) ? v.duration : null); v.onerror = () => done(null); setTimeout(() => done(null), 8000); v.src = u; });
+const hours = (f) => +f.hours.value * 3600 * 1000;
+const milli = (v) => Math.round(parseFloat(v) * 1000);
+
+const FORMS = {
+  requestNew: (f) => run(() => api('POST', '/api/requests', { category: f.dataset.cat, species: f.species?.value, product: f.product.value.trim(), quantity_milli: Math.round(parseFloat(f.qty.value) * 1000), unit: f.unit.value,
+    bag_kg: f.bag_kg?.value ? +f.bag_kg.value : null, center_id: +f.center_id.value, max_price: f.max_price.value ? toMinor(f.max_price.value) : null, days: +f.days.value, note: f.note.value.trim(), repeat_weekly: f.weekly.checked }), null, (r) => { toast(`نُشر طلبك ووصل إلى ${r.notified} بائعًا.`); location.hash = `#/requests/${r.id}`; }),
+  rqOffer: (f) => run(() => api('POST', `/api/requests/${f.dataset.id}/offer`, { price: toMinor(f.price.value), quantity_milli: Math.round(parseFloat(f.qty.value) * 1000), note: f.note.value.trim() }), 'أُرسل عرضك إلى صاحب الطلب.'),
+  centerHours: (f) => run(() => api('POST', `/api/feed/centers/${f.dataset.id}/hours`, { open_24h: f.all24.checked, open_from: f.from.value, open_to: f.to.value }), 'حُفظت ساعات المركز.'),
+  trSettings: (f) => run(() => api('POST', '/api/transport/settings', { mode: f.mode.value, rate_km: toMinor(f.rate_km.value) }), 'حُفظ أساس أجرة النقل.'),
+  village: (f) => run(() => api('POST', '/api/transport/villages', { id: f.dataset.id ? +f.dataset.id : undefined, name: f.name.value.trim(), center_id: +f.center_id.value, fee_head: toMinor(f.fee_head.value), fee_bag: toMinor(f.fee_bag.value), fee_ton: toMinor(f.fee_ton.value), distance_km: Math.round(+f.distance_km.value), fee_trip: toMinor(f.fee_trip.value), active: f.active ? f.active.checked : true }), 'حُفظت القرية وتعرفتها.'),
+  delivery: (f) => { const [c, v] = (f.dest.value || '|').split('|'); return run(() => api('POST', `/api/orders/${f.dataset.id}/delivery`, { center_id: c ? +c : null, village_id: v ? +v : null }), 'حُفظت طريقة الاستلام.'); },
+  route: (f) => run(() => api('POST', '/api/transport/routes', { id: f.dataset.id ? +f.dataset.id : undefined, from_gov: f.from_gov.value, to_gov: f.to_gov.value, fee_head: toMinor(f.fee_head.value), fee_bag: toMinor(f.fee_bag.value), fee_ton: toMinor(f.fee_ton.value), distance_km: Math.round(+f.distance_km.value), fee_trip: toMinor(f.fee_trip.value), active: f.active ? f.active.checked : true }), 'حُفظ خط النقل وتعرفته.'),
+  staffCode: async (f) => { try { const r = await api('POST', '/api/staff/code', { phone: f.phone.value }); S.staffPhone = f.phone.value.trim(); S.staffDemo = r.demo_code || null; route(); } catch (e) { toast(e.message, true); } },
+  staffLogin: async (f) => { try { await api('POST', '/api/staff/login', { phone: S.staffPhone, code: f.code.value.trim() }); S.staffPhone = S.staffDemo = null; S.users = await api('GET', '/api/demo-users'); await refreshMe(); toast('أهلًا بك.'); location.hash = phone.matches ? '#/ops' : '#/admin'; } catch (e) { toast(e.message, true); } },
+  branchNew: (f) => run(() => api('POST', '/api/branches', { name: f.name.value.trim(), governorate: f.governorate.value, address: f.address.value.trim(), phone: f.phone.value.trim() }), 'أُنشئ الفرع.'),
+  staffNew: (f) => run(() => api('POST', '/api/admin/staff', { name: f.name.value.trim(), phone: f.phone.value.trim(), role: f.role.value, branch_id: f.branch_id ? (f.branch_id.value ? +f.branch_id.value : null) : null }), 'أُضيف الموظف. يدخل من صفحة دخول الموظفين.'),
+  userBranch: (f) => run(() => api('POST', `/api/admin/users/${f.dataset.id}/branch`, { branch_id: f.branch_id.value ? +f.branch_id.value : null }), 'نُقل الموظف.'),
+  centerBranch: (f) => run(() => api('POST', `/api/feed/centers/${f.dataset.id}/branch`, { branch_id: f.branch_id.value ? +f.branch_id.value : null }), 'أُسند المركز إلى الفرع.'),
+  userRole: (f) => run(() => api('POST', `/api/admin/users/${f.dataset.id}/role`, { role: f.role.value }), 'حُفظ الدور.'),
+  weigh: (f) => run(() => api('POST', `/api/orders/${f.dataset.id}/weight`, { weight_milli: Math.round(parseFloat(f.kg.value) * 1000) }), 'سُجّل الوزن وحُسب الإجمالي.'),
+  fxRate: (f) => run(async () => { await api('POST', '/api/fx', { rate: Math.round(parseFloat(f.rate.value) * 100), visible: f.visible.checked }); S.fx = await api('GET', '/api/fx'); }, 'حُفظ سعر الصرف.'),
+  accountDelete: async (f) => { try { await api('POST', '/api/account/delete', { confirm: f.confirm.value }); toast('حُذف حسابك.'); location.hash = '#/'; await refreshMe(); S.users = await api('GET', '/api/demo-users'); route(); } catch (e) { toast(e.message || 'تعذّر الحذف.'); } },
+  mediaUp: (f) => { const files = [...f.files.files], btn = $('button', f); btn.disabled = true; return run(async () => { let i = 0; for (const file of files) if (file.type.startsWith('video/')) { const secs = await videoDuration(file); if (secs != null && secs > +f.dataset.vmax + 0.5) throw new Error(`${file.name}: مدة الفيديو ${Math.ceil(secs)} ثانية، والحد ${f.dataset.vmax} ثانية. قصّه ثم ارفعه.`); } for (const file of files) { btn.textContent = `يرفع ${++i} من ${files.length}`; let r; try { r = await fetch(`/api/auctions/${f.dataset.id}/media`, { method: 'POST', headers: { 'Content-Type': file.type || 'application/octet-stream' }, body: file }); } catch { throw new Error('انقطع الاتصال أثناء الرفع. أعد المحاولة.'); } const j = await r.json(); if (!j.ok) throw new Error(`${file.name}: ${j.message}`); } }, 'رُفعت الملفات.').finally(() => { btn.disabled = false; btn.textContent = 'ارفع'; }); },
+  videoMax: (f) => run(() => api('POST', '/api/media/settings', { video_max_s: +f.secs.value }), 'حُفظت مدة الفيديو.'),
+  myLocation: (f) => run(() => api('POST', '/api/me/location', { governorate: f.governorate.value || null, village_id: f.village_id.value ? +f.village_id.value : null }), 'حُفظت منطقتك.'),
+  rate: (f) => run(() => api('POST', `/api/orders/${f.dataset.id}/rate`, { stars: +f.stars.value, comment: f.comment.value.trim() }), 'شكرًا، سُجّل تقييمك.'),
+  mediaReview: (f) => run(() => api('POST', '/api/media/review', { on: f.on.checked }), 'حُفظ.'),
+  homeSearch: (f) => { S.mktQ = f.q.value.trim(); S.mkt = 'all'; S.mktCat = 'all'; location.hash = '#/auctions'; },
+  profile: (f) => run(async () => { await api('POST', '/api/me/profile', { name: f.name.value, account_type: f.account_type?.value }); await api('POST', '/api/me/location', { governorate: f.governorate.value || null, village_id: f.village_id.value ? +f.village_id.value : null }); S.users = await api('GET', '/api/demo-users'); }, 'حُفظت بياناتك.', () => (location.hash = '#/account')),
+  marketFee: (f) => run(() => api('POST', '/api/market/commission', { bps: Math.round(parseFloat(f.pct.value) * 100), visible: f.visible.checked }), 'حُفظت نسبة السوق.'),
+  livestockNew: (f) => run(() => api('POST', '/api/auctions', {
+    mode: f.dataset.mode, category: 'livestock', title: f.title.value.trim(), species: f.species.value, breed: f.breed.value.trim(), sex: f.sex.value,
+    age_months: f.age_months.value ? +f.age_months.value : null, avg_weight_kg: f.avg_weight_kg.value ? +f.avg_weight_kg.value : null, health_note: f.health_note.value.trim(),
+    quantity_milli: +f.quantity.value * 1000, unit: 'رأس', price_basis: f.price_basis ? f.price_basis.value : 'head', currency: f.currency.value, start_price: toMinor(f.start_price.value),
+    min_increment: f.min_increment ? toMinor(f.min_increment.value) : 1, reserve_price: f.reserve_price?.value ? toMinor(f.reserve_price.value) : null, duration_ms: hours(f), location: f.location.value.trim(), inspection_at: f.inspection_at.value.trim(), center_id: +f.center_id.value, origin_village_id: f.origin_village_id?.value ? +f.origin_village_id.value : null, urgent: !!f.urgent?.checked,
+  }), 'أُرسل العرض للاعتماد', () => (location.hash = '#/livestock')),
+  auctionNew: (f) => run(() => api('POST', '/api/auctions', {
+    mode: f.dataset.mode, title: f.title.value.trim(), category: f.category.value, price_basis: f.price_basis.value, quantity_milli: Math.round(parseFloat(f.quantity.value) * 1000), unit: f.unit.value.trim(),
+    bag_weight_kg: f.bag_weight_kg.value ? +f.bag_weight_kg.value : null, currency: f.currency.value, start_price: toMinor(f.start_price.value), min_increment: f.min_increment ? toMinor(f.min_increment.value) : 1,
+    reserve_price: f.reserve_price?.value ? toMinor(f.reserve_price.value) : null, duration_ms: hours(f), location: f.location.value.trim(), inspection_at: f.inspection_at.value.trim(), center_id: +f.center_id.value, origin_village_id: f.origin_village_id?.value ? +f.origin_village_id.value : null, urgent: !!f.urgent?.checked,
+  }), 'أُرسل العرض للاعتماد', () => (location.hash = '#/auctions')),
+  buy: (f) => { f.dataset.idem ||= uuid(); return run(() => api('POST', `/api/auctions/${f.dataset.id}/buy`, { quantity_milli: milli(f.q.value), idem: f.dataset.idem }), 'تم الشراء. سدِّد من أمر التسليم والتسوية.'); },
+  bid: (f) => {
+    const amount = toMinor(f.amount.value), basis = f.dataset.basis;
+    const total = basis === 'lot' ? amount : Math.round((amount * +f.dataset.qty) / 1000);
+    if (!f.dataset.reviewed) { // الخطوة ١: عرض إجمالي الالتزام قبل التأكيد
+      const c = $('.confirm', f); c.hidden = false;
+      c.innerHTML = `<div class="tk"><span>عرضك ${BASIS[basis]}</span><b>${money(amount, f.dataset.cur)}</b></div>${basis === 'lot' ? '' : `<div class="tk"><span>الكمية</span><b>${qty(+f.dataset.qty, f.dataset.unit)}</b></div>`}<div class="tk total"><span>إجمالي التزامك عند الرسو</span><b>${money(total, f.dataset.cur)}</b></div>`;
+      f.dataset.reviewed = 1; f.dataset.idem = uuid(); $('button', f).textContent = 'أكّد المزايدة'; return;
+    }
+    return run(() => api('POST', `/api/auctions/${f.dataset.id}/bid`, { amount, idem: f.dataset.idem }), 'سُجّلت مزايدتك');
+  },
+  relist: (f) => run(() => api('POST', `/api/auctions/${f.dataset.id}/relist`, { duration_ms: hours(f) }), 'أُعيد الطرح وأُرسل للاعتماد', () => (location.hash = '#/auctions')),
+  reserve: (f) => { f.dataset.idem ||= uuid(); return run(() => api('POST', `/api/opportunities/${f.dataset.id}/reserve`, { shares: +f.shares.value, idem: f.dataset.idem }), 'حُجزت الحصص مؤقتًا — أكّد المشاركة من «حصصي»', () => (location.hash = '#/mine')); },
+  shipNew: (f) => run(() => api('POST', '/api/shipments', { category: f.category.value, goal_milli: milli(f.qty.value), title: f.title.value.trim(), party: f.party.value.trim(), delivery_at: f.delivery_at.value.trim() || null, recurring: f.recurring.checked }), 'أضيف الطلب إلى قائمة العمليات.'),
+  shipReserve: (f) => run(() => api('POST', `/api/shipments/${f.dataset.id}/reserve`, { qty_milli: milli(f.qty.value), source: f.source.value }), 'تم تحديث العملية.'),
+  shipReceive: (f) => run(() => api('POST', `/api/shipments/${f.dataset.id}/receive`, { name: f.name.value.trim(), qty_milli: milli(f.qty.value), rejected_milli: f.rejected ? milli(f.rejected.value || '0') : 0 }), 'سُجّل الاستلام.'),
+  shipDeliver: (f) => run(() => api('POST', `/api/shipments/${f.dataset.id}/deliver`, { qty_milli: milli(f.qty.value) }), 'سُجّل التسليم.'),
+  register: async (f) => { try { await api('POST', '/api/register', { name: f.name.value, phone: f.phone.value, account_type: f.account_type.value }); S.users = await api('GET', '/api/demo-users'); await refreshMe(); toast('أُنشئ حسابك. أهلًا بك في حصاد البلد.'); location.hash = '#/'; } catch (e) { toast(e.message, true); } },
+  loginPhone: async (f) => { try { await api('POST', '/api/login-phone', { phone: f.phone.value }); await refreshMe(); toast('أهلًا بعودتك.'); location.hash = '#/'; } catch (e) { toast(e.message, true); } },
+  feedReserve: (f) => { f.dataset.idem ||= uuid(); return run(() => api('POST', `/api/feed/stock/${f.dataset.id}/reserve`, { bags: +f.bags.value, idem: f.dataset.idem }), 'حُجزت الكمية. استلمها من مركز التجميع وادفع هناك.'); },
+  feedStock: (f) => run(() => api('POST', '/api/feed/stock', { center_id: +f.dataset.id, product: f.product.value.trim(), bag_kg: f.unit.value === 'ton' ? 1000 : +f.bag_kg.value, price: toMinor(f.price.value), category: f.category.value, unit: f.unit.value, add_bags: f.add_bags ? +f.add_bags.value : 0, currency: 'USD' }), 'حُدّث الصنف.'),
+  commRate: (f) => run(() => api('POST', `/api/feed/centers/${f.dataset.id}/commission`, { bps: Math.round(parseFloat(f.pct.value) * 100) }), 'حُدّثت نسبة المنصة لهذا المركز.'),
+  feedSettings: (f) => run(async () => { await api('POST', '/api/feed/commission-default', { bps: Math.round(parseFloat(f.pct.value) * 100) }); await api('POST', '/api/feed/settings', { hold_hours: +f.hold.value, storage_fee_bag: toMinor(f.fee_bag.value), storage_fee_ton: toMinor(f.fee_ton.value), ...(f.board ? { boarding_fee_head: toMinor(f.board.value), boarding_free_hours: +f.board_free.value } : {}) }); }, 'حُفظت إعدادات مركز التجميع.'),
+  feedReturn: (f) => run(() => api('POST', `/api/feed/stock/${f.stock.value}/return`, { qty: +f.qty.value, note: f.note.value.trim() || null }), 'سُجّلت إعادة البضاعة إلى التاجر.'),
+  feedCenter: (f) => run(() => api('POST', '/api/feed/centers', { name: f.name.value.trim(), location: f.location.value.trim(), hours: f.hours.value.trim() || null }), 'أُضيف المركز.'),
+  produce: (f) => run(() => api('POST', `/api/production/${f.dataset.id}/record`, { bags: +f.bags.value }), 'تم تسجيل الإنتاج.'),
+  purchase: (f) => run(() => api('POST', `/api/opportunities/${f.dataset.id}/purchase`, f.gross.value ? { weight_gross_kg: +f.gross.value, weight_tare_kg: +f.tare.value, inspection: f.inspection.value.trim() } : { inspection: f.inspection.value.trim() }), 'سُجّل شراء الأصل'),
+  listOpp: (f) => run(() => api('POST', `/api/opportunities/${f.dataset.id}/list`, { price_basis: f.price_basis.value, start_price: toMinor(f.start_price.value), min_increment: toMinor(f.min_increment.value), reserve_price: f.reserve_price.value ? toMinor(f.reserve_price.value) : null, duration_ms: hours(f) }), 'طُرح الأصل في المزاد'),
+  expense: (f) => { f.dataset.idem ||= uuid(); return run(() => api('POST', `/api/opportunities/${f.dataset.id}/expenses`, { label: f.label.value.trim(), amount: toMinor(f.amount.value), idem: f.dataset.idem }), 'سُجّل المصروف'); },
+  oppNew: (f) => {
+    const cost = toMinor(f.asset_cost.value), est = toMinor(f.est_expenses.value), n = +f.shares_total.value;
+    if ((cost + est) % n) return toast('المجموع لا يقبل القسمة على عدد الحصص دون كسور', true);
+    return run(() => api('POST', '/api/opportunities', { title: f.title.value.trim(), asset_code: f.asset_code.value.trim(), kind: f.kind.value, quantity_milli: Math.round(parseFloat(f.quantity.value) * 1000), unit: f.unit.value.trim(),
+      location: f.location.value.trim(), currency: 'USD', asset_cost: cost, est_expenses: est, shares_total: n, share_price: (cost + est) / n, est_sale: f.est_sale.value ? toMinor(f.est_sale.value) : null,
+      fee_bps: Math.round(parseFloat(f.fee_pct.value) * 100), funding_deadline: serverNow() + +f.days.value * 86400000, manager: f.manager.value.trim(), description: f.description.value.trim(),
+      sale_method: 'مزاد في سوق المنصة', distribution_rule: 'يوزَّع صافي الحصيلة بعد المصاريف الفعلية ورسوم المنصة بنسبة عدد الحصص.', if_not_funded: 'إذا لم يكتمل التمويل قبل الموعد تُعاد المبالغ كاملة.' }), 'حُفظت المسودة');
+  },
+};
+document.addEventListener('submit', (e) => { const f = e.target.closest('form[data-form]'); if (!f) return; e.preventDefault(); FORMS[f.dataset.form]?.(f); });
+
+const ACTS = {
+  pay: (id) => run(() => api('POST', `/api/orders/${id}/pay`), 'تم السداد. استلم بضاعتك من مركز التجميع.'),
+  payCash: (id) => run(() => api('POST', `/api/orders/${id}/cash`), 'سُجّل القبض النقدي وسُدِّد الأمر.'),
+  deliver: (id) => run(() => api('POST', `/api/orders/${id}/deliver`), 'سُجّل التسليم'),
+  voidOrder: (id) => run(() => api('POST', `/api/orders/${id}/void`), 'أُلغي الأمر'),
+  confirmRes: (id) => run(() => api('POST', `/api/reservations/${id}/confirm`), 'تأكدت مشاركتك'),
+  approve: (id) => run(() => api('POST', `/api/auctions/${id}/approve`), 'فُتح المزاد'),
+  publish: (id) => run(() => api('POST', `/api/opportunities/${id}/publish`), 'نُشرت الفرصة'),
+  cancelOpp: (id) => run(() => api('POST', `/api/opportunities/${id}/cancel`), 'أُلغيت الفرصة وأُعيدت المبالغ'),
+  hold: (id) => run(() => api('POST', `/api/opportunities/${id}/hold`, {}), 'نُقل الأصل إلى التخزين/الرعاية'),
+  distribute: (id) => run(() => api('POST', `/api/opportunities/${id}/distribute`), 'وُزّع صافي الحصيلة'),
+  pickCat: (c) => { const f = $('#shipNew'); f.category.value = c; f.category.dispatchEvent(new Event('change', { bubbles: true })); f.qty.focus(); f.scrollIntoView({ behavior: 'smooth', block: 'center' }); },
+  opsFilter: (v) => { const [g, k] = v.split(':'); S.ops[g] = k; route(); },
+  step: (k) => { S.step = +k; route(); },
+  stepShares: (d) => { const f = $('form[data-form="reserve"]'); f.shares.value = Math.min(S.opp.available_shares, Math.max(1, (+f.shares.value || 0) + +d)); previewShares(); },
+  print: () => window.print(),
+  rqCat: (k) => { S.rqCat = k; route(); }, rqMine: () => { S.rqMine = !S.rqMine; route(); },
+  rqCancel: (id) => run(() => api('POST', `/api/requests/${id}/cancel`), 'أُلغي الطلب.'),
+  rqWithdraw: (id) => run(() => api('POST', `/api/requests/${id}/withdraw`), 'سُحب عرضك.'),
+  rqAccept: (v) => { const [rid, oid] = v.split(':'); return run(() => api('POST', `/api/requests/${rid}/accept`, { offer_id: +oid }), 'قُبل العرض وأُنشئ أمر التسليم. سدِّد من «حصصي».'); },
+  mediaDel: (id) => run(() => api('POST', `/api/media/${id}/delete`), 'حُذف الملف.'),
+  urgF: (id) => { S.urgF = +id; route(); },
+  mediaOk: (id) => run(() => api('POST', `/api/media/${id}/approve`), 'اعتُمد الملف وظهر للجميع.'),
+  rqStop: (id) => run(() => api('POST', `/api/requests/${id}/stop-repeat`), 'أُوقف التكرار الأسبوعي.'),
+  smsToggle: () => run(() => api('POST', '/api/notifications/sms', { on: !S.me.notify_sms }), 'حُفظ اختيارك.'),
+  arrived: (id) => run(() => api('POST', `/api/orders/${id}/arrived`), 'سُجّل وصول المواشي إلى المركز، وبدأت مدة الإيواء.'),
+  staffReset: () => { S.staffPhone = S.staffDemo = null; route(); },
+  admTab: (k) => { S.admTab = k; route(); },
+  admList: (k) => { S.admList = k; route(); },
+  rejectListing: (id) => run(() => api('POST', `/api/auctions/${id}/reject`, {}), 'رُفض العرض ولن يُنشر.'),
+  install: async () => { if (!S.installEvt) return; S.installEvt.prompt(); await S.installEvt.userChoice; S.installEvt = null; $('#install').hidden = true; },
+  installLater: () => { $('#install').hidden = true; try { localStorage.setItem('hasad-install-later', String(Date.now())); } catch {} },
+  liveSp: (k) => { S.liveSp = k; route(); },
+  mkt: (k) => { S.mkt = k; route(); },
+  mktCat: (k) => { S.mktCat = k; route(); },
+  myF: (k) => { S.myF = k; route(); },
+  logout: async () => { try { await api('POST', '/api/logout'); } catch {} await refreshMe(); toast('خرجت من حسابك.'); location.hash = '#/'; route(); },
+  installNow: () => { if (S.installEvt) S.installEvt.prompt(); else toast('من قائمة المتصفح اختر «إضافة إلى الشاشة الرئيسية».'); },
+  homeCat: (k) => { if (k === 'auction') { S.mkt = 'auction'; S.mktCat = 'all'; } else { S.mkt = 'all'; S.mktCat = k; } location.hash = '#/auctions'; },
+  stepQ: (d) => { const f = $('form[data-form="buy"]'), i = f.q; i.value = Math.min(+i.max, Math.max(+i.min, Math.round(((parseFloat(i.value) || 0) + +d) * 1000) / 1000)); i.dispatchEvent(new Event('input', { bubbles: true })); },
+  feedCat: (k) => { S.feedCat = k; route(); },
+  commSettle: (id) => run(() => api('POST', `/api/feed/centers/${id}/settle`), 'صُرف المستحق وصدر كشف الصرف.'),
+  feedPicked: (id) => run(() => api('POST', `/api/feed/orders/${id}/picked_up`), 'سُجّل الاستلام والدفع.'),
+  feedCancel: (id) => run(() => api('POST', `/api/feed/orders/${id}/cancelled`), 'أُلغي الحجز وعادت الكمية إلى المخزون.'),
+  topup: () => run(() => api('POST', '/api/demo/topup', { currency: 'USD', amount: 5000_00, idem: uuid() }), 'أُضيف رصيد تجريبي'),
+};
+document.addEventListener('click', (e) => { const b = e.target.closest('[data-act]'); if (!b) return; b.disabled = true; Promise.resolve(ACTS[b.dataset.act]?.(b.dataset.id)).finally(() => (b.disabled = false)); });
+
+document.querySelectorAll('.brandmark').forEach((e) => (e.innerHTML = ic('grain')));
+// الإقلاع: إن انقطع الاتصال يظهر هيكل التطبيق برسالة واضحة، ويُعاد التحميل عند رجوعه
+async function boot() { try { S.users = await api('GET', '/api/demo-users'); await refreshMe(); } catch { S.users ||= []; } route(); }
+boot();
+
+// ───────── تطبيق الجوال: التثبيت من المتصفح والعمل عند انقطاع الاتصال ─────────
+const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const snoozed = () => { try { return Date.now() - +(localStorage.getItem('hasad-install-later') || 0) < 7 * 24 * 3600 * 1000; } catch { return false; } };
+window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); S.installEvt = e; if (!standalone && !snoozed()) $('#install').hidden = false; });
+window.addEventListener('appinstalled', () => { $('#install').hidden = true; toast('ثُبّت التطبيق على هاتفك.'); });
+// آيفون لا يعرض زر تثبيت: نشرح الطريق من قائمة المشاركة
+if (!standalone && !snoozed() && /iphone|ipad|ipod/i.test(navigator.userAgent)) { $('#installHint').textContent = 'من زر المشاركة في Safari اختر «إضافة إلى الشاشة الرئيسية».'; $('#installBtn').hidden = true; $('#install').hidden = false; }
+const net = () => { $('#netbar').hidden = navigator.onLine; };
+window.addEventListener('online', () => { net(); boot(); }); window.addEventListener('offline', net); net();
+if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
+
+// الجرس يتحدّث كل دقيقة، فيعلم البائع بالطلب الجديد والتطبيق مفتوح
+setInterval(async () => { if (!S.me || !navigator.onLine) return; try { const n = (await api('GET', '/api/notifications')).unread; if (n !== S.unread) { if (n > S.unread) toast('وصلك إشعار جديد.'); S.unread = n; chrome(); } } catch {} }, 60_000);
+
+// البحث في السوق: يخفي ما لا يطابق دون إعادة رسم الصفحة، فيبقى المؤشر في الحقل. يتجاهل التشكيل واختلاف الهمزات
+const normAr = (t) => t.toLowerCase().replace(/[\u064B-\u0652\u0640]/g, '').replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي');
+document.addEventListener('input', (e) => {
+  const i = e.target.closest('[data-search]'); if (!i) return;
+  const q = normAr(i.value.trim()), rows = [...document.querySelectorAll('#app .lrow, #app .lrow-s')]; let hit = 0; if (i.closest('.msearch')) S.mktQ = i.value.trim();
+  for (const r of rows) { const ok = !q || normAr(r.textContent).includes(q); r.style.display = ok ? '' : 'none'; if (ok) hit++; }
+  const none = document.querySelector('[data-nohit]'); if (none) none.style.display = q && !hit ? '' : 'none';
+});
+
+// الجداول على الجوال: كل صف بطاقة، وكل خانة سطر «العنوان: القيمة» مأخوذ من رأس الجدول
+function cardTables() {
+  for (const t of app.querySelectorAll('table')) {
+    const heads = [...(t.querySelector('tr')?.querySelectorAll('th') || [])].map((th) => th.textContent.trim());
+    if (!heads.length) continue;
+    t.classList.add('tcards');
+    for (const tr of t.querySelectorAll('tr')) {
+      if (tr.querySelector('th')) { tr.classList.add('thead'); continue; }
+      [...tr.children].forEach((td, j) => { if (heads[j]) td.dataset.label = heads[j]; if (!td.textContent.trim() && !td.querySelector('button,a,form,input,img')) td.classList.add('nil'); });
+    }
+  }
+}

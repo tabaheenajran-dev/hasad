@@ -1,0 +1,25 @@
+{
+  "name": "حصاد البلد",
+  "short_name": "حصاد البلد",
+  "description": "سوق الحبوب والأعلاف والمواشي: بيع مباشر، مزادات، مراكز تجميع، وحصص",
+  "lang": "ar",
+  "dir": "rtl",
+  "id": "/",
+  "start_url": "/#/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f3f5f1",
+  "theme_color": "#142a21",
+  "categories": ["business", "shopping"],
+  "icons": [
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "المواشي", "url": "/#/livestock", "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }] },
+    { "name": "مراكز العلف والحبوب", "url": "/#/feed", "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }] },
+    { "name": "السوق والمزادات", "url": "/#/auctions", "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }] }
+  ]
+}
