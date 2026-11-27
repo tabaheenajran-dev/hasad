@@ -9,6 +9,7 @@ import { openDb } from './db.js';
 import * as d from './domain.js';
 import { seed } from './seed.js';
 import { videoSeconds } from './video.js';
+import { makeCodeSender } from './otp.js';
 import { spawn, spawnSync } from 'node:child_process';
 import { renameSync } from 'node:fs';
 // ضغط الفيديو بعد الرفع: يعمل إن وُجد ffmpeg على الخادم (أو حُدد مساره في HASAD_FFMPEG)، وإلا يُحفظ الملف كما رُفع
@@ -25,7 +26,7 @@ const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(ROOT, '..', 'public');
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.json': 'application/json', '.ttf': 'font/ttf', '.woff2': 'font/woff2', '.webp': 'image/webp', '.png': 'image/png', '.webmanifest': 'application/manifest+json; charset=utf-8' };
 
-export function createApp(db, { clock = () => Date.now(), uploads = process.env.HASAD_UPLOADS || path.join(ROOT, '..', 'uploads') } = {}) {
+export function createApp(db, { clock = () => Date.now(), uploads = process.env.HASAD_UPLOADS || path.join(ROOT, '..', 'uploads'), codes = makeCodeSender() } = {}) {
   const q = (sql, ...p) => db.prepare(sql).all(...p);
   const g = (sql, ...p) => db.prepare(sql).get(...p);
   const DEMO = process.env.HASAD_MODE !== 'live'; // الوضع الحقيقي يُفعَّل صراحةً، ويُغلق فيه الدخول التجريبي
@@ -135,11 +136,26 @@ export function createApp(db, { clock = () => Date.now(), uploads = process.env.
       if (!DEMO) throw new d.AppError('FORBIDDEN', 'الدخول برقم الجوال وحده مغلق في الوضع الحقيقي', 403);
       startSession(res, d.findUserByPhone(db, b.phone).id); return { ok: true };
     }],
+    // دخول المستخدمين وتسجيلهم: رمز يصل عبر واتساب أو رسالة نصية. في الوضع التجريبي لا إرسال، ويُعاد الرمز ليُعرض على الشاشة
+    ['GET', /^\/api\/auth\/channel$/, () => (DEMO ? { first: 'demo', sms_button: false } : codes.info)],
+    ['POST', /^\/api\/auth\/code$/, async ({ b, now }) => {
+      const r = d.requestUserCode(db, b.phone, now);
+      if (DEMO) return { sent: true, channel: 'demo', demo_code: r.code };
+      const channel = await codes.send(r.phone, r.code, { via: b.via });
+      return { sent: true, channel, sms_button: channel === 'whatsapp' && codes.info.sms_button };
+    }],
+    ['POST', /^\/api\/auth\/verify$/, ({ b, res, now }) => {
+      const signup = b.name || b.account_type ? { name: b.name, account_type: b.account_type } : null;
+      const r = d.verifyUserCode(db, b.phone, b.code, signup, now, { demo: DEMO });
+      if (r.needs_signup) return { needs_signup: true };
+      startSession(res, r.user.id);
+      return { ok: true, created: !!signup };
+    }],
     // دخول الموظفين برقم الجوال ورمز. في الوضع التجريبي لا رسائل نصية، فيُعاد الرمز في الرد ليُعرض على الشاشة
-    ['POST', /^\/api\/staff\/code$/, ({ b, now }) => {
+    ['POST', /^\/api\/staff\/code$/, async ({ b, now }) => {
       const r = d.requestStaffCode(db, b.phone, now);
       // مؤقتًا حتى يُربط مزوّد الرسائل: في الوضع الحقيقي يُكتب الرمز في سجل الخادم فقط (يراه من يدخل الخادم)، ولا يُعاد في الرد
-      if (!DEMO && r.code) console.log(`[رمز دخول موظف] ${String(b.phone).replace(/[\s-]/g, '')}: ${r.code} (صالح 10 دقائق)`);
+      if (!DEMO && r.code) await codes.send(b.phone, r.code).catch((e) => console.error('[رمز دخول موظف] لم يُرسل:', e.message));
       return { sent: true, demo_code: DEMO && r.code ? r.code : undefined }; }],
     ['POST', /^\/api\/staff\/login$/, ({ b, res, now }) => { const u = d.verifyStaffCode(db, b.phone, b.code, now); startSession(res, u.id); return { ok: true, role: u.role }; }],
     ['GET', /^\/api\/branches$/, ({ user }) => ({ governorates: d.GOVERNORATES, branches: d.listBranches(db, user) })],
@@ -317,7 +333,7 @@ export function createApp(db, { clock = () => Date.now(), uploads = process.env.
           if (!m || method !== req.method) continue;
           const user = currentUser(req);
           const b = req.method === 'POST' ? await body(req) : {};
-          const data = handler({ req, res, url, m, b, user, now });
+          const data = await handler({ req, res, url, m, b, user, now });
           res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
           return res.end(JSON.stringify({ ok: true, now, data: data ?? null }));
         }

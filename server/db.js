@@ -92,6 +92,12 @@ CREATE TABLE IF NOT EXISTS staff_codes (
   code_hash TEXT NOT NULL, expires_at INTEGER NOT NULL,
   attempts INTEGER NOT NULL DEFAULT 0, sent_at INTEGER NOT NULL
 );
+-- رمز دخول المستخدم وتسجيله برقم الجوال: يُحفظ مجزَّأً، بمدة ومحاولات محدودة
+CREATE TABLE IF NOT EXISTS user_codes (
+  phone TEXT PRIMARY KEY,
+  code_hash TEXT NOT NULL, expires_at INTEGER NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0, sent_at INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS sessions (
   token TEXT PRIMARY KEY,
   user_id INTEGER NOT NULL REFERENCES users(id),

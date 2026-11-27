@@ -1245,6 +1245,39 @@ export function verifyStaffCode(db, phone, code, now) {
   return u;
 }
 
+// ───────── دخول المستخدمين وتسجيلهم برقم الجوال ورمز (واتساب أو رسالة نصية) ─────────
+// الرمز 6 أرقام، يُحفظ مجزَّأً، صالح 10 دقائق، 5 محاولات، وطلب واحد كل دقيقة لكل رقم
+const hashPhoneCode = (phone, code) => createHash('sha256').update(`u:${phone}:${code}`).digest('hex');
+export function requestUserCode(db, phone, now) {
+  const p = cleanPhone(phone);
+  need(/^\+?\d{9,15}$/.test(p), 'INVALID', 'رقم الجوال غير صحيح. اكتبه بالأرقام فقط.');
+  const last = one(db, 'SELECT sent_at FROM user_codes WHERE phone=?', p);
+  need(!last || now - last.sent_at >= 60_000, 'TOO_SOON', 'أُرسل رمز قبل قليل. انتظر دقيقة ثم اطلب غيره.', 429);
+  const code = String(randomInt(0, 1_000_000)).padStart(6, '0');
+  run(db, 'INSERT INTO user_codes (phone,code_hash,expires_at,attempts,sent_at) VALUES (?,?,?,0,?) ON CONFLICT(phone) DO UPDATE SET code_hash=excluded.code_hash, expires_at=excluded.expires_at, attempts=0, sent_at=excluded.sent_at',
+    p, hashPhoneCode(p, code), now + 10 * 60_000, now);
+  return { phone: p, code };
+}
+// يتحقق من الرمز. رقم مسجَّل: يدخل. رقم جديد بلا بيانات تسجيل: needs_signup والرمز يبقى صالحًا لإرسال النموذج.
+// رقم جديد مع الاسم ونوع الحساب: يُنشأ الحساب. الرمز يُستهلك عند الدخول أو التسجيل فقط
+export function verifyUserCode(db, phone, code, signup, now, { demo = true } = {}) {
+  const p = cleanPhone(phone);
+  const bad = () => fail('BAD_CODE', 'الرمز غير صحيح.', 401);
+  const row = one(db, 'SELECT * FROM user_codes WHERE phone=?', p) ?? fail('CODE_EXPIRED', 'اطلب رمزًا أولًا.', 401);
+  need(now < row.expires_at, 'CODE_EXPIRED', 'انتهت مدة الرمز. اطلب رمزًا جديدًا.', 401);
+  need(row.attempts < 5, 'LOCKED', 'محاولات كثيرة. اطلب رمزًا جديدًا.', 429);
+  if (hashPhoneCode(p, String(code ?? '').trim()) !== row.code_hash) { run(db, 'UPDATE user_codes SET attempts=attempts+1 WHERE phone=?', p); bad(); }
+  const staff = one(db, "SELECT id FROM users WHERE phone=? AND role IN ('warehouse','ops','accountant','admin')", p);
+  need(!staff, 'STAFF', 'هذا رقم موظف. ادخل من صفحة الموظفين.', 403);
+  let u = one(db, "SELECT * FROM users WHERE phone=? AND role='user' AND deleted_at IS NULL", p);
+  if (!u) {
+    if (!signup?.name && !signup?.account_type) return { needs_signup: true };
+    u = registerUser(db, { ...signup, phone: p }, now, { demo });
+  } else audit(db, { id: u.id }, 'user.login', 'user', u.id, null, now);
+  run(db, 'DELETE FROM user_codes WHERE phone=?', p); // الرمز يُستعمل مرة واحدة
+  return { user: u };
+}
+
 // ساعات استلام وتسليم مركز التجميع: 24 ساعة، أو من وقت إلى وقت. تتحكم بها الإدارة من لوحتها
 const centerHours = (c) => (c.open_24h ? 'يستلم ويسلّم 24 ساعة، كل الأيام' : `يستلم ويسلّم يوميًا من ${c.open_from} إلى ${c.open_to}`);
 export function setCenterHours(db, actor, centerId, d, now) {

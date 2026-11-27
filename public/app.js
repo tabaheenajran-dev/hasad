@@ -125,6 +125,11 @@ function chrome() {
     ${S.users.map((u) => `<option value="${u.id}" ${S.me?.id === u.id ? 'selected' : ''}>${esc(u.name)} — ${esc(u.kind || '')}</option>`).join('')}</select>`;
   $('#sidefoot').innerHTML = `<span class="avatar">${esc((S.me?.name || 'ز')[0])}</span><div><b>${esc(S.me?.name || 'زائر')}</b><small>${esc(S.me?.kind || 'مساحة العمل التجريبية')}</small></div>`;
 }
+async function sendAuthCode(phone, signup, via, needs = false) {
+  const r = await api('POST', '/api/auth/code', { phone, via });
+  S.auth = { phone: String(phone).trim(), signup, needs, channel: r.channel, sms_button: !!r.sms_button, demo: r.demo_code || null };
+  route();
+}
 async function refreshMe() { const d = await api('GET', '/api/me'); S.me = d.user; S.wallets = d.wallets; S.unread = d.user ? (await api('GET', '/api/notifications')).unread : 0; try { S.fx = await api('GET', '/api/fx'); } catch { S.fx = null; } }
 
 // ───────── البطاقات ─────────
@@ -719,15 +724,31 @@ V.notifications = async () => {
   return `<div class="head"><h1>الإشعارات</h1><button type="button" class="chip ${S.me.notify_sms ? 'on' : ''}" data-act="smsToggle" aria-pressed="${!!S.me.notify_sms}">${S.me.notify_sms ? 'الرسائل النصية مفعّلة' : 'الرسائل النصية متوقفة'}</button></div><p class="small muted" style="margin:0">تصلك الطلبات والعروض هنا دائمًا. الرسالة النصية إلى جوالك تُرسل عند ربط مزوّد الرسائل، ولك إيقافها.</p>${n.items.length ? `<div class="ledger">${n.items.map((x) => `<a class="lrow" href="${esc(x.link || '#/')}" style="grid-template-columns:1fr auto"><div><h3>${x.read_at ? '' : '<span class="tag warn">جديد</span> '}${esc(x.title)}</h3><div class="sub">${esc(x.body || '')}</div></div><div class="time"><span class="lbl">${dt(x.created_at)}</span></div></a>`).join('')}</div>` : '<div class="card empty">لا إشعارات بعد.</div>'}${locForm}<p class="small" style="margin-top:18px"><a href="#/account/delete" style="color:#8a2f25">احذف حسابي</a></p>`;
 };
 
-V.register = async () => `<div><h1>سجّل حسابًا</h1><p class="lead">اختر نوع حسابك. يمكنك البيع والشراء والمشاركة بأي نوع، والنوع يرتّب لك ما تحتاجه أولًا.</p></div>
+// التسجيل والدخول برقم الجوال ورمز يصل عبر واتساب أو رسالة نصية (في الوضع التجريبي يظهر الرمز على الشاشة)
+const typeSelect = () => `<label>نوع الحساب<select name="account_type" required>${Object.entries(TYPES).map(([k, [label]], i) => `<option value="${k}" ${i === 4 ? 'selected' : ''}>${label}</option>`).join('')}</select></label>`;
+V.register = async () => {
+  const a = S.auth;
+  if (a) {
+    const via = a.channel === 'whatsapp' ? 'أرسلنا الرمز عبر <b>واتساب</b> إلى' : a.channel === 'demo' ? 'رمز التجربة للرقم' : 'أرسلنا الرمز برسالة نصية إلى';
+    return `<div><h1>${a.signup || a.needs ? 'أكّد رقمك' : 'ادخل برمز'}</h1><p class="lead">${via} <b class="num" dir="ltr">${esc(a.phone)}</b>. <button type="button" class="btn sm ghost" data-act="authReset">غيّر الرقم</button></p></div>
+    <form class="card f" data-form="authVerify" style="max-width:480px">
+      ${a.demo ? `<p class="full tag warn" style="margin:0">وضع تجريبي: لا رسائل الآن، ورمزك <b class="num" dir="ltr">${esc(a.demo)}</b></p>` : ''}
+      ${a.needs ? `<p class="full small" style="margin:0">رقمك جديد. أكمل بياناتك ليُنشأ حسابك.</p><label class="full">الاسم الكامل<input name="name" minlength="3" maxlength="60" required autocomplete="name"></label><div class="full">${typeSelect()}</div>` : ''}
+      <label class="full">الرمز<input name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required autocomplete="one-time-code" dir="ltr" style="text-align:center;font-size:22px;letter-spacing:6px" value="${a.demo ? esc(a.demo) : ''}"></label>
+      <div class="full row"><button class="btn">${a.signup || a.needs ? 'أنشئ الحساب' : 'ادخل'}</button><span class="small muted">الرمز صالح 10 دقائق ولمرة واحدة.</span></div>
+      ${a.channel === 'whatsapp' && a.sms_button ? '<div class="full"><button type="button" class="btn sm ghost" data-act="authSms">لم يصلك؟ أرسله برسالة نصية</button></div>' : ''}
+    </form>`;
+  }
+  return `<div><h1>سجّل حسابًا</h1><p class="lead">اختر نوع حسابك. يمكنك البيع والشراء والمشاركة بأي نوع، والنوع يرتّب لك ما تحتاجه أولًا.</p></div>
   <form class="card grid" data-form="register" style="gap:16px">
     <fieldset class="types"><legend>نوع الحساب</legend>${Object.entries(TYPES).map(([k, [label, icon, desc]], i) => `<label class="type"><input type="radio" name="account_type" value="${k}" ${i === 4 ? 'checked' : ''} required><span class="mark ${icon}">${ic(icon)}</span><span><b>${label}</b><span class="muted small">${desc}</span></span></label>`).join('')}</fieldset>
     <div class="f" style="display:grid;gap:12px 16px;grid-template-columns:repeat(auto-fit,minmax(220px,1fr))"><label>الاسم الكامل<input name="name" minlength="3" maxlength="60" required autocomplete="name"></label>
       <label>رقم الجوال<input name="phone" type="tel" inputmode="tel" pattern="\\+?[0-9 \\-]{9,18}" required autocomplete="tel" placeholder="09xxxxxxxx" dir="ltr" style="text-align:right"></label></div>
-    <p class="small muted" style="margin:0">في الوضع التجريبي يُنشأ الحساب مباشرة برصيد افتراضي 10,000 $. في التشغيل الحقيقي يصلك رمز تحقق على الجوال، ولا تُطلب كلمة مرور.</p>
-    <div><button class="btn">أنشئ الحساب</button></div>
+    <p class="small muted" style="margin:0">يصلك رمز تحقق من 6 أرقام ${S.authInfo?.first === 'whatsapp' ? 'على واتساب' : 'برسالة نصية'}، ولا تُطلب كلمة مرور.</p>
+    <div><button class="btn">أرسل رمز التحقق</button></div>
   </form>
-  <form class="card row" data-form="loginPhone"><b>عندك حساب؟</b><input name="phone" type="tel" inputmode="tel" required placeholder="رقم الجوال" dir="ltr" style="width:200px;text-align:right" aria-label="رقم الجوال"><button class="btn ghost">ادخل</button></form>`;
+  <form class="card row" data-form="loginPhone"><b>عندك حساب؟</b><input name="phone" type="tel" inputmode="tel" required placeholder="رقم الجوال" dir="ltr" style="width:200px;text-align:right" aria-label="رقم الجوال"><button class="btn ghost">أرسل رمز الدخول</button></form>`;
+};
 
 V.feed = async () => {
   const seller = ['feed_trader', 'grain_trader'].includes(S.me?.account_type);
@@ -1085,8 +1106,17 @@ const FORMS = {
   shipReserve: (f) => run(() => api('POST', `/api/shipments/${f.dataset.id}/reserve`, { qty_milli: milli(f.qty.value), source: f.source.value }), 'تم تحديث العملية.'),
   shipReceive: (f) => run(() => api('POST', `/api/shipments/${f.dataset.id}/receive`, { name: f.name.value.trim(), qty_milli: milli(f.qty.value), rejected_milli: f.rejected ? milli(f.rejected.value || '0') : 0 }), 'سُجّل الاستلام.'),
   shipDeliver: (f) => run(() => api('POST', `/api/shipments/${f.dataset.id}/deliver`, { qty_milli: milli(f.qty.value) }), 'سُجّل التسليم.'),
-  register: async (f) => { try { await api('POST', '/api/register', { name: f.name.value, phone: f.phone.value, account_type: f.account_type.value }); S.users = await api('GET', '/api/demo-users'); await refreshMe(); toast('أُنشئ حسابك. أهلًا بك في حصاد البلد.'); location.hash = '#/'; } catch (e) { toast(e.message, true); } },
-  loginPhone: async (f) => { try { await api('POST', '/api/login-phone', { phone: f.phone.value }); await refreshMe(); toast('أهلًا بعودتك.'); location.hash = '#/'; } catch (e) { toast(e.message, true); } },
+  register: async (f) => { try { await sendAuthCode(f.phone.value, { name: f.name.value.trim(), account_type: f.account_type.value }); } catch (e) { toast(e.message, true); } },
+  loginPhone: async (f) => { try { await sendAuthCode(f.phone.value, null); } catch (e) { toast(e.message, true); } },
+  authVerify: async (f) => {
+    const a = S.auth, signup = a.needs ? { name: f.name.value.trim(), account_type: f.account_type.value } : a.signup;
+    try {
+      const r = await api('POST', '/api/auth/verify', { phone: a.phone, code: f.code.value.trim(), ...(signup || {}) });
+      if (r.needs_signup) { a.needs = true; toast('رقمك غير مسجّل. أكمل بياناتك.'); return route(); }
+      S.auth = null; S.users = await api('GET', '/api/demo-users'); await refreshMe();
+      toast(r.created ? 'أُنشئ حسابك. أهلًا بك في حصاد البلد.' : 'أهلًا بعودتك.'); location.hash = '#/';
+    } catch (e) { toast(e.message, true); }
+  },
   feedReserve: (f) => { f.dataset.idem ||= uuid(); return run(() => api('POST', `/api/feed/stock/${f.dataset.id}/reserve`, { bags: +f.bags.value, idem: f.dataset.idem }), 'حُجزت الكمية. استلمها من مركز التجميع وادفع هناك.'); },
   feedStock: (f) => run(() => api('POST', '/api/feed/stock', { center_id: +f.dataset.id, product: f.product.value.trim(), bag_kg: f.unit.value === 'ton' ? 1000 : +f.bag_kg.value, price: toMinor(f.price.value), category: f.category.value, unit: f.unit.value, add_bags: f.add_bags ? +f.add_bags.value : 0, currency: 'USD' }), 'حُدّث الصنف.'),
   commRate: (f) => run(() => api('POST', `/api/feed/centers/${f.dataset.id}/commission`, { bps: Math.round(parseFloat(f.pct.value) * 100) }), 'حُدّثت نسبة المنصة لهذا المركز.'),
@@ -1135,6 +1165,8 @@ const ACTS = {
   smsToggle: () => run(() => api('POST', '/api/notifications/sms', { on: !S.me.notify_sms }), 'حُفظ اختيارك.'),
   arrived: (id) => run(() => api('POST', `/api/orders/${id}/arrived`), 'سُجّل وصول المواشي إلى المركز، وبدأت مدة الإيواء.'),
   staffReset: () => { S.staffPhone = S.staffDemo = null; route(); },
+  authReset: () => { S.auth = null; route(); },
+  authSms: async () => { try { await sendAuthCode(S.auth.phone, S.auth.signup, 'sms', S.auth.needs); toast('أرسلنا الرمز برسالة نصية.'); } catch (e) { toast(e.message, true); } },
   admTab: (k) => { S.admTab = k; route(); },
   admList: (k) => { S.admList = k; route(); },
   rejectListing: (id) => run(() => api('POST', `/api/auctions/${id}/reject`, {}), 'رُفض العرض ولن يُنشر.'),
@@ -1158,7 +1190,7 @@ document.addEventListener('click', (e) => { const b = e.target.closest('[data-ac
 
 document.querySelectorAll('.brandmark').forEach((e) => (e.innerHTML = ic('grain')));
 // الإقلاع: إن انقطع الاتصال يظهر هيكل التطبيق برسالة واضحة، ويُعاد التحميل عند رجوعه
-async function boot() { try { S.users = await api('GET', '/api/demo-users'); await refreshMe(); } catch { S.users ||= []; } route(); }
+async function boot() { try { S.users = await api('GET', '/api/demo-users'); await refreshMe(); S.authInfo = await api('GET', '/api/auth/channel'); } catch { S.users ||= []; } route(); }
 boot();
 
 // ───────── تطبيق الجوال: التثبيت من المتصفح والعمل عند انقطاع الاتصال ─────────
