@@ -300,7 +300,7 @@ V.site = async () => {
       <div class="sf"><div><span class="lbl">${fixed ? 'السعر' : a.top_amount ? 'أعلى عرض' : 'سعر البداية'} ${basisOf(a)}</span><b class="sp">${money(price, a.currency)}</b></div>${fixed ? '' : `<div><span class="lbl">يُغلق خلال</span><b>${countdown(a.ends_at)}</b></div>`}</div></a>`; };
   const steps = [['اعرض أو اطلب', 'اعرض بضاعتك بسعر ثابت أو بالمزاد أو مستعجلًا، أو اطلب ما تحتاجه فتصلك عروض البائعين.'], ['تعتمد الإدارة العرض', 'يراجع موظف البيزار العرض والصور قبل نشره، ويُبلَّغ الأقربون إن كان مستعجلًا.'],
     ['ادفع من محفظتك', 'يُحفظ المبلغ لدى المنصة، ولا يصل للبائع قبل التسليم. عمولة المنصة معلنة قبل الدفع.'], ['استلم من المركز', 'يسلّم البائع البضاعة للمركز، فتُوزن وتُفحص، وتستلمها أو تُوصَل إلى قريتك بأجرة.']];
-  const MAIN = [['#/auctions', 'السوق والمزادات'], ['#/livestock', 'المواشي'], ['#/oil', 'زيت الزيتون'], ['#/feed', 'العلف والحبوب'], ['#/requests', 'طلبات الشراء'], ['#/prices', 'نشرة الأسعار'], ['#/opps', 'فرص الحصص']];
+  const MAIN = WEB.map(([h, t]) => [`#${h}`, t]);
   const SOONS = [['#/veg', 'سوق الخضار', 'leaf'], ['#/fruits', 'سوق الفواكه والثمار', 'fruit'], ['#/export', 'التصدير', 'ship']];
   return `<header class="shead"><div class="shead-top"><a class="sbrand" href="#/site"><span class="brandmark" aria-hidden="true">${ic('grain')}</span><span><b>البيزار</b><small>سوق الأعلاف والحبوب والمواشي والزيت</small></span></a>
     <div class="sacts">${fxOn ? `<span class="fxchip" title="سعر الصرف الذي حددته الإدارة اليوم">سعر صرف اليوم: الدولار <b class="num">${nf.format(b.fx.rate / 100)}</b> ل.س</span>` : ''}${S.me ? `<a class="btn sm" href="#/">ادخل إلى حسابك</a>` : `<a class="btn sm ghost" href="#/register">دخول</a><a class="btn sm" href="#/register">سجّل حسابًا</a>`}</div></div>
@@ -316,19 +316,19 @@ V.site = async () => {
     ${m ? `<div class="sbul"><div class="row between"><b class="sbt">نشرة أسعار اليوم</b><div class="row" role="tablist" aria-label="السوق">${ms.map((x) => `<button type="button" role="tab" aria-selected="${x.id === m.id}" class="chip ${x.id === m.id ? 'on' : ''}" data-act="siteM" data-id="${x.id}">${esc(mName(x))}</button>`).join('')}</div></div>
       <span class="small">${m.governorate ? `<b class="lime">محافظة ${esc(m.governorate)}</b>. ` : ''}${b.updated_at ? dt(b.updated_at) : ''}. بالليرة السورية. مؤشر السوق <b>${m.index?.toFixed(2) ?? '—'}</b></span>
       <div class="sbrows">${m.items.slice(0, 6).map((i) => `<div class="sbr"><span><b>${esc(i.name)}</b><small>لكل ${esc(i.unit)}</small></span>${spark(i.series, 90, 30, i.change_bps > 0 ? '#a8eab0' : i.change_bps < 0 ? '#ffb3a6' : '#93a999')}<span class="sbv"><b class="num">${nf.format(i.price)}</b>${chg(i.change_bps, false, true)}</span></div>`).join('')}</div>
-      <a class="lime" href="#/prices">النشرة كاملة</a></div>` : ''}
+      <a class="lime" href="#/site/prices">النشرة كاملة</a></div>` : ''}
   </div></section>
   <section class="sec"><div class="head"><div><h2>في السوق الآن</h2><p class="lead">عروض معتمدة من الإدارة.${fxOn ? ' الأسعار بالليرة السورية حسب سعر صرف اليوم الذي تحدده الإدارة، ومعها قيمتها بالدولار.' : ''}</p></div>
     <div class="mchips">${[['all', 'الكل'], ['grain', 'حبوب'], ['feed', 'أعلاف'], ['livestock', 'مواشٍ'], ['oil', 'زيت زيتون']].map(([k, t]) => `<button type="button" class="chip ${cat === k ? 'on' : ''}" aria-pressed="${cat === k}" data-act="siteCat" data-id="${k}">${t}</button>`).join('')}</div></div>
     ${list.length ? `<div class="sgrid">${list.map(card).join('')}</div>` : '<div class="card empty">لا عروض مفتوحة في هذا القسم الآن.</div>'}
-    <p style="text-align:center;margin:14px 0 0"><a class="btn ghost" href="#/auctions">افتح السوق كاملًا</a></p></section>
+    <p style="text-align:center;margin:14px 0 0"><a class="btn ghost" href="#/site/market">افتح السوق كاملًا</a></p></section>
   <section class="sec"><h2>كيف يتم البيع في البيزار</h2><ol class="ssteps">${steps.map(([t, d], i) => `<li><span class="sn"><span class="num">${i + 1}</span></span><b>${t}</b><span>${d}</span></li>`).join('')}</ol></section>
   <section class="sec spromo"><h2>استثمر في محصول البلد وقطيعه</h2><div class="spromo-g">${[['/site/grow', 'كيف تنمو أموالك', 'حاسبة تريك أين يصل مبلغ شهري صغير.', 'barley'], ['/site/auto', 'الاستثمار التلقائي', 'أرباحك تُستثمر وحدها في فرص جديدة.', 'corn'], ['/site/pick', 'اختر رأسك قبل الحجز', 'رقم الأذن والوزن والصورة لكل رأس.', 'sheep'], ['/site/rewards', 'المكافآت', 'ادعُ صديقًا وتوقّع أسعار الفصل.', 'olive']].map(([h, t, d, img]) => `<a href="#${h}"><img src="/assets/cat/${img}.webp" alt="" loading="lazy"><b>${t}</b><span>${d}</span></a>`).join('')}</div></section>
-  <section class="sfeat"><a href="#/oil" class="f-oil"><b>زيت الزيتون بالتنكة</b><span>كل عرض يحدد الزيت جديدًا أم قديمًا، ودرجته وحموضته وموسمه. بيع مباشر أو مزاد أو مستعجل، وطلب شراء يصل لمن يبيع الزيت.</span><em>تصفح الزيت</em></a>
+  <section class="sfeat"><a href="#/site/oil" class="f-oil"><b>زيت الزيتون بالتنكة</b><span>كل عرض يحدد الزيت جديدًا أم قديمًا، ودرجته وحموضته وموسمه. بيع مباشر أو مزاد أو مستعجل، وطلب شراء يصل لمن يبيع الزيت.</span><em>تصفح الزيت</em></a>
     <a href="#/urgent" class="f-urg"><b>بيع مستعجل لأقرب المشترين</b><span>تحتاج أن تبيع اليوم؟ يصل عرضك أولًا إلى من في قريتك، ثم منطقة مركزك، ثم محافظتك.</span><em>شاهد العروض المستعجلة</em></a>
-    <a href="#/feed" class="f-feed"><b>مراكز العلف والحبوب</b><span>احجز علفك من المركز وادفع عند الاستلام خلال ٤٨ ساعة. والتاجر يفتح مخزونه في المركز ويبيع منه.</span><em>اعرف أقرب مركز</em></a></section>
+    <a href="#/site/feed" class="f-feed"><b>مراكز العلف والحبوب</b><span>احجز علفك من المركز وادفع عند الاستلام خلال ٤٨ ساعة. والتاجر يفتح مخزونه في المركز ويبيع منه.</span><em>اعرف أقرب مركز</em></a></section>
   <footer class="sfoot"><div><b class="sfb">البيزار</b><span>مركز حصاد البلد، منبج، ريف حلب، على الطريق الدولي.</span></div>
-    <div><b>السوق</b><a href="#/auctions">السوق والمزادات</a><a href="#/livestock">المواشي</a><a href="#/oil">زيت الزيتون</a><a href="#/prices">نشرة الأسعار</a></div>
+    <div><b>السوق</b>${WEB.map(([h, t]) => `<a href="#${h}">${t}</a>`).join('')}</div>
     <div><b>اكتشف</b>${PROMO.map(([h, t]) => `<a href="#${h}">${t}</a>`).join('')}</div>
     <div><b>حسابك</b><a href="#/register">سجّل حسابًا</a><a href="#/requests">طلبات الشراء</a><a href="#/mine">حصصي وأوامر التسليم</a><a href="#/staff">دخول الموظفين</a></div>
     <div><b>قبل أن تشتري</b><span>النشرة للاستئناس، والسعر يتحدد بين البائع والمشتري. عاين البضاعة في المركز قبل الاستلام، واعترض خلال مدة الاعتراض إن وجدت فرقًا.</span></div></footer>`;
@@ -337,15 +337,9 @@ V.site = async () => {
 // ===== صفحات تعريفية لموقع الويب (للزوار، خارج المنصة وبلا تسجيل دخول) =====
 // أرقامها أمثلة توضيحية ثابتة، لا تقرأ حسابًا ولا تنفّذ شيئًا
 const PROMO = [['/site/grow', 'كيف تنمو أموالك'], ['/site/auto', 'الاستثمار التلقائي'], ['/site/pick', 'اختر رأسك قبل الحجز'], ['/site/rewards', 'المكافآت']];
-const promoHead = (cur) => `<header class="shead"><div class="shead-top"><a class="sbrand" href="#/site"><span class="brandmark" aria-hidden="true">${ic('grain')}</span><span><b>البيزار</b><small>سوق الأعلاف والحبوب والمواشي والزيت</small></span></a>
-    <div class="sacts"><a class="btn sm ghost" href="#/site">الصفحة الرئيسية</a><a class="btn sm" href="#/register">سجّل حسابًا</a></div></div>
-    <nav class="snav" aria-label="اكتشف البيزار"><div class="snav-in">${PROMO.map(([h, t]) => `<a href="#${h}" class="${h === cur ? 'on' : ''}" ${h === cur ? 'aria-current="page"' : ''}>${t}</a>`).join('')}</div></nav></header>`;
+const promoHead = (cur) => webHead(cur);
 const promoNext = (cur) => { const i = PROMO.findIndex(([h]) => h === cur), n = PROMO[(i + 1) % PROMO.length];
   return `<section class="pnext"><a href="#${n[0]}"><span>التالي</span><b>${n[1]}</b></a></section>`; };
-const promoFoot = `<footer class="sfoot"><div><b class="sfb">البيزار</b><span>مركز حصاد البلد، منبج، ريف حلب، على الطريق الدولي.</span></div>
-    <div><b>اكتشف</b>${PROMO.map(([h, t]) => `<a href="#${h}">${t}</a>`).join('')}</div>
-    <div><b>ابدأ</b><a href="#/register">سجّل حسابًا</a><a href="#/site">السوق ونشرة الأسعار</a></div>
-    <div><b>تنبيه</b><span>الاستثمار في الحصص يحتمل الربح والخسارة. الأرقام في هذه الصفحات أمثلة للتوضيح، وليست وعدًا بعائد.</span></div></footer>`;
 const promoCta = (t, d) => `<section class="pcta"><div><h2>${t}</h2><p>${d}</p></div><a class="btn gold" href="#/register">سجّل حسابًا</a></section>`;
 const usdF = (c) => `${Math.round(c).toLocaleString('en-US')} $`;
 
@@ -392,7 +386,7 @@ V.promoGrow = async () => `${promoHead('/site/grow')}
     <div><b>دورات قصيرة</b><span>دفعة الشعير أو قطيع التسمين تُشترى وتُباع خلال أسابيع أو أشهر، لا سنوات.</span></div>
     <div><b>الربح يعمل أيضًا</b><span>بإعادة الاستثمار يدخل ربح الدورة الأولى في الثانية، فيكسب هو أيضًا.</span></div>
     <div><b>مبلغ شهري صغير</b><span>الحصة تبدأ من عشرات الدولارات، فتضيف كل شهر ما يناسبك.</span></div></div></section>
-  ${promoCta('ابدأ بأول حصة', 'سجّل حسابك، وتصفّح فرص الحبوب والمواشي والزيت المفتوحة الآن.')}${promoNext('/site/grow')}${promoFoot}`;
+  ${promoCta('ابدأ بأول حصة', 'سجّل حسابك، وتصفّح فرص الحبوب والمواشي والزيت المفتوحة الآن.')}${promoNext('/site/grow')}${webFoot}`;
 
 // ② الاستثمار التلقائي: إعادة الاستثمار، النماذج، الشهري، البداية السريعة
 V.promoAuto = async () => `${promoHead('/site/auto')}
@@ -409,7 +403,7 @@ V.promoAuto = async () => `${promoHead('/site/auto')}
     <div class="pcard"><span class="pkick dark">محفظة البداية السريعة</span><h3>مبلغ واحد على عدة فرص الآن</h3><p>ضع مثلًا 600 $، فتراها موزّعة على الفرص قبل أن تؤكد:</p>
       <ul class="psplit"><li><span>دفعة شعير</span><i style="width:40%" class="g-grain"></i><b class="num">240 $</b></li><li><span>قطيع عواس</span><i style="width:40%" class="g-sheep"></i><b class="num">240 $</b></li><li><span>زيت زيتون</span><i style="width:20%" class="g-oil"></i><b class="num">120 $</b></li></ul>
       <small class="muted">مثال بالنموذج المتوازن.</small></div></div></section>
-  ${promoCta('اجعل استثمارك يعمل وحده', 'سجّل حسابك، واختر النموذج الذي يناسبك من صفحة حصصك.')}${promoNext('/site/auto')}${promoFoot}`;
+  ${promoCta('اجعل استثمارك يعمل وحده', 'سجّل حسابك، واختر النموذج الذي يناسبك من صفحة حصصك.')}${promoNext('/site/auto')}${webFoot}`;
 
 // ③ اختر رأسك قبل الحجز
 const PHEADS = [[201, 44, 'ذكر'], [202, 45], [203, 46], [204, 47], [205, 48, 'ذكر'], [206, 49], [207, 50], [208, 51], [209, 52, 'ذكر'], [210, 43], [211, 46], [212, 47]];
@@ -421,7 +415,7 @@ V.promoPick = async () => `${promoHead('/site/pick')}
     <aside class="ticket pp-t"><h3>قسيمة الشراء</h3><div class="tk"><span>الرؤوس المختارة</span><b id="ppN" class="num">0</b></div><div class="tk"><span>أرقام الأذن</span><b id="ppTags">—</b></div><div class="tk total"><span>الإجمالي</span><b id="ppSum" class="num">0 $</b></div>
       <a class="btn wide" href="#/register">سجّل لتشتري</a><p class="small muted" style="margin:8px 0 0">مثال فقط، لا يُحجز شيء من هذه الصفحة.</p></aside></div></section>
   <section class="psec pband"><h2 class="ph2">كيف يعمل</h2><ol class="ssteps">${[['يسجّل البائع رؤوسه', 'رقم الأذن والوزن والصورة لكل رأس، ويراجعها موظف المركز.'], ['تختار بعينك', 'تضغط الرؤوس التي تريدها، فتُحسب الكمية والإجمالي.'], ['تُحجز باسمك', 'لا يستطيع غيرك شراء الرؤوس نفسها بعد اختيارك.'], ['تستلم ما اخترته', 'يُطابق رقم الأذن عند التسليم في المركز مع الشهادة البيطرية.']].map(([t, d], i) => `<li><span class="sn"><span class="num">${i + 1}</span></span><b>${t}</b><span>${d}</span></li>`).join('')}</ol></section>
-  ${promoCta('اختر قطيعك بنفسك', 'سجّل حسابك، وتصفّح عروض المواشي في سوق البيزار.')}${promoNext('/site/pick')}${promoFoot}`;
+  ${promoCta('اختر قطيعك بنفسك', 'سجّل حسابك، وتصفّح عروض المواشي في سوق البيزار.')}${promoNext('/site/pick')}${webFoot}`;
 
 // ④ المكافآت
 V.promoRewards = async () => {
@@ -438,12 +432,142 @@ V.promoRewards = async () => {
     <div class="pcard"><span class="pkick dark">مسابقة كل فصل</span><h3>توقّع سعر الخروف والشعير</h3><p>سجّل توقعك قبل نهاية الفصل بأسبوعين. الأقرب إلى سعر النشرة في آخر يوم يفوز.</p>
       <div class="ppod">${[[2, 500], [1, 1000], [3, 250]].map(([r, p]) => `<div class="pp-${r}"><b class="num">${p}</b><span>المركز ${r}</span></div>`).join('')}</div><small class="muted">ولكل مشارك 50 نقطة.</small></div></div></section>
   <section class="psec pband"><h2 class="ph2">مسابقة هذا الفصل</h2><div class="prcs">${contest}</div></section>
-  ${promoCta('احصل على رابط دعوتك', 'سجّل حسابك، فيصلك رابط دعوتك ورمزك، وتدخل مسابقة الفصل.')}${promoNext('/site/rewards')}${promoFoot}`;
+  ${promoCta('احصل على رابط دعوتك', 'سجّل حسابك، فيصلك رابط دعوتك ورمزك، وتدخل مسابقة الفصل.')}${promoNext('/site/rewards')}${webFoot}`;
 };
 function promoPickSync() {
   const on = [...document.querySelectorAll('.ppick .hcard.on')], tags = on.map((b) => b.dataset.id);
   $('#ppN').textContent = on.length; $('#ppTags').innerHTML = tags.length ? tags.map((t) => `<span class="num">${t}</span>`).join('، ') : '—'; $('#ppSum').textContent = `${(on.length * 165).toLocaleString('en-US')} $`;
 }
+
+// ===== صفحات أقسام السوق لموقع الويب (للزوار): بيانات حية للقراءة، والشراء والبيع داخل المنصة =====
+const WEB = [['/site/market', 'السوق والمزادات'], ['/site/livestock', 'المواشي'], ['/site/oil', 'زيت الزيتون'], ['/site/feed', 'العلف والحبوب'], ['/site/requests', 'طلبات الشراء'], ['/site/prices', 'نشرة الأسعار'], ['/site/opps', 'فرص الحصص']];
+const webHead = (cur) => `<header class="shead"><div class="shead-top"><a class="sbrand" href="#/site"><span class="brandmark" aria-hidden="true">${ic('grain')}</span><span><b>البيزار</b><small>سوق الأعلاف والحبوب والمواشي والزيت</small></span></a>
+    <div class="sacts">${S.me ? '<a class="btn sm" href="#/">ادخل إلى حسابك</a>' : '<a class="btn sm ghost" href="#/register">دخول</a><a class="btn sm" href="#/register">سجّل حسابًا</a>'}</div></div>
+    <nav class="snav" aria-label="أقسام البيزار"><div class="snav-in">${WEB.map(([h, t]) => `<a href="#${h}" class="${h === cur ? 'on' : ''}" ${h === cur ? 'aria-current="page"' : ''}>${t}</a>`).join('')}
+      <details class="smore"><summary class="${PROMO.some(([h]) => h === cur) ? 'on' : ''}">اكتشف</summary><div class="smenu">${PROMO.map(([h, t]) => `<a href="#${h}">${ic('shares')}<span>${t}</span></a>`).join('')}</div></details></div></nav></header>`;
+const webFoot = `<footer class="sfoot"><div><b class="sfb">البيزار</b><span>مركز حصاد البلد، منبج، ريف حلب، على الطريق الدولي.</span></div>
+    <div><b>السوق</b>${WEB.map(([h, t]) => `<a href="#${h}">${t}</a>`).join('')}</div>
+    <div><b>اكتشف</b>${PROMO.map(([h, t]) => `<a href="#${h}">${t}</a>`).join('')}</div>
+    <div><b>قبل أن تشتري</b><span>النشرة للاستئناس، والسعر يتحدد بين البائع والمشتري. عاين البضاعة في المركز قبل الاستلام. الاستثمار في الحصص يحتمل الربح والخسارة.</span><a href="#/register">سجّل حسابًا</a></div></footer>`;
+const webHero = (img, kick, h1, p, stats = [], extra = '') => `<section class="phero whero"><img src="/assets/cat/${img}.webp" alt=""><div class="phero-in"><span class="pkick">${kick}</span><h1>${h1}</h1><p>${p}</p>${extra}
+    ${stats.length ? `<div class="wstats">${stats.map(([v, t]) => `<div><b>${v}</b><span>${t}</span></div>`).join('')}</div>` : ''}</div></section>`;
+const webCard = (a) => { const fixed = a.mode === 'fixed', price = fixed ? a.start_price : a.top_amount ?? a.start_price;
+  return `<a class="scard wcard" href="#/auctions/${a.id}"><div class="row between"><span class="tag">${SITE_CAT[a.category] || ''}</span>${a.urgent ? '<span class="tag warn">مستعجل</span>' : fixed ? '<span class="tag ok">سعر ثابت</span>' : '<span class="tag info">مزاد</span>'}</div>
+    <b class="st">${esc(a.title)}</b><span class="ss">${isOil(a) ? oilLine(a) + '. ' : ''}${a.species ? `${SPECIES[a.species] || ''}${a.breed ? `، ${esc(a.breed)}` : ''}${a.avg_weight_kg ? `، نحو <span class="num">${a.avg_weight_kg}</span> كغ للرأس` : ''}. ` : ''}${qty(fixed ? a.remaining_milli : a.quantity_milli, a.unit)}${a.location ? `، ${esc(a.location)}` : ''}</span>
+    <div class="sf"><div><span class="lbl">${fixed ? 'السعر' : a.top_amount ? 'أعلى عرض' : 'سعر البداية'} ${basisOf(a)}</span><b class="sp">${money(price, a.currency)}</b></div>${fixed ? '' : `<div><span class="lbl">يُغلق خلال</span><b>${countdown(a.ends_at)}</b></div>`}</div></a>`; };
+const webGrid = (list, empty) => (list.length ? `<div class="sgrid">${list.map(webCard).join('')}</div>` : `<div class="card empty">${empty}</div>`);
+const webCta = (t, d, btn = 'سجّل حسابًا', href = '#/register') => `<section class="pcta"><div><h2>${t}</h2><p>${d}</p></div><a class="btn gold" href="${href}">${btn}</a></section>`;
+const webSteps = (title, steps) => `<section class="psec"><h2 class="ph2">${title}</h2><ol class="ssteps">${steps.map(([t, d], i) => `<li><span class="sn"><span class="num">${i + 1}</span></span><b>${t}</b><span>${d}</span></li>`).join('')}</ol></section>`;
+const webChips = (key, opts, cur) => `<div class="mchips">${opts.map(([k, t, n]) => `<button type="button" class="chip ${cur === k ? 'on' : ''}" aria-pressed="${cur === k}" data-act="webF" data-id="${key}:${k}">${t}${n != null ? ` <span class="num">${n}</span>` : ''}</button>`).join('')}</div>`;
+const bulStrip = (items, title, note = '') => (items.length ? `<section class="psec"><div class="row between" style="flex-wrap:wrap;gap:8px"><h2 class="ph2">${title}</h2><a href="#/site/prices">النشرة كاملة</a></div>
+  <div class="wbul">${items.map((i) => `<div><span><b>${esc(i.name)}</b><small>لكل ${esc(i.unit)}${i.market ? `، ${esc(i.market)}` : ''}</small></span>${spark(i.series, 90, 30, i.change_bps > 0 ? UP : i.change_bps < 0 ? DOWN : '#93a999')}<span class="wbv"><b class="num">${nf.format(i.price)}</b>${chg(i.change_bps)}</span></div>`).join('')}</div>${note ? `<p class="small muted" style="margin:8px 0 0">${note}</p>` : ''}</section>` : '');
+const bulItems = (b, cats) => b.markets.flatMap((m) => m.items.filter((i) => cats.includes(i.category)).map((i) => ({ ...i, market: mName(m) })));
+S.wf ||= {};
+
+// ① السوق والمزادات
+V.webMarket = async () => {
+  const all = (await api('GET', '/api/auctions')).filter((a) => a.status === 'open'), grp = (a) => (a.category === 'sheep' ? 'livestock' : a.category);
+  const mode = S.wf.mode || 'all', cat = S.wf.cat || 'all';
+  const byMode = (a, k) => k === 'all' || (k === 'auction' && a.mode !== 'fixed' && !a.urgent) || (k === 'fixed' && a.mode === 'fixed' && !a.urgent) || (k === 'urgent' && a.urgent);
+  const list = all.filter((a) => byMode(a, mode) && (cat === 'all' || grp(a) === cat)).sort((x, y) => (y.urgent || 0) - (x.urgent || 0));
+  return `${webHead('/site/market')}${webHero('barley', 'السوق والمزادات', 'بِع بسعرك، أو دَع المزاد يحدد السعر.', 'عروض حبوب وأعلاف ومواشٍ وزيت، تعتمدها الإدارة قبل نشرها. والمال محفوظ لدى المنصة حتى يستلم المشتري في المركز.',
+    [[`<span class="num">${all.length}</span>`, 'عرضًا مفتوحًا'], [`<span class="num">${all.filter((a) => a.mode !== 'fixed').length}</span>`, 'مزادًا'], [`<span class="num">${all.filter((a) => a.mode === 'fixed').length}</span>`, 'بسعر ثابت'], [`<span class="num">${all.filter((a) => a.urgent).length}</span>`, 'مستعجلًا']])}
+  <section class="psec"><div class="wtools">${webChips('mode', [['all', 'كل العروض', all.length], ['auction', 'مزادات', all.filter((a) => byMode(a, 'auction')).length], ['fixed', 'سعر ثابت', all.filter((a) => byMode(a, 'fixed')).length], ['urgent', 'مستعجل', all.filter((a) => a.urgent).length]], mode)}
+    ${webChips('cat', [['all', 'الكل'], ['grain', 'حبوب'], ['feed', 'أعلاف'], ['livestock', 'مواشٍ'], ['oil', 'زيت زيتون']], cat)}</div>${webGrid(list, 'لا عروض مفتوحة بهذا الاختيار الآن.')}</section>
+  <section class="psec pband"><h2 class="ph2">ثلاث طرق للبيع</h2><div class="wthree">
+    <div><b>بيع مباشر بسعر ثابت</b><span>تحدد السعر للكيس أو الطن أو الرأس، ويشتري من يريد بالكمية التي يحتاجها.</span></div>
+    <div><b>مزاد</b><span>تحدد سعر البداية والزيادة وحدًّا أدنى لا يراه غيرك، ويرسو على أعلى عرض عند الإغلاق.</span></div>
+    <div><b>بيع مستعجل</b><span>يصل عرضك أولًا إلى من في قريتك، ثم منطقة مركزك، ثم محافظتك.</span></div></div></section>
+  ${webSteps('كيف تشتري', [['اختر العرض', 'عاين الصور والوثائق، وموعد المعاينة في المركز.'], ['اشترِ أو زايد', 'العمولة معلنة قبل الدفع، ولا رسوم خفية.'], ['ادفع من محفظتك', 'يبقى المبلغ لدى المنصة، ولا يصل للبائع قبل التسليم.'], ['استلم برمزك', 'تستلم من المركز برمز تسليم، ولك مهلة اعتراض إن وجدت فرقًا.']])}
+  ${webCta('عندك بضاعة تبيعها؟', 'سجّل حسابك، واعرضها بسعر ثابت أو بالمزاد أو مستعجلة.', 'اعرض للبيع')}${webFoot}`;
+};
+
+// ② المواشي
+V.webLivestock = async () => {
+  const [all, b] = await Promise.all([api('GET', '/api/auctions'), api('GET', '/api/bulletin')]);
+  const live = all.filter((a) => a.status === 'open' && ['livestock', 'sheep'].includes(a.category)), sp = S.wf.sp || 'all';
+  const heads = live.reduce((t, a) => t + (a.mode === 'fixed' ? a.remaining_milli : a.quantity_milli), 0) / 1000;
+  const list = live.filter((a) => sp === 'all' || a.species === sp || (sp === 'sheep' && a.category === 'sheep'));
+  const sps = [['all', 'الكل', live.length], ...['sheep', 'goat', 'calf', 'cattle'].map((k) => [k, SPECIES[k], live.filter((a) => a.species === k || (k === 'sheep' && a.category === 'sheep')).length]).filter(([, , n]) => n)];
+  return `${webHead('/site/livestock')}${webHero('sheep', 'سوق المواشي', 'أغنام وماعز وعجول،<br>بشهادة بيطرية ووزن.', 'كل عرض يذكر النوع والسلالة والعمر ومتوسط الوزن، ومعه الشهادة البيطرية. تعاين في المركز، وتستلم برمز.',
+    [[`<span class="num">${nf.format(heads)}</span>`, 'رأسًا معروضًا'], [`<span class="num">${live.length}</span>`, 'عرضًا مفتوحًا']])}
+  <section class="psec">${webChips('sp', sps, sp)}${webGrid(list, 'لا مواشٍ معروضة في هذا النوع الآن.')}</section>
+  <section class="psec pband"><h2 class="ph2">ما تعرفه قبل أن تشتري</h2><div class="wcheck">${[['النوع والسلالة', 'عواس، شامي، وغيرها، والجنس ذكور أو إناث.'], ['العمر والوزن', 'متوسط وزن الرأس، أو البيع بالكيلو قائمًا بعد الوزن عند التسليم.'], ['الشهادة البيطرية', 'شرط لاعتماد العرض، تُرفع صورتها وتُطابق عند التسليم.'], ['رقم الأذن', 'تختار رأسك بعينه قبل الحجز في عروض الرأس.']].map(([t, d]) => `<div><i aria-hidden="true">✓</i><b>${t}</b><span>${d}</span></div>`).join('')}</div>
+    <p style="margin:14px 0 0"><a href="#/site/pick">كيف تختار رأسك قبل الحجز</a></p></section>
+  ${bulStrip(bulItems(b, ['livestock']), 'أسعار المواشي في النشرة', 'بالليرة السورية. النشرة للاستئناس، والسعر يتحدد بين البائع والمشتري.')}
+  ${webCta('تبيع قطيعك؟', 'اعرضه بالرأس أو بالكيلو أو دفعة كاملة، ويصل إلى المشترين القريبين أولًا.', 'اعرض مواشيك')}${webFoot}`;
+};
+
+// ③ زيت الزيتون
+V.webOil = async () => {
+  const [all, b] = await Promise.all([api('GET', '/api/auctions'), api('GET', '/api/bulletin')]);
+  const oil = all.filter((a) => a.status === 'open' && a.category === 'oil'), age = S.wf.age || 'all';
+  const list = oil.filter((a) => age === 'all' || a.oil_age === age);
+  return `${webHead('/site/oil')}${webHero('olive', 'زيت الزيتون', 'زيت بالتنكة،<br>تعرف درجته وحموضته.', 'كل عرض يقول هل الزيت جديد أم قديم، ودرجته، وحموضته، وموسمه، والمعصرة. بيع مباشر أو مزاد أو مستعجل.',
+    [[`<span class="num">${oil.length}</span>`, 'عرض زيت مفتوح']])}
+  <section class="psec">${webChips('age', [['all', 'الكل', oil.length], ['new', 'زيت جديد', oil.filter((a) => a.oil_age === 'new').length], ['old', 'زيت قديم', oil.filter((a) => a.oil_age === 'old').length]], age)}${webGrid(list, 'لا عروض زيت بهذا الاختيار الآن.')}</section>
+  <section class="psec pband"><h2 class="ph2">اقرأ عرض الزيت</h2><div class="woil">
+    <div class="wgrades">${[['بكر ممتاز', 'حتى 0.8%', 'g1'], ['بكر', 'حتى 2%', 'g2'], ['عادي', 'أعلى من 2%', 'g3']].map(([t, a, c]) => `<div class="${c}"><b>${t}</b><span>حموضة ${a}</span></div>`).join('')}</div>
+    <div class="wacid" role="img" aria-label="سلّم الحموضة"><i style="--p:0"></i><span class="num" dir="ltr">0%</span><span class="num" dir="ltr">0.8%</span><span class="num" dir="ltr">2%</span><span class="num" dir="ltr">3.3%</span></div>
+    <p class="plead" style="margin:10px 0 0">كلما قلّت الحموضة كان الزيت أجود. الأرقام تقريبية للتعريف، والمرجع ما يكتبه البائع ونتيجة الفحص.</p>
+    <div class="wthree" style="margin-top:14px"><div><b>جديد أم قديم</b><span>الجديد من عصر الموسم الحالي، والقديم من مواسم سابقة.</span></div><div><b>الموسم والمعصرة</b><span>مكتوبان في العرض لتعرف مصدر الزيت.</span></div><div><b>التنكة ووزنها</b><span>السعر للتنكة، ووزنها مذكور في كل عرض.</span></div></div></div></section>
+  ${bulStrip(bulItems(b, ['oil']), 'أسعار الزيت في النشرة', 'بالليرة السورية، للتنكة.')}
+  ${webCta('تحتاج زيتًا بمواصفة محددة؟', 'اطلبه، فيصل طلبك إلى من يبيع الزيت، وتختار من عروضهم.', 'اطلب زيتًا')}${webFoot}`;
+};
+
+// ④ العلف والحبوب
+V.webFeed = async () => {
+  const [centers, b] = await Promise.all([api('GET', '/api/feed/centers'), api('GET', '/api/bulletin')]);
+  const cs = centers.filter((c) => c.active !== 0);
+  return `${webHead('/site/feed')}${webHero('corn', 'مراكز العلف والحبوب', 'احجز علفك من المركز،<br>وادفع عند الاستلام.', 'شعير وذرة ونخالة وأعلاف مركّبة في مراكز معروفة. تحجز الأكياس من هاتفك، وتستلمها وتدفع خلال 48 ساعة.',
+    [[`<span class="num">${cs.length}</span>`, 'مراكز'], [`<span class="num">${nf.format(cs.reduce((t, c) => t + c.stock.reduce((s, x) => s + Math.max(0, x.bags - x.reserved), 0), 0))}</span>`, 'كيسًا متاحًا']])}
+  <section class="psec"><h2 class="ph2">المراكز وما فيها اليوم</h2><div class="wcenters">${cs.map((c) => `<article class="wcenter"><div class="wc-h"><b>${esc(c.name)}</b><span>${esc(c.location || '')}</span><small>${c.open_24h ? 'مفتوح على مدار اليوم' : c.open_from ? `من <span class="num">${esc(c.open_from)}</span> إلى <span class="num">${esc(c.open_to)}</span>` : esc(c.hours || '')}</small></div>
+      ${c.stock.length ? `<ul>${c.stock.slice(0, 5).map((x) => `<li><span>${esc(x.product)}<small>${packOf(x)}</small></span><b>${money(x.price, x.currency)}</b><em class="${x.bags - x.reserved > 0 ? '' : 'out'}">${x.bags - x.reserved > 0 ? `<span class="num">${nf.format(x.bags - x.reserved)}</span> ${unitOf(x)}` : 'نفد'}</em></li>`).join('')}</ul>` : '<p class="muted small">لا مخزون معروض الآن.</p>'}</article>`).join('')}</div></section>
+  ${webSteps('كيف تحجز', [['اختر المركز والصنف', 'ترى السعر والكمية المتاحة قبل الحجز.'], ['احجز من هاتفك', 'تُحجز الأكياس باسمك 48 ساعة.'], ['استلم وادفع', 'تدفع في المركز عند الاستلام، أو من محفظتك.'], ['أو بِع من مخزونك', 'التاجر يفتح مخزونه في المركز ويبيع منه بعمولة معلنة.']])}
+  ${bulStrip(bulItems(b, ['feed', 'grain']), 'أسعار العلف والحبوب في النشرة', 'بالليرة السورية.')}
+  ${webCta('تاجر علف أو حبوب؟', 'افتح مخزونك في أقرب مركز، وبِع للمربين بالكيس أو بالطن.', 'سجّل كتاجر')}${webFoot}`;
+};
+
+// ⑤ طلبات الشراء
+V.webRequests = async () => {
+  const reqs = (await api('GET', '/api/requests').catch(() => [])).filter((r) => r.status === 'open');
+  const unitAr = (r) => (r.unit === 'head' ? 'رأس' : r.unit === 'ton' ? 'طن' : r.unit === 'bag' ? 'كيس' : r.unit === 'tin' ? 'تنكة' : esc(r.unit));
+  return `${webHead('/site/requests')}${webHero('feed', 'طلبات الشراء', 'لا تبحث عن البائع.<br>اطلب، والعروض تأتيك.', 'اكتب ما تحتاجه والكمية والمركز، فيصل طلبك إلى البائعين المناسبين، وتقارن عروضهم وتقبل أفضلها.',
+    [[`<span class="num">${reqs.length}</span>`, 'طلبًا مفتوحًا']])}
+  <section class="psec"><h2 class="ph2">طلبات مفتوحة الآن</h2>${reqs.length ? `<div class="wreqs">${reqs.map((r) => `<article class="wreq"><div class="row between"><span class="tag">${SITE_CAT[r.category] || ''}</span><span class="small muted">ينتهي خلال ${countdown(r.expires_at)}</span></div>
+      <b>${esc(r.product)}</b><span class="wr-q"><span class="num">${nf.format(r.quantity_milli / 1000)}</span> ${unitAr(r)}${r.center_name ? `، التسليم في ${esc(r.center_name)}` : ''}</span>${r.note ? `<small>${esc(r.note)}</small>` : ''}
+      <div class="wr-f"><span><b class="num">${r.offers_count}</b> ${r.offers_count === 1 ? 'عرض' : 'عروض'} حتى الآن</span>${r.max_price ? `<span>حتى ${money(r.max_price, r.currency)}</span>` : ''}<a href="#/register">قدّم عرضك</a></div></article>`).join('')}</div>` : '<div class="card empty">لا طلبات مفتوحة الآن.</div>'}</section>
+  <section class="psec pband"><div class="wflow">${[['المشتري', 'يكتب الطلب: الصنف والكمية والمركز وأعلى سعر إن أراد.'], ['البائعون', 'يصلهم الطلب، فيقدّم كل منهم سعره وكميته.'], ['المشتري', 'يقارن العروض ويقبل أنسبها، فيُنشأ أمر شراء.'], ['المركز', 'يستلم البضاعة ويسلّمها، والمال محفوظ حتى الاستلام.']].map(([w, t], i) => `<div><span class="num">${i + 1}</span><b>${w}</b><p>${t}</p></div>`).join('')}</div>
+    <p class="plead" style="margin:14px 0 0">تحتاج الكمية نفسها كل أسبوع؟ اجعل الطلب متكررًا، فيُنشر تلقائيًا كل أسبوع.</p></section>
+  ${webCta('ماذا تحتاج هذا الأسبوع؟', 'سجّل حسابك واكتب طلبك، فتصلك عروض البائعين.', 'اطلب منتجًا')}${webFoot}`;
+};
+
+// ⑥ نشرة الأسعار
+V.webPrices = async () => {
+  const b = await api('GET', '/api/bulletin'); S.bul = b;
+  const ms = b.markets.filter((m) => m.items.length), m = ms.find((x) => x.id === S.wf.m) || ms[0];
+  const up = m.items.filter((i) => i.change_bps > 0).length, down = m.items.filter((i) => i.change_bps < 0).length;
+  return `${webHead('/site/prices')}${webHero('barley', 'نشرة الأسعار', 'أسعار اليوم في أسواقنا،<br>بالليرة السورية.', `تحدّثها الإدارة من الأسواق والمراكز. ${b.updated_at ? `آخر تحديث ${dt(b.updated_at)}.` : ''}${b.fx?.visible && b.fx?.rate ? ` سعر صرف الدولار اليوم <b class="num">${nf.format(b.fx.rate / 100)}</b> ل.س.` : ''}`, [])}
+  <section class="psec"><div class="wtools">${webChips('m', ms.map((x) => [x.id, mName(x)]), m.id)}</div>
+    <div class="wpx"><div class="wpx-h"><div><b>${esc(mName(m))}</b><span>مؤشر السوق <b class="num">${m.index?.toFixed(2) ?? '—'}</b> ${chg(m.change_bps)}</span></div><div class="wpx-c"><span class="up">▲ <b class="num">${up}</b> ارتفع</span><span class="down">▼ <b class="num">${down}</b> انخفض</span><span>■ <b class="num">${m.items.length - up - down}</b> ثابت</span></div></div>
+      <div class="wpx-rows">${m.items.map((i) => `<div class="wpx-r"><span class="n"><b>${esc(i.name)}</b><small>لكل ${esc(i.unit)}</small></span>${spark(i.series, 140, 38, i.change_bps > 0 ? UP : i.change_bps < 0 ? DOWN : '#93a999')}<span class="v"><b class="num">${nf.format(i.price)}</b><small>ل.س</small></span>${chg(i.change_bps)}</div>`).join('')}</div></div>
+    <p class="small muted" style="margin:10px 0 0">النشرة للاستئناس. السعر الفعلي يتحدد بين البائع والمشتري، ويختلف بالجودة والكمية ومكان التسليم.</p></section>
+  ${webCta('تابع الأسعار كل يوم', 'سجّل حسابك، وتصلك النشرة وتنبيه حين يتغير سعر صنف تتابعه.')}${webFoot}`;
+};
+
+// ⑦ فرص الحصص
+V.webOpps = async () => {
+  const [list, rec] = await Promise.all([api('GET', '/api/opportunities'), api('GET', '/api/track-record').catch(() => null)]);
+  const sm = rec?.summary, open = list.filter((o) => o.status === 'open'), live = list.filter((o) => ['funded', 'asset_purchased', 'holding', 'listed'].includes(o.status));
+  return `${webHead('/site/opps')}${webHero('sheep', 'فرص الحصص', 'امتلك حصة من<br>محصول البلد وقطيعه.', 'شارك في دفعة شعير أو قطيع عواس أو زيت زيتون. المركز يشتري ويرعى ويبيع، وأنت ترى الأوزان والشهادات، وتستلم نصيبك من صافي البيع، ربحًا أو خسارة.',
+    [[`<span class="num">${open.length}</span>`, 'مفتوحة للمشاركة'], [`<span class="num">${live.length}</span>`, 'قيد الرعاية أو البيع'], ...(sm?.completed ? [[`<span class="num">${sm.profitable} من ${sm.completed}</span>`, 'انتهت بربح']] : [])])}
+  <section class="psec"><div class="row between" style="flex-wrap:wrap;gap:8px"><h2 class="ph2">الفرص الآن</h2><a href="#/record">سجل الأداء كاملًا</a></div>
+    <div class="grid g3" style="margin-top:12px">${[...open, ...live].slice(0, 6).map(oppCard).join('') || '<div class="card empty">لا فرص مفتوحة الآن.</div>'}</div></section>
+  ${webSteps('كيف تعمل الحصص', [['تشترك', 'تختار عدد الحصص، وتصلك شهادة ملكية برمز تحقق.'], ['نشتري ونحفظ', 'بفاتورة وشهادة ميزان وشهادة بيطرية، في مستودع المركز.'], ['ترى كل تحديث', 'أوزان وصور ومصاريف تُنشر في صفحة الفرصة.'], ['نبيع ونوزّع', 'مزاد على المنصة، ثم الصافي إلى محفظتك بنسبة حصصك.']])}
+  <section class="psec"><div class="ptwo"><div class="pcard"><span class="pkick dark">قبل أن تشارك</span><h3>العائد غير مضمون</h3><p>العائد المعروض تقدير من أسعار اليوم. قد يُباع الأصل بأقل من تكلفته فتخسر جزءًا من رأس مالك. تستطيع الخروج قبل البيع ببيع حصصك لمشارك آخر.</p></div>
+    <div class="pcard"><span class="pkick dark">اكتشف أكثر</span><h3>استثمر بطريقتك</h3><p><a href="#/site/grow">كيف تنمو أموالك</a>، <a href="#/site/auto">الاستثمار التلقائي</a>، <a href="#/site/rewards">المكافآت</a></p></div></div></section>
+  ${webCta('ابدأ بحصتك الأولى', 'سجّل حسابك، وراجع الفرصة وأرقامها قبل أن تؤكد.')}${webFoot}`;
+};
 
 V.home = async () => {
   const [aucs, opps, centers] = await Promise.all([api('GET', '/api/auctions?status=open'), api('GET', '/api/opportunities'), api('GET', '/api/feed/centers')]);
@@ -1952,7 +2076,7 @@ async function route() {
   let view, x;
   const site = h === '/site' || h.startsWith('/site/') || (h === '/' && !S.me && !phone.matches); // الزائر على الكمبيوتر يرى موقع المنصة أولًا
   document.body.classList.toggle('site', site);
-  if (h.startsWith('/site/')) view = ({ '/site/grow': V.promoGrow, '/site/auto': V.promoAuto, '/site/pick': V.promoPick, '/site/rewards': V.promoRewards }[h] || V.site)();
+  if (h.startsWith('/site/')) view = ({ '/site/grow': V.promoGrow, '/site/auto': V.promoAuto, '/site/pick': V.promoPick, '/site/rewards': V.promoRewards, '/site/market': V.webMarket, '/site/livestock': V.webLivestock, '/site/oil': V.webOil, '/site/feed': V.webFeed, '/site/requests': V.webRequests, '/site/prices': V.webPrices, '/site/opps': V.webOpps }[h] || V.site)();
   else if (site) view = V.site();
   else if (h === '/') view = V.home();
   else if (h === '/auctions') view = V.auctions();
@@ -2182,6 +2306,7 @@ document.addEventListener('submit', (e) => { const f = e.target.closest('form[da
 document.addEventListener('click', (e) => { document.querySelectorAll('details.smore[open]').forEach((d) => { if (!d.contains(e.target) || e.target.closest('.smenu a')) d.open = false; }); });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') document.querySelectorAll('details.smore[open]').forEach((d) => { d.open = false; d.querySelector('summary').focus(); }); });
 const ACTS = {
+  webF: (id) => { const [k, v] = id.split(':'); S.wf[k] = k === 'm' ? +v : v; route(); },
   promoHead: (id, b) => { const on = !b.classList.contains('on'); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); promoPickSync(); },
   oppCat: (id) => { S.oppCat = id; route(); },
   oppTab: (id) => { const el = document.getElementById(id); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); document.querySelectorAll('.otabs button').forEach((b) => b.classList.toggle('on', b.dataset.id === id)); },
