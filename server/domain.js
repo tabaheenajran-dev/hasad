@@ -440,9 +440,20 @@ function livestockFields(d) {
   const txt = (v, n) => { const t = String(v ?? '').trim(); need(t.length <= n, 'INVALID', 'النص طويل.'); return t || null; };
   return { species: d.species, breed: txt(d.breed, 40), sex: d.sex, age_months: d.age_months || null, avg_weight_kg: d.avg_weight_kg || null, health_note: txt(d.health_note, 200) };
 }
+// زيت الزيتون: بالتنكة (وزنها، 16 كغ عادةً)، أو الدفعة كاملة، أو بالطن؛ مع الدرجة والموسم والحموضة والمعصرة
+export const OIL_GRADES = ['extra_virgin', 'virgin', 'ordinary'];
+function oilFields(d) {
+  if (d.category !== 'oil') return { oil_grade: null, oil_season: null, oil_acidity: null, oil_press: null };
+  need(OIL_GRADES.includes(d.oil_grade), 'INVALID', 'اختر درجة الزيت.');
+  need(['bag', 'lot', 'ton'].includes(d.price_basis), 'INVALID', 'زيت الزيتون يُباع بالتنكة، أو الدفعة كاملة، أو بالطن.');
+  need(d.oil_acidity == null || d.oil_acidity === '' || (isInt(d.oil_acidity) && d.oil_acidity >= 0 && d.oil_acidity <= 1000), 'INVALID', 'الحموضة بين 0 و10%.');
+  const txt = (v, n) => { const t = String(v ?? '').trim(); need(t.length <= n, 'INVALID', 'النص طويل.'); return t || null; };
+  return { oil_grade: d.oil_grade, oil_season: txt(d.oil_season, 20), oil_acidity: d.oil_acidity === '' ? null : d.oil_acidity ?? null, oil_press: txt(d.oil_press, 60) };
+}
 function insertAuction(db, sellerId, d, status, now) {
   if (d.category === 'livestock') d = { ...d, unit: 'رأس' };
-  const lv = livestockFields(d);
+  if (d.category === 'oil' && d.price_basis === 'bag') d = { ...d, unit: d.unit || 'تنكة', bag_weight_kg: d.bag_weight_kg ?? 16 };
+  const lv = livestockFields(d), oil = oilFields(d);
   // التسليم من مركز تجميع تابع للمنصة
   need(d.center_id == null || one(db, 'SELECT id FROM feed_centers WHERE id=? AND owner_id IS NULL AND active=1', d.center_id), 'INVALID', 'اختر مركز التجميع الذي يُسلَّم منه.');
   const origin = d.center_id == null ? null : villageOf(db, d.origin_village_id, d.center_id); // قرية البائع إن طلب النقل إلى المركز
@@ -458,11 +469,11 @@ function insertAuction(db, sellerId, d, status, now) {
   need(['USD', 'SYP'].includes(d.currency), 'INVALID', 'العملة: دولار أو ليرة سورية');
   need(['grain', 'feed', 'oil', 'livestock', 'sheep', 'meat', 'other'].includes(d.category), 'INVALID', 'اختر صنف السلعة.');
   const r = run(db, `INSERT INTO auctions (seller_id,asset_id,opportunity_id,relisted_from,mode,title,category,quantity_milli,unit,price_basis,
-    bag_weight_kg,location,inspection_at,currency,start_price,reserve_price,min_increment,ends_at,status,created_at,species,breed,sex,age_months,avg_weight_kg,health_note,center_id,origin_village_id)
-    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+    bag_weight_kg,location,inspection_at,currency,start_price,reserve_price,min_increment,ends_at,status,created_at,species,breed,sex,age_months,avg_weight_kg,health_note,center_id,origin_village_id,oil_grade,oil_season,oil_acidity,oil_press)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
     sellerId, d.asset_id ?? null, d.opportunity_id ?? null, d.relisted_from ?? null, mode, d.title, d.category, d.quantity_milli, d.unit, d.price_basis,
     d.bag_weight_kg ?? null, d.location ?? null, d.inspection_at ?? null, d.currency, d.start_price, d.reserve_price ?? null,
-    d.min_increment, now + d.duration_ms, status, now, lv.species, lv.breed, lv.sex, lv.age_months, lv.avg_weight_kg, lv.health_note, d.center_id ?? null, origin);
+    d.min_increment, now + d.duration_ms, status, now, lv.species, lv.breed, lv.sex, lv.age_months, lv.avg_weight_kg, lv.health_note, d.center_id ?? null, origin, oil.oil_grade, oil.oil_season, oil.oil_acidity, oil.oil_press);
   return Number(r.lastInsertRowid);
 }
 
@@ -609,6 +620,7 @@ export function relistAuction(db, user, auctionId, d, now) {
       title: a.title, category: a.category, quantity_milli: a.quantity_milli, unit: a.unit, price_basis: a.price_basis,
       bag_weight_kg: a.bag_weight_kg, location: a.location, inspection_at: a.inspection_at, currency: a.currency, center_id: a.center_id, origin_village_id: a.origin_village_id,
       species: a.species, breed: a.breed, sex: a.sex, age_months: a.age_months, avg_weight_kg: a.avg_weight_kg, health_note: a.health_note,
+      oil_grade: a.oil_grade, oil_season: a.oil_season, oil_acidity: a.oil_acidity, oil_press: a.oil_press,
       start_price: d.start_price ?? a.start_price, reserve_price: d.reserve_price === undefined ? a.reserve_price : d.reserve_price,
       min_increment: a.min_increment, duration_ms: d.duration_ms, relisted_from: a.id, mode: a.mode,
     }, 'pending', now);

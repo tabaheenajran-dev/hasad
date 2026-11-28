@@ -44,6 +44,7 @@ const IC = {
   sheep: '<path d="M8.5 9.5a3 3 0 0 1 5-2 3 3 0 0 1 4.8 2.3 3 3 0 0 1-.8 5.7H9a3 3 0 0 1-.5-6zM10 15.5V20M16 15.5V20"/><path d="M8.5 10.5 5 9.5 3.5 11.5l1.5 2 3-.5"/>',
   meat: '<path d="M14.5 4a5.5 5.5 0 0 1 3.9 9.4c-2 2-4.9 2-6.9 4l-3 2.1-2-2 2.1-3c2-2 2-4.9 4-6.9A5.5 5.5 0 0 1 14.5 4z"/><circle cx="14.5" cy="9.5" r="1.6"/>',
   other: '<path d="M4 8l8-4 8 4v8l-8 4-8-4zM4 8l8 4 8-4M12 12v8"/>',
+  oil: '<path d="M12 3.5c3.2 4.2 6 7.6 6 11a6 6 0 0 1-12 0c0-3.4 2.8-6.8 6-11z"/><path d="M9.3 15.2a2.8 2.8 0 0 0 2.7 2.6"/>',
 };
 const ic = (n) => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${IC[n] || IC.other}</svg>`;
 const CAT = { grain: 'الحبوب', livestock: 'المواشي', sheep: 'الأغنام الحية', feed: 'الأعلاف', meat: 'الذبائح', oil: 'زيت الزيتون', other: 'أخرى' };
@@ -69,7 +70,7 @@ const START = {
 const unitOf = (x) => (x.unit === 'ton' ? 'طن' : 'كيس'), packOf = (x) => (x.unit === 'ton' ? 'بالطن' : `كيس <span class="num">${x.bag_kg}</span> كغ`);
 const FEED_ST = { reserved: ['محجوز بانتظار الاستلام', 'warn'], picked_up: ['استُلم', 'ok'], cancelled: ['ملغى', 'done'], expired: ['انتهت مهلة الاستلام', 'bad'] };
 const SHIP_TAG = { need: 'warn', ready: 'ok', done: 'done' };
-const mark = (c) => { if (c === 'livestock') c = 'sheep'; return `<span class="mark ${SHIP_UNIT[c] ? c : 'other'}" aria-hidden="true">${ic(SHIP_UNIT[c] ? c : 'other')}</span>`; };
+const mark = (c) => { if (c === 'oil') return `<span class="mark oil" aria-hidden="true">${ic('oil')}</span>`; if (c === 'livestock') c = 'sheep'; return `<span class="mark ${SHIP_UNIT[c] ? c : 'other'}" aria-hidden="true">${ic(SHIP_UNIT[c] ? c : 'other')}</span>`; };
 const SPECIES = { sheep: 'أغنام', goat: 'ماعز', cattle: 'أبقار', calf: 'عجول', camel: 'إبل' }, SEX = { male: 'ذكور', female: 'إناث', mixed: 'ذكور وإناث' };
 const kgOf = (milli) => `<span class="num">${nf.format(milli / 1000)}</span> كغ`;
 const feeNote = (bps) => (bps == null ? '' : bps > 0 ? `نسبة المنصة <span class="num">${nf.format(bps / 100)}%</span> تُخصم من ثمن البيع عند سداد المشتري.` : 'لا نسبة للمنصة على هذا البيع الآن.');
@@ -78,6 +79,10 @@ const trLines = (o, me) => `${o.transport_buyer > 0 ? `<div class="tk"><span>ا�
 const boardLine = (o) => (o.boarding_fee > 0 ? `رسم الإيواء ${money(o.boarding_fee, o.currency)} عن <span class="num">${o.boarding_days}</span> يوم` : o.boarding_due?.fee > 0 ? `رسم الإيواء حتى الآن ${money(o.boarding_due.fee, o.currency)} عن <span class="num">${o.boarding_due.days}</span> يوم، يُدفع عند الاستلام` : o.arrived_at && o.status !== 'delivered' ? 'المواشي في المركز' : '');
 const weighForm = (o) => `<form data-form="weigh" data-id="${o.id}" class="row"><input name="kg" type="number" step="0.1" min="0.1" placeholder="الوزن القائم كغ" style="width:150px" required aria-label="الوزن القائم بالكيلو"><button class="btn sm">${o.weight_milli ? 'صحّح الوزن' : 'سجّل الوزن'}</button></form>`;
 const isLive = (a) => a.category === 'livestock' || a.category === 'sheep';
+const isOil = (a) => a.category === 'oil';
+const OIL_GRADE = { extra_virgin: 'بكر ممتاز', virgin: 'بكر', ordinary: 'عادي' };
+const acid = (v) => `${nf.format(v / 100)}%`;
+const oilLine = (a) => [a.oil_grade && OIL_GRADE[a.oil_grade], a.oil_acidity != null && `حموضة <bdi class="num" dir="ltr">${acid(a.oil_acidity)}</bdi>`, a.oil_season && `موسم <span class="num">${esc(a.oil_season)}</span>`, a.oil_press && esc(a.oil_press)].filter(Boolean).join('، ');
 const ageOf = (m) => (m >= 24 && m % 12 === 0 ? `<span class="num">${m / 12}</span> سنوات` : m === 12 ? 'سنة' : `<span class="num">${m}</span> شهرًا`);
 const liveLine = (a) => [a.species && SPECIES[a.species], a.breed && esc(a.breed), a.sex && SEX[a.sex], a.age_months && ageOf(a.age_months), a.avg_weight_kg && `متوسط الوزن <span class="num">${a.avg_weight_kg}</span> كغ`].filter(Boolean).join('، ');
 const A_ST = { pending: ['بانتظار الاعتماد', 'warn'], open: ['مفتوح', 'ok'], sold: ['أُرسي', 'info'], unsold: ['أُغلق دون بيع', 'bad'], cancelled: ['ملغى', 'bad'] };
@@ -105,7 +110,7 @@ setInterval(tick, 1000);
 const phone = matchMedia('(max-width: 860px)'); // صفحة الإدارة للكمبيوتر فقط
 phone.addEventListener('change', () => { if ((location.hash || '') === '#/admin') route(); });
 const NAV = [
-  ['السوق', [['#/', 'الرئيسية', 'home'], ['#/auctions', 'السوق والمزادات', 'gavel'], ['#/livestock', 'المواشي', 'sheep'], ['#/opps', 'فرص الحصص', 'shares'], ['#/mine', 'حصصي', 'slip'], ['#/requests', 'طلبات الشراء', 'slip'], ['#/urgent', 'بيع مستعجل', 'truck'], ['#/feed', 'مراكز العلف والحبوب', 'feed'], ]],
+  ['السوق', [['#/', 'الرئيسية', 'home'], ['#/auctions', 'السوق والمزادات', 'gavel'], ['#/livestock', 'المواشي', 'sheep'], ['#/oil', 'زيت الزيتون', 'oil'], ['#/opps', 'فرص الحصص', 'shares'], ['#/mine', 'حصصي', 'slip'], ['#/requests', 'طلبات الشراء', 'slip'], ['#/urgent', 'بيع مستعجل', 'truck'], ['#/feed', 'مراكز العلف والحبوب', 'feed'], ]],
   ['التشغيل', [['#/supply', 'توريد المنصة', 'truck'], ['#/ops', 'أكمل الشحنة', 'board'], ['#/make', 'التصنيع والتعبئة', 'factory'], ['#/admin', 'الإدارة والتسويات', 'shield']], true],
   ['تعرّف', [['#/scenario', 'سيناريو التطبيق', 'route'], ['#/staff', 'دخول الموظفين', 'shield']]],
 ];
@@ -116,9 +121,9 @@ function chrome() {
   const glyph = ic;
   $('#nav').innerHTML = groups.map(([g, links]) => `<p class="navlabel">${g}</p>` + links.map(([href, t, i]) => `<a class="nav-button ${on(href)}" href="${href}">${glyph(i)}${t}</a>`).join('')).join('');
   const flat = groups.flatMap(([, links]) => links).filter(([href]) => href !== '#/scenario');
-  // الشريط السفلي على الجوال: خمسة أزرار ثابتة بسطر واحد، والباقي في «المزيد»
-  const TABS5 = [['#/', 'الرئيسية', 'home'], ['#/auctions', 'السوق', 'gavel'], ['#/livestock', 'المواشي', 'sheep'], ['#/urgent', 'مستعجل', 'truck'], ['#/more', 'المزيد', 'board']];
-  const inTabs = TABS5.slice(0, 4).some(([href]) => on(href));
+  // الشريط السفلي على الجوال: ستة أزرار ثابتة بسطر واحد، والباقي في «المزيد»
+  const TABS5 = [['#/', 'الرئيسية', 'home'], ['#/auctions', 'السوق', 'gavel'], ['#/livestock', 'المواشي', 'sheep'], ['#/oil', 'الزيت', 'oil'], ['#/urgent', 'مستعجل', 'truck'], ['#/more', 'المزيد', 'board']];
+  const inTabs = TABS5.slice(0, -1).some(([href]) => on(href));
   $('#tabbar').innerHTML = TABS5.map(([href, t, i]) => `<a class="${href === '#/more' ? (inTabs ? '' : 'on') : on(href)}" href="${href}">${glyph(i)}<span>${t}</span></a>`).join('');
   $('#crumb').textContent = groups.flatMap(([, l]) => l).find(([href]) => on(href))?.[1] || 'حصاد البلد';
   const usd = S.wallets.find((w) => w.currency === 'USD')?.balance ?? 0;
@@ -138,7 +143,7 @@ async function refreshMe() { const d = await api('GET', '/api/me'); S.me = d.use
 function auctionRow(a) {
   const open = a.status === 'open', fixed = a.mode === 'fixed';
   return `<a class="lrow" href="#/auctions/${a.id}">${mark(a.category)}
-    <div><h3>${esc(a.title)}</h3><div class="sub">${a.urgent && open ? '<span class="tag warn">مستعجل</span> ' : ''}${fixed ? '<span class="tag info">بيع مباشر</span> ' : ''}${qty(a.quantity_milli, a.unit)}، ${esc(a.location || '')}${a.species ? `<br>${liveLine(a)}` : ''}</div></div>
+    <div><h3>${esc(a.title)}</h3><div class="sub">${a.urgent && open ? '<span class="tag warn">مستعجل</span> ' : ''}${fixed ? '<span class="tag info">بيع مباشر</span> ' : ''}${qty(a.quantity_milli, a.unit)}، ${esc(a.location || '')}${a.species ? `<br>${liveLine(a)}` : ''}${isOil(a) ? `<br>${oilLine(a)}` : ''}</div></div>
     <div><span class="lbl">${fixed ? 'السعر' : a.top_amount ? 'أعلى عرض' : 'سعر البداية'} ${basisOf(a)}</span><span class="val">${money(a.top_amount ?? a.start_price, a.currency)}</span>${fxEq(a.top_amount ?? a.start_price, a.currency)}</div>
     <div class="time">${!open ? tag(A_ST[a.status]) : fixed ? `<span class="lbl">المتاح</span><b>${qty(a.remaining_milli, a.unit)}</b>` : `<span class="lbl">يُغلق خلال</span>${countdown(a.ends_at)}`}</div>
     <span class="go btn sm ${open ? '' : 'ghost'}">${!open ? 'النتيجة' : fixed ? 'اشترِ' : 'زايد'}</span></a>`;
@@ -150,7 +155,7 @@ const CAT_TAG = { grain: ['حبوب', 'g'], feed: ['أعلاف', 'f'], livestock
 function mcard(a, extra = '') {
   const open = a.status === 'open', fixed = a.mode === 'fixed', price = a.top_amount ?? a.start_price;
   const tagEl = a.urgent && open ? '<span class="mtag u">مستعجل</span>' : fixed ? '<span class="mtag d">بيع مباشر</span>' : '<span class="mtag a">مزاد</span>';
-  return `<a class="mc lrow-s" href="#/auctions/${a.id}"><div class="mc-top"><div class="mc-t"><b>${esc(a.title)}</b><span>${qty(a.quantity_milli, a.unit)}${a.location ? `، ${esc(a.location)}` : ''}${a.species ? `. ${liveLine(a)}` : ''}</span>${extra}</div>${tagEl}</div>
+  return `<a class="mc lrow-s" href="#/auctions/${a.id}"><div class="mc-top"><div class="mc-t"><b>${esc(a.title)}</b><span>${qty(a.quantity_milli, a.unit)}${a.location ? `، ${esc(a.location)}` : ''}${a.species ? `. ${liveLine(a)}` : ''}${isOil(a) ? `. ${oilLine(a)}` : ''}</span>${extra}</div>${tagEl}</div>
     <div class="mc-foot"><div><span class="lbl">${fixed ? 'السعر' : a.top_amount ? 'أعلى عرض' : 'سعر البداية'} ${basisOf(a)}</span><b class="mprice num">${money(price, a.currency)}</b>${fxEq(price, a.currency)}</div>
     <div class="mc-meta">${!open ? tag(A_ST[a.status]) : fixed ? `<span class="lbl">المتاح</span><b>${qty(a.remaining_milli, a.unit)}</b>` : `<span class="lbl">يُغلق خلال</span><b>${countdown(a.ends_at)}</b>`}</div>
     ${open ? `<span class="mc-go">${fixed ? 'اشترِ' : 'زايد'}</span>` : ''}</div></a>`;
@@ -237,6 +242,49 @@ V.livestock = async () => {
     <section class="sec"><div class="head"><h2>المعروض الآن</h2><span class="muted small"><span class="num">${nf.format(heads)}</span> رأسًا في <span class="num">${open.length}</span> عروض</span></div>${ledger(open, 'لا مواشٍ معروضة في هذا النوع الآن.')}</section>
     ${closed.length ? `<section class="sec"><h2>ما بيع أو أُغلق</h2>${ledger(closed, '')}</section>` : ''}`;
 };
+// ───────── زيت الزيتون: صفحة مستقلة مثل المواشي ─────────
+V.oil = async () => {
+  const all = (await api('GET', '/api/auctions')).filter(isOil);
+  const g = S.oilGrade || 'all', list = all.filter((a) => g === 'all' || a.oil_grade === g);
+  const open = list.filter((a) => a.status === 'open'), closed = list.filter((a) => a.status !== 'open');
+  const tins = open.filter((a) => a.price_basis === 'bag').reduce((t, a) => t + (a.mode === 'fixed' ? a.remaining_milli : a.quantity_milli), 0) / 1000;
+  return `<div class="head"><div><h1>زيت الزيتون</h1><p class="lead">زيت زيتون من المعاصر والمزارعين، بالتنكة بسعر ثابت أو بالمزاد. اطّلع على الدرجة والحموضة والموسم، وعاين قبل الشراء.</p></div><a class="btn gold" href="#/oil/new">أضف زيتك للبيع</a></div>
+    <div class="row">${[['all', 'الكل'], ...Object.entries(OIL_GRADE)].map(([k, t]) => `<button type="button" class="chip ${g === k ? 'on' : ''}" data-act="oilGrade" data-id="${k}">${t}</button>`).join('')}</div>
+    <label class="search"><span class="sr">ابحث في العروض</span><input type="search" data-search placeholder="ابحث: بكر، عفرين، اسم المعصرة" autocomplete="off"></label><p class="card empty" data-nohit style="display:none">لا عرض يطابق بحثك. جرّب كلمة أقصر.</p>
+    <section class="sec"><div class="head"><h2>المعروض الآن</h2><span class="muted small">${tins ? `<span class="num">${nf.format(tins)}</span> تنكة في ` : ''}<span class="num">${open.length}</span> عروض</span></div>${ledger(open, 'لا زيت معروض في هذه الدرجة الآن.')}</section>
+    ${closed.length ? `<section class="sec"><h2>ما بيع أو أُغلق</h2>${ledger(closed, '')}</section>` : ''}`;
+};
+V.oilNew = async () => {
+  if (!S.me) return needLogin();
+  const fixed = S.oilMode !== 'auction', fee = (await api('GET', '/api/market/commission')).bps, dcs = (await api('GET', '/api/feed/centers')).filter((c) => !c.owner_id), tr = await api('GET', '/api/transport');
+  return `<div><h1>أضف زيتك للبيع</h1><p class="lead">سجّل الزيت بدرجته وحموضته وموسمه. يراجع مسؤول التشغيل العرض ثم يُنشر في قسم زيت الزيتون.</p></div>
+  <fieldset class="types" style="grid-template-columns:repeat(auto-fit,minmax(260px,1fr))"><legend>طريقة البيع</legend>
+    <label class="type"><input type="radio" name="oilMode" value="fixed" ${fixed ? 'checked' : ''} data-oilmode><span class="mark oil">${ic('slip')}</span><span><b>بيع عادي بسعر ثابت</b><span class="muted small">تحدد سعر التنكة، ويشتري كل مشترٍ العدد الذي يريده.</span></span></label>
+    <label class="type"><input type="radio" name="oilMode" value="auction" ${fixed ? '' : 'checked'} data-oilmode><span class="mark">${ic('gavel')}</span><span><b>مزاد</b><span class="muted small">تحدد سعر البداية والمدة، ويرسو على أعلى عرض.</span></span></label></fieldset>
+  <form class="card f" data-form="oilNew" data-mode="${fixed ? 'fixed' : 'auction'}">
+    <label>الدرجة<select name="oil_grade">${Object.entries(OIL_GRADE).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></label>
+    <label>الحموضة % (اختياري)<input name="oil_acidity" type="number" step="0.01" min="0" max="10" placeholder="مثال: 0.6"></label>
+    <label>الموسم<input name="oil_season" maxlength="20" placeholder="مثال: 2025/2026"></label>
+    <label>المعصرة (اختياري)<input name="oil_press" maxlength="60" placeholder="مثال: معصرة القرية"></label>
+    <label>عدد التنكات<input name="quantity" type="number" step="1" min="1" required></label>
+    <label>وزن التنكة (كغ)<input name="bag_weight_kg" type="number" step="1" min="1" max="50" value="16" required></label>
+    <label class="full">عنوان العرض<input name="title" required maxlength="80" placeholder="مثال: زيت زيتون بكر من عفرين"></label>
+    <label>العملة<select name="currency"><option>USD</option><option>SYP</option></select></label>
+    ${fixed ? '<label>سعر التنكة<input name="start_price" type="number" step="0.01" min="0.01" required></label>'
+    : `<label>المزايدة على<select name="price_basis"><option value="lot">الكمية كاملة</option><option value="bag">سعر التنكة</option></select></label>
+    <label>سعر البداية<input name="start_price" type="number" step="0.01" min="0.01" required></label>
+    <label>الزيادة المطلوبة<input name="min_increment" type="number" step="0.01" min="0.01" required></label>
+    <label>الحد الأدنى للبيع (اختياري، لا يظهر للمزايدين)<input name="reserve_price" type="number" step="0.01" min="0.01"></label>`}
+    <label>${fixed ? 'مدة العرض' : 'مدة المزاد'}<select name="hours">${fixed ? '<option value="72">٣ أيام</option><option value="168" selected>أسبوع</option><option value="336">أسبوعان</option>' : '<option value="2">ساعتان</option><option value="6">٦ ساعات</option><option value="24" selected>٢٤ ساعة</option>'}</select></label>
+    <label>مكان الزيت الآن، للمعاينة<input name="location" required placeholder="مثال: المعصرة، أو مستودعي في القرية"></label>
+    <label>مركز التسليم<select name="center_id" required>${dcs.map((c) => `<option value="${c.id}">${esc(c.name)}</option>`).join('')}</select><span class="small muted">تسلّم زيتك للمركز، ومنه يستلم المشتري.</span></label>
+    ${tr.mode !== 'off' && tr.villages.length ? `<label>نقل الزيت إلى المركز<select name="origin_village_id"><option value="">أسلّمه بنفسي في المركز</option>${tr.villages.map((v) => `<option value="${v.id}">تنقله حصاد البلد من ${esc(v.name)}، ${esc(v.center)}</option>`).join('')}</select><span class="small muted">أجرة النقل تُخصم من ثمن بيعك.</span></label>` : ''}
+    <label class="full row" style="gap:8px"><input type="checkbox" name="urgent" style="width:22px;height:22px"> <span><b>بيع مستعجل</b>: يُبلَّغ المشترون في منطقتك فور اعتماد العرض، ويظهر أول السوق.</span></label>
+    <label>موعد المعاينة والتذوق<input name="inspection_at" required placeholder="مثال: يوميًا بعد العصر"></label>
+    <p class="full small muted">${feeNote(fee)}</p>
+    <div class="full"><button class="btn">أرسل للاعتماد</button></div>
+  </form>`;
+};
 V.livestockNew = async () => {
   if (!S.me) return needLogin();
   if (!['sheep_trader', 'breeder'].includes(S.me.account_type) && !can('admin', 'ops')) return `<div><h1>أضف مواشيك للبيع</h1><p class="lead">إضافة المواشي لحساب تاجر الأغنام أو المربّي.</p></div><div class="card empty">حسابك من نوع آخر. تصفح <a href="#/livestock">المواشي المعروضة</a>، أو سجّل حساب مربّي من <a href="#/register">صفحة التسجيل</a>.</div>`;
@@ -280,11 +328,11 @@ V.auctionNew = async () => {
     <label class="type"><input type="radio" name="sellMode" value="fixed" ${fixed ? 'checked' : ''} data-sell><span class="mark feed">${ic('slip')}</span><span><b>بيع عادي بسعر ثابت</b><span class="muted small">تحدد السعر، ويشتري المشتري الكمية التي يريدها مباشرة.</span></span></label></fieldset>
   <form class="card f" data-form="auctionNew" data-mode="${fixed ? 'fixed' : 'auction'}">
     <label class="full">اسم السلعة<input name="title" required maxlength="80" placeholder="مثال: شعير علفي نظيف"></label>
-    <label>الصنف<select name="category">${['grain', 'feed', 'oil', 'other'].map((c) => `<option value="${c}">${CAT[c]}</option>`).join('')}</select><span class="small muted">للمواشي: <a href="#/livestock/new">أضف مواشيك من قسم المواشي</a></span></label>
+    <label>الصنف<select name="category">${['grain', 'feed', 'other'].map((c) => `<option value="${c}">${CAT[c]}</option>`).join('')}</select><span class="small muted">للمواشي: <a href="#/livestock/new">أضف مواشيك من قسم المواشي</a>. ولزيت الزيتون: <a href="#/oil/new">أضف زيتك</a></span></label>
     <label>أساس السعر<select name="price_basis">${Object.entries(BASIS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></label>
     <label>الكمية<input name="quantity" type="number" step="0.001" min="0.001" required></label>
-    <label>الوحدة<input name="unit" required placeholder="طن / كيس / تنكة / دفعة"></label>
-    <label>وزن الكيس أو التنكة (كغ)، للبيع بالكيس<input name="bag_weight_kg" type="number" min="1"><span class="small muted">زيت الزيتون: التنكة 16 كغ عادةً، والوحدة «تنكة».</span></label>
+    <label>الوحدة<input name="unit" required placeholder="طن / كيس / دفعة"></label>
+    <label>وزن الكيس (كغ)، للبيع بالكيس<input name="bag_weight_kg" type="number" min="1"></label>
     <label>العملة<select name="currency"><option>USD</option><option>SYP</option></select></label>
     <label>${fixed ? 'السعر' : 'سعر البداية'}<input name="start_price" type="number" step="0.01" min="0.01" required></label>
     ${fixed ? '' : `<label>الزيادة المطلوبة<input name="min_increment" type="number" step="0.01" min="0.01" required></label>
@@ -319,10 +367,11 @@ V.auction = async (id) => {
   const destName = (x) => [x.dest_center_id && tr.centers.find((c) => c.id === x.dest_center_id)?.name, x.dest_village_id && tr.villages.find((v) => v.id === x.dest_village_id)?.name].filter(Boolean).join('، ');
   const mine = S.me?.id === a.seller_id, o = a.order, open = a.status === 'open', fixed = a.mode === 'fixed';
   const stepQ = a.price_basis === 'ton' ? '0.001' : '1', leftQ = a.remaining_milli / 1000;
-  return `<a href="#/auctions">العودة إلى السوق</a>
+  return `${isOil(a) ? '<a href="#/oil">العودة إلى زيت الزيتون</a>' : isLive(a) ? '<a href="#/livestock">العودة إلى المواشي</a>' : '<a href="#/auctions">العودة إلى السوق</a>'}
   <div class="split"><div class="grid">
     <div class="card"><div class="row between">${mark(a.category)}<span class="row">${fixed ? '<span class="tag info">بيع مباشر بسعر ثابت</span>' : ''}${tag(A_ST[a.status])}</span></div><h1 class="title" style="margin:10px 0 12px">${a.urgent ? '<span class="tag warn" style="vertical-align:middle">بيع مستعجل</span> ' : ''}${esc(a.title)}</h1>
-      <dl class="kv"><dt>الصنف</dt><dd>${CAT[a.category] || esc(a.category)}</dd><dt>الكمية</dt><dd>${qty(a.quantity_milli, a.unit)}${a.bag_weight_kg ? `، وزن الكيس ${a.bag_weight_kg} كغ` : ''}</dd>
+      <dl class="kv"><dt>الصنف</dt><dd>${CAT[a.category] || esc(a.category)}</dd><dt>الكمية</dt><dd>${qty(a.quantity_milli, a.unit)}${a.bag_weight_kg && !isOil(a) ? `، وزن الكيس ${a.bag_weight_kg} كغ` : ''}</dd>
+      ${isOil(a) ? `<dt>الدرجة</dt><dd>${OIL_GRADE[a.oil_grade] || '—'}</dd>${a.oil_acidity != null ? `<dt>الحموضة</dt><dd><bdi class="num" dir="ltr">${acid(a.oil_acidity)}</bdi></dd>` : ''}${a.oil_season ? `<dt>الموسم</dt><dd class="num">${esc(a.oil_season)}</dd>` : ''}${a.oil_press ? `<dt>المعصرة</dt><dd>${esc(a.oil_press)}</dd>` : ''}${a.bag_weight_kg && a.price_basis === 'bag' ? `<dt>وزن ${esc(String(a.unit).startsWith('ال') ? a.unit : 'ال' + a.unit)}</dt><dd><span class="num">${a.bag_weight_kg}</span> كغ</dd>` : ''}` : ''}
       ${a.species ? `<dt>النوع</dt><dd>${SPECIES[a.species]}${a.breed ? `، ${esc(a.breed)}` : ''}</dd><dt>الجنس</dt><dd>${SEX[a.sex]}</dd>${a.age_months ? `<dt>العمر</dt><dd>${ageOf(a.age_months)}</dd>` : ''}${a.avg_weight_kg ? `<dt>متوسط الوزن</dt><dd><span class="num">${a.avg_weight_kg}</span> كغ للرأس</dd>` : ''}${a.health_note ? `<dt>الحالة الصحية</dt><dd>${esc(a.health_note)}</dd>` : ''}` : ''}<dt>أساس السعر</dt><dd>${basisOf(a)}</dd><dt>مكان المعاينة</dt><dd>${esc(a.location || '—')}</dd><dt>التسليم</dt><dd>${a.center_name ? `من ${esc(a.center_name)}${vils.length ? '، أو توصيل إلى قريتك بأجرة' : ''}${far.length ? `. نقل إلى ${far.map((c) => esc(c.governorate)).filter((g, i, l) => l.indexOf(g) === i).join(' و')} بأجرة` : ''}` : 'يُحدَّد مع الإدارة'}</dd><dt>موعد المعاينة</dt><dd>${esc(a.inspection_at || '—')}</dd>
       <dt>البائع</dt><dd>${esc(a.seller_name)} ${starsOf(a.seller_rating)}</dd>${a.opportunity_id ? `<dt>أصل ممول</dt><dd><a href="#/opps/${a.opportunity_id}">الفرصة رقم ${a.opportunity_id}</a></dd>` : ''}
       ${a.reserve_price != null ? `<dt>الحد الأدنى للبيع</dt><dd>${money(a.reserve_price, a.currency)} <span class="muted small">يظهر لك فقط</span></dd>` : a.has_reserve ? '<dt>الحد الأدنى</dt><dd>محدد من البائع</dd>' : ''}</dl></div>
@@ -692,7 +741,7 @@ V.profile = async () => {
 };
 // «المزيد»: كل ما ليس في الشريط السفلي، في قائمة واحدة
 V.more = async () => {
-  const skip = ['#/', '#/auctions', '#/livestock', '#/urgent'];
+  const skip = ['#/', '#/auctions', '#/livestock', '#/oil', '#/urgent'];
   const SUB = { '#/opps': 'شارك بحصة في قطيع أو دفعة حبوب', '#/mine': 'مشاركاتك وأوامر التسليم والسداد', '#/requests': 'اطلب منتجًا وتصلك عروض البائعين', '#/feed': 'مخزون التجار في مركز التجميع والحجز منه',
     '#/supply': 'طلبات التوريد التي تتابعها المنصة', '#/ops': 'الشحنات والميزان والتسليم', '#/make': 'تصنيع العلف وتعبئته', '#/admin': 'تُدار من الكمبيوتر', '#/scenario': 'شرح مسار البيع والشراء خطوة خطوة', '#/staff': 'لأمناء المستودع والمحاسبين' };
   const ICON = { '#/requests': 'board', '#/mine': 'slip' };
@@ -986,6 +1035,8 @@ async function route() {
   else if (h === '/auctions') view = V.auctions();
   else if (h === '/auctions/new') view = V.auctionNew();
   else if (h === '/livestock') view = V.livestock();
+  else if (h === '/oil') view = V.oil();
+  else if (h === '/oil/new') view = V.oilNew();
   else if (h === '/livestock/new') view = V.livestockNew();
   else if ((x = m(/^\/auctions\/(\d+)$/))) view = V.auction(x[1]);
   else if (h === '/opps') view = V.opps();
@@ -1036,6 +1087,7 @@ document.addEventListener('input', (e) => {
 document.addEventListener('change', async (e) => {
   if (e.target.matches('[data-sell]')) { S.sellMode = e.target.value; route(); return; }
   if (e.target.matches('[data-live]')) { S.liveMode = e.target.value; route(); return; }
+  if (e.target.matches('[data-oilmode]')) { S.oilMode = e.target.value; route(); return; }
   if (e.target.matches('[data-paym]')) { S.payM = e.target.value; route(); return; }
   if (e.target.matches('[data-rqnew]')) { S.rqNew = e.target.value; route(); return; }
   if (e.target.id === 'userSel' || e.target.matches('[data-usersel]')) {
@@ -1086,6 +1138,12 @@ const FORMS = {
     quantity_milli: +f.quantity.value * 1000, unit: 'رأس', price_basis: f.price_basis ? f.price_basis.value : 'head', currency: f.currency.value, start_price: toMinor(f.start_price.value),
     min_increment: f.min_increment ? toMinor(f.min_increment.value) : 1, reserve_price: f.reserve_price?.value ? toMinor(f.reserve_price.value) : null, duration_ms: hours(f), location: f.location.value.trim(), inspection_at: f.inspection_at.value.trim(), center_id: +f.center_id.value, origin_village_id: f.origin_village_id?.value ? +f.origin_village_id.value : null, urgent: !!f.urgent?.checked,
   }), 'أُرسل العرض للاعتماد', () => (location.hash = '#/livestock')),
+  oilNew: (f) => run(() => api('POST', '/api/auctions', {
+    mode: f.dataset.mode, category: 'oil', title: f.title.value.trim(), oil_grade: f.oil_grade.value, oil_season: f.oil_season.value.trim(), oil_press: f.oil_press.value.trim(),
+    oil_acidity: f.oil_acidity.value === '' ? null : Math.round(+f.oil_acidity.value * 100),
+    quantity_milli: +f.quantity.value * 1000, unit: 'تنكة', bag_weight_kg: +f.bag_weight_kg.value, price_basis: f.price_basis ? f.price_basis.value : 'bag', currency: f.currency.value, start_price: toMinor(f.start_price.value),
+    min_increment: f.min_increment ? toMinor(f.min_increment.value) : 1, reserve_price: f.reserve_price?.value ? toMinor(f.reserve_price.value) : null, duration_ms: hours(f), location: f.location.value.trim(), inspection_at: f.inspection_at.value.trim(), center_id: +f.center_id.value, origin_village_id: f.origin_village_id?.value ? +f.origin_village_id.value : null, urgent: !!f.urgent?.checked,
+  }), 'أُرسل العرض للاعتماد', () => (location.hash = '#/oil')),
   auctionNew: (f) => run(() => api('POST', '/api/auctions', {
     mode: f.dataset.mode, title: f.title.value.trim(), category: f.category.value, price_basis: f.price_basis.value, quantity_milli: Math.round(parseFloat(f.quantity.value) * 1000), unit: f.unit.value.trim(),
     bag_weight_kg: f.bag_weight_kg.value ? +f.bag_weight_kg.value : null, currency: f.currency.value, start_price: toMinor(f.start_price.value), min_increment: f.min_increment ? toMinor(f.min_increment.value) : 1,
@@ -1175,6 +1233,7 @@ const ACTS = {
   install: async () => { if (!S.installEvt) return; S.installEvt.prompt(); await S.installEvt.userChoice; S.installEvt = null; $('#install').hidden = true; },
   installLater: () => { $('#install').hidden = true; try { localStorage.setItem('hasad-install-later', String(Date.now())); } catch {} },
   liveSp: (k) => { S.liveSp = k; route(); },
+  oilGrade: (k) => { S.oilGrade = k; route(); },
   mkt: (k) => { S.mkt = k; route(); },
   mktCat: (k) => { S.mktCat = k; route(); },
   myF: (k) => { S.myF = k; route(); },

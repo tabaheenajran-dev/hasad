@@ -403,6 +403,9 @@ export function openDb(path = ':memory:') {
   const cols = db.prepare('PRAGMA table_info(auctions)').all().map((c) => c.name);
   for (const [c, t] of [['species', 'TEXT'], ['breed', 'TEXT'], ['sex', 'TEXT'], ['age_months', 'INTEGER'], ['avg_weight_kg', 'INTEGER'], ['health_note', 'TEXT']])
     if (!cols.includes(c)) db.exec(`ALTER TABLE auctions ADD COLUMN ${c} ${t}`);
+  // زيت الزيتون: الدرجة، الموسم، الحموضة (بالمئة × 100)، المعصرة
+  for (const [c, t] of [['oil_grade', 'TEXT'], ['oil_season', 'TEXT'], ['oil_acidity', 'INTEGER'], ['oil_press', 'TEXT']])
+    if (!cols.includes(c)) db.exec(`ALTER TABLE auctions ADD COLUMN ${c} ${t}`);
   if (!cols.includes('center_id')) db.exec('ALTER TABLE auctions ADD COLUMN center_id INTEGER');
   if (!cols.includes('urgent')) db.exec('ALTER TABLE auctions ADD COLUMN urgent INTEGER NOT NULL DEFAULT 0');   // بيع مستعجل
   const ucols = db.prepare('PRAGMA table_info(users)').all().map((c) => c.name);                                // منطقة المستخدم: لمعرفة الأقرب
