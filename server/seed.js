@@ -4,6 +4,7 @@ import path from 'node:path';
 import { existsSync, rmSync } from 'node:fs';
 import { openDb } from './db.js';
 import * as d from './domain.js';
+import { PROOF_SCHEMA, addProof } from './proof.js';
 
 const H = 3600 * 1000, DAY = 24 * H;
 const k = (s) => `seed-${s}-000000`;
@@ -31,6 +32,9 @@ export function seed(db, now) {
   d.setFxRate(db, acc, 13_200_00, now - 3 * H);
   const [khaled, yusuf, samer, firas, layla, maher] = [21, 22, 23, 24, 25, 26].map(get);
   for (const x of [khaled, yusuf, samer, firas, layla, maher]) d.topUpDemo(db, x.id, 'USD', 15_000_00, 'seed', now - 30 * DAY);
+  db.exec(PROOF_SCHEMA);
+  const proof = (oppId, kind, title, note, at, r = {}) => addProof(db, kind === 'purchase' || kind === 'weigh' ? wh : ops, oppId, { kind, title, note, ...r }, at);
+
 
   // ١) فرصة مكتملة الدورة (تظهر نتيجتها في «حصصي»)
   const t = now - 20 * DAY;
@@ -239,6 +243,57 @@ export function seed(db, now) {
     // استثمار شهري لليلى: 300 $ كل شهر يوم 1 في الحبوب والأعلاف (نُفّذ هذا الشهر، والتالي أول الشهر القادم)
     { const t = new Date(now + 3 * H); const pid = d.createPlan(db, layla, { amount: 300_00, day: 1, kind: 'grain' }, now - 2 * DAY).id;
       db.prepare('UPDATE invest_plans SET last_month=?, last_note=? WHERE id=?').run(`${t.getUTCFullYear()}-${String(t.getUTCMonth() + 1).padStart(2, '0')}`, 'نُفّذت هذا الشهر في دفعة الشعير الموسمية.', pid); }
+  }
+
+  // ٠) دورات سابقة مكتملة (بيانات تجريبية) تظهر في «سجل الأداء»: شراء، رعاية أو تخزين، بيع، توزيع
+  {
+    const PAST = [
+      ['SH-2606-01', 'grain', 'دفعة شعير — ٨ طن', 8_000, 'طن', 1_600_00, 80_00, 20, 90_00, 1_840_00, 150, 46],
+      ['GN-2607-01', 'sheep', 'قطيع عواس للتسمين — ٢٠ رأسًا', 20_000, 'رأس', 4_400_00, 260_00, 50, 100_00, 5_350_00, 130, 58],
+      ['CR-2608-01', 'grain', 'دفعة ذرة صفراء — ١٢ طن', 12_000, 'طن', 3_000_00, 120_00, 40, 80_00, 3_060_00, 105, 41],
+      ['GN-2609-01', 'sheep', 'قطيع أغنام للتسمين — ٢٥ رأسًا', 25_000, 'رأس', 5_250_00, 310_00, 60, 95_00, 6_180_00, 80, 49],
+    ];
+    const buyers = [samer, maher, firas, yusuf];
+    for (const x of buyers) d.topUpDemo(db, x.id, 'USD', 6_000_00, 'seed-past', now - 200 * DAY);
+    d.topUpDemo(db, khaled.id, 'USD', 25_000_00, 'seed-past', now - 200 * DAY);
+    PAST.forEach(([code, kind, title, q, unit, cost, exp, shares, price, sale, ago, len], i) => {
+      const t0 = now - ago * DAY;
+      const id = d.createOpportunity(db, admin, { asset_code: code, kind, title, asset_title: `${title} ${code}`, description: 'دورة سابقة مكتملة.', quantity_milli: q, unit,
+        location: 'مركز حصاد البلد، منبج', currency: 'USD', asset_cost: cost, est_expenses: exp, est_sale: null, shares_total: shares, share_price: price, fee_bps: 100,
+        manager: 'مركز تشغيل البيزار', sale_method: 'مزاد في سوق المنصة', distribution_rule: 'يوزَّع صافي البيع بعد المصاريف الفعلية ورسوم المنصة ١٪ بنسبة عدد الحصص.',
+        if_not_funded: 'إذا لم يكتمل التمويل قبل الموعد تُعاد المبالغ كاملة.', funding_deadline: t0 + 3 * DAY }, t0);
+      d.publishOpportunity(db, admin, id, t0);
+      let left = shares; buyers.forEach((x, j) => { const n = j === buyers.length - 1 ? left : Math.floor(shares / buyers.length); left -= n; d.confirmReservation(db, x, d.reserveShares(db, x, id, n, k(`p${i}-${x.id}`), t0 + H).id, t0 + H); });
+      d.purchaseAsset(db, wh, id, { inspection: kind === 'sheep' ? `${q / 1000} رأسًا، بطاقة بيطرية` : 'رطوبة ١٢٪، مقبول' }, t0 + DAY);
+      proof(id, 'purchase', kind === 'sheep' ? 'فاتورة الشراء وعدّ القطيع' : 'فاتورة الشراء ووصل الميزان', 'استلام الأصل في المركز.', t0 + DAY, kind === 'sheep' ? { count: q / 1000, weight_kg: (q / 1000) * 38 } : { weight_kg: q });
+      d.startHolding(db, ops, id, kind === 'sheep' ? 'القطيع في الرعاية' : 'في مستودع المركز', t0 + DAY);
+      proof(id, 'inspect', 'معاينة دورية', kind === 'sheep' ? 'القطيع بصحة جيدة، لا نفوق.' : 'الأكياس سليمة، لا رطوبة ظاهرة.', t0 + Math.round(len / 2) * DAY, kind === 'sheep' ? { count: q / 1000, weight_kg: (q / 1000) * 44 } : {});
+      d.addExpense(db, acc, id, kind === 'sheep' ? 'علف ورعاية بيطرية' : 'تخزين ونقل', exp, k(`p${i}-e`), t0 + 2 * DAY);
+      const a = d.listOpportunityForSale(db, ops, id, { price_basis: 'lot', start_price: sale, min_increment: 10_00, duration_ms: 24 * H }, t0 + (len - 2) * DAY);
+      d.placeBid(db, khaled, a, sale, k(`p${i}-b`), t0 + (len - 2) * DAY + H);
+      d.closeAuction(db, a, t0 + (len - 1) * DAY);
+      { const o = db.prepare('SELECT * FROM orders WHERE auction_id=?').get(a); d.payOrder(db, khaled, o.id, t0 + (len - 1) * DAY + H); }
+      proof(id, 'sale', 'البيع والتسليم', 'سُلّم الأصل للمشتري بعد السداد.', t0 + (len - 1) * DAY + 2 * H);
+      d.distribute(db, acc, id, t0 + len * DAY);
+    });
+  }
+
+  // إثبات وجود الأصل للفرص الحالية: فواتير، أوزان، معاينات دورية
+  {
+    const id = (code) => db.prepare('SELECT o.id FROM opportunities o JOIN assets a ON a.id=o.asset_id WHERE a.code=?').get(code).id;
+    const tB = now - 13 * DAY, corn = id('CR-2611-05'), lambs = id('GN-2611-06'), oil = id('OL-2611-07');
+    proof(corn, 'purchase', 'فاتورة الشراء ووصل الميزان', 'وزن قائم 22,180 كغ، فارغ 7,160 كغ. رطوبة ١٣٪، شوائب ١٪.', tB, { weight_kg: 15_020 });
+    proof(corn, 'inspect', 'معاينة المستودع', 'الأكياس مرصوصة على منصات، لا رطوبة ولا آفات. رطوبة العيّنة ١٢٫٨٪.', tB + 6 * DAY);
+    proof(corn, 'count', 'جرد نصف شهري', 'أعيد وزن عيّنة من ٢٠ كيسًا وجُرد العدد.', now - 2 * DAY, { count: 300, weight_kg: 14_990 });
+    proof(lambs, 'purchase', 'فاتورة الشراء وعدّ القطيع', 'الخراف موسومة بأرقام الأذن ١ إلى ٣٠، مع بطاقة بيطرية.', tB, { count: 30, weight_kg: 1_260 });
+    proof(lambs, 'weigh', 'الوزن الأسبوعي', 'وزن جماعي على ميزان الحظيرة.', tB + 7 * DAY, { count: 30, weight_kg: 1_365 });
+    proof(lambs, 'inspect', 'زيارة بيطرية', 'لقاح التسمم المعوي، لا نفوق ولا إصابات.', tB + 10 * DAY, { count: 30 });
+    proof(lambs, 'weigh', 'الوزن الأسبوعي', 'وزن جماعي على ميزان الحظيرة.', now - DAY, { count: 30, weight_kg: 1_452 });
+    proof(oil, 'inspect', 'فحص عيّنة الزيت في المعصرة', 'حموضة ٠٫٤٪، طعم ورائحة سليمة. يُشترى بعد اكتمال التمويل.', now - 2 * H);
+    proof(herd, 'purchase', 'عدّ القطيع ووزنه', 'معاينة لدى المربية.', t2 + DAY, { count: 40, weight_kg: 1_760 });
+    proof(herd, 'sale', 'البيع بالمزاد', 'بيع القطيع كاملًا، بانتظار التوزيع.', t2 + 6 * DAY);
+    proof(done, 'purchase', 'فاتورة الشراء ووصل الميزان', 'وزن قائم 14,180 كغ، فارغ 4,150 كغ.', t + DAY, { weight_kg: 10_030 });
+    proof(done, 'sale', 'البيع والتسليم', 'بيع بالمزاد بسعر 226 $ للطن.', t + 10 * DAY + 2 * H);
   }
 
   // أمر تعبئة العلف من النموذج السابق: ١٬٠٠٠ كغ في أكياس ٢٠ كغ، أُنتج منها ٤٠٠ كغ

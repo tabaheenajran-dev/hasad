@@ -121,7 +121,7 @@ setInterval(tick, 1000);
 const phone = matchMedia('(max-width: 860px)'); // صفحة الإدارة للكمبيوتر فقط
 phone.addEventListener('change', () => { if ((location.hash || '') === '#/admin') route(); });
 const NAV = [
-  ['السوق', [['#/', 'الرئيسية', 'home'], ['#/auctions', 'السوق والمزادات', 'gavel'], ['#/livestock', 'المواشي', 'sheep'], ['#/oil', 'زيت الزيتون', 'oil'], ['#/opps', 'فرص الحصص', 'shares'], ['#/mine', 'حصصي', 'slip'], ['#/requests', 'طلبات الشراء', 'slip'], ['#/urgent', 'بيع مستعجل', 'truck'], ['#/feed', 'مراكز العلف والحبوب', 'feed'], ['#/prices', 'نشرة الأسعار', 'chart'], ]],
+  ['السوق', [['#/', 'الرئيسية', 'home'], ['#/auctions', 'السوق والمزادات', 'gavel'], ['#/livestock', 'المواشي', 'sheep'], ['#/oil', 'زيت الزيتون', 'oil'], ['#/opps', 'فرص الحصص', 'shares'], ['#/record', 'سجل الأداء', 'chart'], ['#/mine', 'حصصي', 'slip'], ['#/requests', 'طلبات الشراء', 'slip'], ['#/urgent', 'بيع مستعجل', 'truck'], ['#/feed', 'مراكز العلف والحبوب', 'feed'], ['#/prices', 'نشرة الأسعار', 'chart'], ]],
   ['التشغيل', [['#/supply', 'توريد المنصة', 'truck'], ['#/ops', 'أكمل الشحنة', 'board'], ['#/make', 'التصنيع والتعبئة', 'factory'], ['#/admin', 'الإدارة والتسويات', 'shield'], ['#/support', 'خدمة العملاء', 'slip']], true],
   ['قريبًا', [['#/veg', 'سوق الخضار', 'leaf'], ['#/fruits', 'سوق الفواكه والثمار', 'fruit'], ['#/export', 'التصدير', 'ship']]],
   ['تعرّف', [['#/site', 'موقع المنصة', 'home'], ['#/scenario', 'سيناريو التطبيق', 'route'], ['#/staff', 'دخول الموظفين', 'shield']]],
@@ -563,13 +563,65 @@ V.opps = async () => {
   const f = S.oppF || 'all', FILT = [['all', 'الكل'], ['open', 'مفتوحة للاشتراك'], ['live', 'في السوق الآن'], ['done', 'انتهت'], ['watch', 'أتابعها']];
   const live = ['asset_purchased', 'holding', 'listed'], done = ['sold', 'distributed', 'cancelled'];
   const shown = list.filter((o) => f === 'all' || (f === 'open' && o.status === 'open') || (f === 'live' && live.includes(o.status)) || (f === 'done' && done.includes(o.status)) || (f === 'watch' && o.watching));
-  return `<div class="head"><div><h1>فرص الحصص</h1><p class="lead">الحصة نصيب مالي من صافي بيع الأصل كاملًا. كل فرصة مرتبطة بدفعة مرقمة أو قطيع موثّق، والنتيجة ربح أو خسارة حسب سعر البيع.</p></div><a class="btn ghost" href="#/mine">حصصي</a></div>
+  return `<div class="head"><div><h1>فرص الحصص</h1><p class="lead">الحصة نصيب مالي من صافي بيع الأصل كاملًا. كل فرصة مرتبطة بدفعة مرقمة أو قطيع موثّق، والنتيجة ربح أو خسارة حسب سعر البيع.</p></div><div class="row" style="gap:8px"><a class="btn ghost" href="#/record">سجل الأداء</a><a class="btn ghost" href="#/mine">حصصي</a></div></div>
     ${strip}<div class="mchips" role="group" aria-label="تصفية الفرص">${FILT.filter(([k]) => k !== 'watch' || S.me).map(([k, t]) => `<button type="button" class="chip ${f === k ? 'on' : ''}" aria-pressed="${f === k}" data-act="oppF" data-id="${k}">${t}</button>`).join('')}</div>
     <div class="grid g3">${shown.map(oppCard).join('') || `<div class="card empty">${f === 'watch' ? 'لا تتابع أي فرصة بعد. افتح فرصة واضغط «تابع».' : 'لا فرص هنا الآن.'}</div>`}</div>`;
 };
 
+// ───────── سجل الأداء: كل فرصة انتهت بنتيجتها الفعلية ─────────
+V.record = async () => {
+  const { rows, summary: s } = await api('GET', '/api/track-record');
+  const pct = (bps) => (bps == null ? '—' : `<span class="num" dir="ltr">${bps > 0 ? '+' : bps < 0 ? '−' : ''}${nf.format(Math.abs(bps) / 100)}%</span>`);
+  const cls = (bps) => (bps > 0 ? 'up' : bps < 0 ? 'down' : 'flat');
+  const dist = rows.filter((r) => r.status === 'distributed'), max = Math.max(1, ...dist.map((r) => Math.abs(r.return_bps)));
+  const bars = dist.length ? `<section class="card"><h2>نتيجة كل فرصة</h2><p class="muted small">ما عاد للحصة بعد المصاريف الفعلية ورسوم المنصة، مقارنة بسعر الاشتراك.</p>
+    <div class="rbars">${[...dist].reverse().map((r) => `<a class="rbar ${cls(r.return_bps)}" href="#/opps/${r.id}"><span class="rb-n">${esc(r.title)}</span><span class="rb-t"><i style="width:${Math.max(2, Math.round((Math.abs(r.return_bps) / max) * 100))}%"></i></span><b class="chg ${cls(r.return_bps)}">${pct(r.return_bps)}</b></a>`).join('')}</div></section>` : '';
+  const row = (r) => `<a class="rrow" href="#/opps/${r.id}">${mark(r.kind)}<div class="rr-t"><b>${esc(r.title)}</b><span class="muted small"><span class="num" dir="ltr">${esc(r.code)}</span>، ${r.status === 'sold' ? 'بيع الأصل في' : r.status === 'cancelled' ? 'أُلغيت في' : 'انتهت في'} ${dday(r.ended_at)}، <span class="num">${r.days}</span> يومًا، <span class="num">${r.proofs}</span> إثباتات</span></div>
+    <div class="rr-c"><span class="muted small">سعر الحصة</span><b class="num">${moneyShort(r.share_price, r.currency)}</b></div>
+    <div class="rr-c"><span class="muted small">${r.status === 'sold' ? 'صافي متوقع للحصة' : 'عاد للحصة'}</span><b class="num">${moneyShort(r.per_share, r.currency)}</b></div>
+    <div class="rr-c"><span class="muted small">النتيجة</span>${r.status === 'cancelled' ? '<span class="tag">أُعيدت المبالغ</span>' : `<b class="chg ${cls(r.return_bps)}">${pct(r.return_bps)}</b>`}${r.status === 'sold' ? '<small class="muted">بانتظار التوزيع</small>' : ''}</div>
+    <div class="rr-c"><span class="muted small">المشاركون</span><b class="num">${r.participants || '—'}</b></div></a>`;
+  return `<div class="head"><div><h1>سجل الأداء</h1><p class="lead">كل فرصة انتهت على البيزار بنتيجتها الفعلية بعد المصاريف ورسوم المنصة، الرابحة منها والخاسرة. افتح أي فرصة لترى فواتيرها وأوزانها ومعايناتها.</p></div><a class="btn ghost" href="#/opps">فرص الحصص</a></div>
+    <div class="sum rsum"><div><span>العائد على كل ما استُثمر في الفرص المكتملة</span><strong class="chg ${cls(s.return_bps)} big">${pct(s.return_bps)}</strong><small>${s.invested ? `استُثمر ${moneyShort(s.invested)} وعاد ${moneyShort(s.paid)}` : 'لا فرص مكتملة بعد'}</small></div>
+      <div><span>فرص مكتملة</span><strong class="num">${s.completed}</strong><small>رابحة ${s.profitable}، خاسرة ${s.losing}${s.cancelled ? `، ملغاة ${s.cancelled}` : ''}</small></div>
+      <div><span>متوسط مدة الفرصة</span><strong class="num">${s.avg_days ?? '—'}${s.avg_days ? ' يومًا' : ''}</strong><small>من اكتمال التمويل إلى التوزيع</small></div>
+      <div><span>أفضل نتيجة</span><strong class="chg ${cls(s.best)} big">${pct(s.best)}</strong><small>أسوأ نتيجة ${pct(s.worst)}. فرص قائمة الآن ${s.active}، فيها ${moneyShort(s.active_capital)}</small></div></div>
+    ${bars}
+    <section class="card"><h2>الفرص المنتهية</h2><div class="rlist">${rows.map(row).join('') || '<p class="muted">لم تنتهِ أي فرصة بعد.</p>'}</div></section>
+    <p class="muted small">النتائج السابقة لا تضمن نتائج مستقبلية. كل فرصة تحمل ربحًا أو خسارة حسب سعر بيع الأصل ومصاريفه.</p>`;
+};
+
+// ───────── إثبات وجود الأصل: فواتير وأوزان ومعاينات دورية بصورها ─────────
+const PF_KINDS = [['purchase', 'فاتورة وشراء'], ['weigh', 'وزن'], ['inspect', 'معاينة دورية'], ['count', 'جرد وعدّ'], ['sale', 'بيع وتسليم'], ['other', 'تحديث']];
+const kgTxt = (g) => `${nf.format(Math.round(g / 100) / 10)} كغ`;
+const dday = (ms) => new Date(ms).toLocaleDateString('ar', { numberingSystem: 'latn', day: 'numeric', month: 'short', year: 'numeric' });
+const ago = (ms) => { const d = Math.floor((Date.now() - ms) / 86_400_000); return d <= 0 ? 'اليوم' : d === 1 ? 'أمس' : d === 2 ? 'قبل يومين' : d <= 10 ? `قبل ${d} أيام` : `قبل ${d} يومًا`; };
+function proofItem(p) {
+  const files = p.files.map((f) => f.kind === 'image' ? `<a class="pf-img" href="${f.url}" target="_blank" rel="noopener"><img src="${f.url}" alt="${esc(p.title)}" loading="lazy"></a>`
+    : f.kind === 'video' ? `<video class="pf-vid" src="${f.url}" controls preload="metadata" playsinline></video>`
+    : `<a class="pf-doc" href="${f.url}" target="_blank" rel="noopener">${ic('slip')}<span>مستند PDF</span></a>`).join('');
+  return `<li class="pf-it"><span class="pf-dot" aria-hidden="true"></span><div class="pf-b">
+    <div class="pf-h"><span class="tag info">${esc(p.kind_name)}</span><b>${esc(p.title)}</b><time class="muted small">${dday(p.at)}</time>${can('admin', 'ops') ? `<button class="lnk bad small" data-act="proofDel" data-id="${p.id}">احذف</button>` : ''}</div>
+    ${p.note ? `<p>${esc(p.note)}</p>` : ''}${p.readings ? `<div class="pf-r num">${esc(p.readings)}</div>` : ''}${files ? `<div class="pf-files">${files}</div>` : ''}</div></li>`;
+}
+function proofCard(o, pf) {
+  if (!pf) return '';
+  const s = pf.summary, it = pf.items;
+  const tile = (t, v, sub) => `<div class="pf-t"><span>${t}</span><b>${v}</b>${sub ? `<small>${sub}</small>` : ''}</div>`;
+  const avg = s.count && s.weight && s.count.n ? ` (المتوسط ${kgTxt(s.weight.g / s.count.n)})` : '';
+  const sum = it.length ? `<div class="pf-sum">${tile('آخر تحديث', ago(s.last_at), dday(s.last_at))}${s.count ? tile('آخر عدّ', nf.format(s.count.n), dday(s.count.at)) : ''}${s.weight ? tile('آخر وزن', kgTxt(s.weight.g), `${dday(s.weight.at)}${avg}`) : ''}${tile('الملفات', nf.format(s.images + s.videos + s.docs), `صور ${s.images}، فيديو ${s.videos}، مستندات ${s.docs}`)}</div>` : '';
+  const list = it.length ? `<ol class="pf-list">${it.slice(0, 4).map(proofItem).join('')}</ol>${it.length > 4 ? `<details class="pf-more"><summary>التحديثات الأقدم (${it.length - 4})</summary><ol class="pf-list">${it.slice(4).map(proofItem).join('')}</ol></details>` : ''}`
+    : `<p class="muted">لا تحديثات بعد. يرفع فريق التشغيل هنا فاتورة الشراء ووصل الميزان، ثم الأوزان والمعاينات الدورية بالصور حتى البيع.</p>`;
+  const form = can('admin', 'ops', 'warehouse') && o.status !== 'draft' ? `<details class="pf-add"><summary>أضف تحديثًا للأصل</summary><form class="f" data-form="proofNew" data-id="${o.id}">
+    <label>النوع<select name="kind" required>${PF_KINDS.map(([k, t]) => `<option value="${k}">${t}</option>`).join('')}</select></label><label>العنوان<input name="title" required maxlength="120" placeholder="الوزن الأسبوعي"></label>
+    <label>العدد (اختياري)<input name="count" type="number" min="0" step="1" placeholder="رؤوس، أكياس، تنكات"></label><label>الوزن الكلي كغ (اختياري)<input name="weight_kg" type="number" min="0" step="0.1"></label>
+    <label class="full">ملاحظة<textarea name="note" rows="2" maxlength="1500" placeholder="ما الذي عوين؟ الحالة، الرطوبة، النفوق..."></textarea></label>
+    <label class="full">صور أو فيديو أو PDF<input name="files" type="file" multiple accept="image/jpeg,image/png,image/webp,video/mp4,video/quicktime,video/webm,application/pdf"></label>
+    <div class="full"><button class="btn">انشر التحديث</button> <span class="muted small">يصل إشعار لكل من يملك حصة أو يتابع الفرصة.</span></div></form></details>` : '';
+  return `<section class="card oproof"><div class="row between"><h2>إثبات الأصل</h2><span class="muted small">من فريق التشغيل، بالتاريخ</span></div>${sum}${list}${form}</section>`;
+}
 V.opp = async (id) => {
-  const [o, mk] = await Promise.all([api('GET', `/api/opportunities/${id}`), api('GET', `/api/opportunities/${id}/listings`)]); S.opp = o;
+  const [o, mk, pf] = await Promise.all([api('GET', `/api/opportunities/${id}`), api('GET', `/api/opportunities/${id}/listings`), api('GET', `/api/opportunities/${id}/proofs`).catch(() => null)]); S.opp = o;
   const a = o.asset, c = o.currency, idx = FLOW.indexOf(o.status), spent = o.expenses.reduce((t, e) => t + e.amount, 0);
   const canJoin = o.status === 'open' && o.available_shares > 0;
   const v = o.value, live = v.basis !== 'cost', series = v.series.map((x) => x.per_share);
@@ -632,7 +684,7 @@ V.opp = async (id) => {
     <div class="legend" style="margin:8px 0 0"><span><i style="background:var(--green)"></i>مؤكدة</span><span><i style="background:#c9b27a"></i>محجوزة مؤقتًا</span>${canJoin ? '<span><i style="background:var(--lime);box-shadow:inset 0 0 0 1.5px var(--green)"></i>اختيارك</span>' : ''}<span><i style="background:#e3eae1"></i>متاحة</span></div></section>`;
 
   return `<a href="#/opps">العودة إلى الفرص</a>${head}${linkForm}
-  <div class="split osplit"><div class="grid">${price}${stats}${about}${boxes}${log}</div>
+  <div class="split osplit"><div class="grid">${price}${stats}${proofCard(o, pf)}${about}${boxes}${log}</div>
   <aside class="side osidebar">${trade}${shares}</aside></div>`;
 };
 // لوحتا التداول بين المشاركين: الشراء من العروض، وبيع حصصك
@@ -1430,6 +1482,7 @@ async function route() {
   else if (h === '/livestock/new') view = V.livestockNew();
   else if ((x = m(/^\/auctions\/(\d+)$/))) view = V.auction(x[1]);
   else if (h === '/opps') view = V.opps();
+  else if (h === '/record') view = V.record();
   else if ((x = m(/^\/opps\/(\d+)$/))) view = V.opp(x[1]);
   else if (h === '/mine') view = V.mine();
   else if (h === '/supply') view = isStaff() ? V.supply() : V.requests(); // للمستخدم صفحة طلب واحدة؛ توريد المنصة للموظفين
@@ -1502,6 +1555,12 @@ const hours = (f) => +f.hours.value * 3600 * 1000;
 const milli = (v) => Math.round(parseFloat(v) * 1000);
 
 const FORMS = {
+  proofNew: (f) => { const files = [...f.files.files], btn = $('button', f); btn.disabled = true;
+    return run(async () => {
+      const p = await api('POST', `/api/opportunities/${f.dataset.id}/proofs`, { kind: f.kind.value, title: f.title.value.trim(), note: f.note.value.trim(), count: f.count.value, weight_kg: f.weight_kg.value });
+      let i = 0;
+      for (const file of files) { btn.textContent = `يرفع ${++i} من ${files.length}`; let r; try { r = await fetch(`/api/proofs/${p.id}/file`, { method: 'POST', headers: { 'Content-Type': file.type || 'application/octet-stream' }, body: file }); } catch { throw new Error('انقطع الاتصال أثناء الرفع. التحديث نُشر، أعد رفع الملفات.'); } const j = await r.json(); if (!j.ok) throw new Error(`${file.name}: ${j.message}`); }
+    }, 'نُشر التحديث ووصل إشعاره للمشاركين.').finally(() => { btn.disabled = false; btn.textContent = 'انشر التحديث'; }); },
   buyShares: (f) => { f.dataset.idem ||= uuid(); return run(() => api('POST', `/api/share-listings/${f.dataset.id}/buy`, { shares: +f.shares.value, idem: f.dataset.idem }), 'اشتريت الحصص، ووصلك الإيصال.'); },
   sellShares: (f) => run(() => api('POST', `/api/opportunities/${f.dataset.id}/listings`, { shares: +f.shares.value, price: toMinor(f.price.value) }), 'عُرضت حصصك للبيع.'),
   planNew: (f) => run(() => api('POST', '/api/invest-plans', { amount: toMinor(f.amount.value), day: +f.day.value, kind: f.kind.value }), 'بدأت خطة الاستثمار الشهري.'),
@@ -1612,6 +1671,7 @@ document.addEventListener('submit', (e) => { const f = e.target.closest('form[da
 document.addEventListener('click', (e) => { document.querySelectorAll('details.smore[open]').forEach((d) => { if (!d.contains(e.target) || e.target.closest('.smenu a')) d.open = false; }); });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') document.querySelectorAll('details.smore[open]').forEach((d) => { d.open = false; d.querySelector('summary').focus(); }); });
 const ACTS = {
+  proofDel: (id) => confirm('حذف هذا التحديث وملفاته؟') && run(() => api('POST', `/api/proofs/${id}/delete`), 'حُذف التحديث.'),
   tradeTab: (k, b) => { const box = b.closest('.trade'); box.querySelectorAll('[data-act=tradeTab]').forEach((x) => { const on = x === b; x.classList.toggle('on', on); x.setAttribute('aria-selected', on); }); box.querySelectorAll('.tpanel').forEach((p) => (p.hidden = p.dataset.tab !== k)); },
   cancelListing: (id) => run(() => api('POST', `/api/share-listings/${id}/cancel`), 'أُلغي العرض.'),
   planSet: (id, b) => run(() => api('POST', `/api/invest-plans/${id}/${b.dataset.to}`), b.dataset.to === 'deleted' ? 'حُذفت الخطة.' : b.dataset.to === 'paused' ? 'أُوقفت الخطة.' : 'استُؤنفت الخطة.'),

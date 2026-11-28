@@ -117,3 +117,30 @@ test('سوق الحصص: عرض جديد يصل إشعارًا لمن يتابع
   const n = db.prepare("SELECT * FROM notifications WHERE user_id=? AND title LIKE 'عرض حصص جديد:%' ORDER BY id DESC").get(other);
   assert.match(n.body, /1 حصة بسعر/); assert.equal(n.link, `#/opps/${id}`);
 });
+
+test('إثبات الأصل: تحديث بقراءات وملفات يصل إشعارًا، وسجل الأداء يحسب النتائج الفعلية', async () => {
+  const id = oppId('GN-2611-06'), wh = await login(12), user = await login(25);
+  assert.equal((await api(user, 'POST', `/api/opportunities/${id}/proofs`, { kind: 'weigh', title: 'وزن' })).status, 403, 'المستخدم لا يضيف إثباتًا');
+  const holder = db.prepare("SELECT user_id u FROM reservations WHERE opportunity_id=? AND status='confirmed' LIMIT 1").get(id).u;
+  const before = db.prepare("SELECT COUNT(*) n FROM notifications WHERE user_id=? AND title LIKE 'تحديث على الأصل:%'").get(holder).n;
+  const p = await api(wh, 'POST', `/api/opportunities/${id}/proofs`, { kind: 'weigh', title: 'الوزن الأسبوعي', count: 30, weight_kg: 1500 });
+  assert.ok(p.ok, JSON.stringify(p));
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM notifications WHERE user_id=? AND title LIKE 'تحديث على الأصل:%'").get(holder).n, before + 1);
+  // ملف: الصيغة تُفحص من بدايته
+  const png = Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), Buffer.alloc(64)]);
+  const up = await (await fetch(`${base}/api/proofs/${p.data.id}/file`, { method: 'POST', headers: { cookie: wh, 'Content-Type': 'image/png' }, body: png })).json();
+  assert.ok(up.ok, JSON.stringify(up));
+  const bad = await (await fetch(`${base}/api/proofs/${p.data.id}/file`, { method: 'POST', headers: { cookie: wh, 'Content-Type': 'application/pdf' }, body: png })).json();
+  assert.equal(bad.code, 'INVALID');
+  assert.equal((await fetch(base + up.data.url)).status, 200);
+  const L = (await api(null, 'GET', `/api/opportunities/${id}/proofs`)).data;
+  assert.equal(L.items[0].readings, 'العدد 30، الوزن 1,500 كغ، المتوسط 50 كغ');
+  assert.equal(L.items[0].files.length, 1); assert.equal(L.summary.weight.g, 1_500_000);
+  // سجل الأداء
+  const R = (await api(null, 'GET', '/api/track-record')).data;
+  const done = R.rows.filter((r) => r.status === 'distributed');
+  assert.equal(R.summary.completed, done.length);
+  const inv = done.reduce((t, r) => t + r.share_price * r.shares_total, 0), paid = done.reduce((t, r) => t + r.per_share * r.shares_total, 0);
+  assert.equal(R.summary.return_bps, Math.round(((paid - inv) / inv) * 10000));
+  assert.ok(R.rows.some((r) => r.status === 'sold'), 'الفرصة المبيعة بانتظار التوزيع تظهر');
+});

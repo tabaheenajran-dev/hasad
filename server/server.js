@@ -12,6 +12,7 @@ import { videoSeconds } from './video.js';
 import { makeCodeSender } from './otp.js';
 import { withValue, portfolioSummary, toggleWatch, isWatching, reviewReservation, getShareReceipt, shareStatement } from './stake.js';
 import { SOON_SCHEMA, joinWaitlist, waitlist } from './soon.js';
+import { PROOF_SCHEMA, addProof, proofSlot, proofMagicOk, addProofFile, proofByFile, removeProof, listProofs, trackRecord } from './proof.js';
 import { ASSISTANT_SCHEMA, assistantConfig, assistantReply, requestHuman, supportTickets, closeTicket } from './assistant.js';
 import { spawn, spawnSync } from 'node:child_process';
 import { renameSync } from 'node:fs';
@@ -30,7 +31,7 @@ const PUBLIC = path.join(ROOT, '..', 'public');
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.json': 'application/json', '.ttf': 'font/ttf', '.woff2': 'font/woff2', '.webp': 'image/webp', '.png': 'image/png', '.webmanifest': 'application/manifest+json; charset=utf-8' };
 
 export function createApp(db, { clock = () => Date.now(), uploads = process.env.HASAD_UPLOADS || path.join(ROOT, '..', 'uploads'), codes = makeCodeSender(), assistant = assistantConfig(), aiFetch = (...a) => fetch(...a) } = {}) {
-  db.exec(ASSISTANT_SCHEMA); db.exec(SOON_SCHEMA);
+  db.exec(ASSISTANT_SCHEMA); db.exec(SOON_SCHEMA); db.exec(PROOF_SCHEMA);
   // عنوان الزائر: من Caddy أمام التطبيق، وإلا من الاتصال نفسه
   const clientIp = (req) => String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket.remoteAddress || '';
   const q = (sql, ...p) => db.prepare(sql).all(...p);
@@ -65,7 +66,15 @@ export function createApp(db, { clock = () => Date.now(), uploads = process.env.
   // رفع صورة أو فيديو: الملف يُكتب على القرص مباشرة مع حد للحجم وفحص لبدايته
   async function uploadMedia(req, auctionId, user, now) {
     const slot = d.mediaSlot(db, user, auctionId, req.headers['content-type']);
-    const tooBig = () => new d.AppError('TOO_LARGE', slot.kind === 'image' ? 'الصورة أكبر من 8 ميغابايت.' : 'الفيديو أكبر من 60 ميغابايت.', 413);
+    return receiveFile(req, slot, d.mediaMagicOk, (saved) => d.addMedia(db, user, auctionId, { kind: slot.kind, ...saved }, now));
+  }
+  // ملف إثبات الأصل: صورة أو فيديو أو PDF
+  async function uploadProof(req, proofId, user, now) {
+    const slot = proofSlot(db, user, proofId, req.headers['content-type']);
+    return receiveFile(req, slot, proofMagicOk, (saved) => addProofFile(db, user, proofId, { kind: slot.kind, ...saved }, now));
+  }
+  async function receiveFile(req, slot, magicOk, save) {
+    const tooBig = () => new d.AppError('TOO_LARGE', slot.kind === 'image' ? 'الصورة أكبر من 8 ميغابايت.' : slot.kind === 'pdf' ? 'الملف أكبر من 10 ميغابايت.' : 'الفيديو أكبر من 60 ميغابايت.', 413);
     if (+req.headers['content-length'] > slot.max) { req.resume(); throw tooBig(); }
     mkdirSync(uploads, { recursive: true });
     const file = randomUUID() + slot.ext, full = path.join(uploads, file), out = createWriteStream(full);
@@ -79,7 +88,7 @@ export function createApp(db, { clock = () => Date.now(), uploads = process.env.
         else if (!out.write(c)) await new Promise((r) => out.once('drain', r));
       }
       await new Promise((r) => out.end(r));
-      if (!err && (size < 16 || !d.mediaMagicOk(slot.mime, head))) err = new d.AppError('INVALID', 'الملف لا يطابق نوعه. ارفع صورة أو فيديو صحيحًا.');
+      if (!err && (size < 16 || !magicOk(slot.mime, head))) err = new d.AppError('INVALID', 'الملف لا يطابق نوعه. ارفع صورة أو فيديو أو PDF صحيحًا.');
       if (err) throw err;
       if (slot.kind === 'video') { // المدة تُقرأ من الملف نفسه
         const secs = videoSeconds(full, slot.mime);
@@ -92,7 +101,7 @@ export function createApp(db, { clock = () => Date.now(), uploads = process.env.
         if (await compressVideo(full, sfull) && existsSync(sfull) && statSync(sfull).size < size && videoSeconds(sfull, 'video/mp4')) { unlinkSync(full); saved = { mime: 'video/mp4', size: statSync(sfull).size, file: small, original_size: size }; }
         else { try { unlinkSync(sfull); } catch {} }
       }
-      const row = d.addMedia(db, user, auctionId, { kind: slot.kind, ...saved }, now);
+      const row = save(saved);
       return { ...row, original_size: saved.original_size ?? null };
     } catch (e) { out.destroy(); try { unlinkSync(full); } catch {} throw e; }
   }
@@ -103,6 +112,20 @@ export function createApp(db, { clock = () => Date.now(), uploads = process.env.
     if (!row || !existsSync(full)) { res.writeHead(404); return res.end('غير موجود'); }
     const total = statSync(full).size, h = { 'Content-Type': row.mime, 'X-Content-Type-Options': 'nosniff', 'Content-Disposition': 'inline', 'Accept-Ranges': 'bytes', 'Cache-Control': row.status === 'pending' ? 'private, no-store' : 'public, max-age=86400' };
     const r = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');            // الفيديو على الهاتف يُطلب مقاطع
+    if (r && (r[1] || r[2])) {
+      const start = r[1] ? +r[1] : Math.max(0, total - +r[2]), end = r[1] && r[2] ? Math.min(+r[2], total - 1) : total - 1;
+      if (start > end || start >= total) { res.writeHead(416, { 'Content-Range': `bytes */${total}` }); return res.end(); }
+      res.writeHead(206, { ...h, 'Content-Range': `bytes ${start}-${end}/${total}`, 'Content-Length': end - start + 1 });
+      return createReadStream(full, { start, end }).pipe(res);
+    }
+    res.writeHead(200, { ...h, 'Content-Length': total });
+    createReadStream(full).pipe(res);
+  }
+  function serveProof(req, res, name) {
+    const row = /^[a-f0-9-]{36}\.(jpg|png|webp|mp4|mov|webm|pdf)$/.test(name) ? proofByFile(db, name) : null, full = row && path.join(uploads, row.file);
+    if (!row || !existsSync(full)) { res.writeHead(404); return res.end('غير موجود'); }
+    const total = statSync(full).size, h = { 'Content-Type': row.mime, 'X-Content-Type-Options': 'nosniff', 'Content-Disposition': 'inline', 'Accept-Ranges': 'bytes', 'Cache-Control': 'public, max-age=86400' };
+    const r = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
     if (r && (r[1] || r[2])) {
       const start = r[1] ? +r[1] : Math.max(0, total - +r[2]), end = r[1] && r[2] ? Math.min(+r[2], total - 1) : total - 1;
       if (start > end || start >= total) { res.writeHead(416, { 'Content-Range': `bytes */${total}` }); return res.end(); }
@@ -331,6 +354,10 @@ export function createApp(db, { clock = () => Date.now(), uploads = process.env.
       return { wallets: wallets(user.id) };
     }],
     ['GET', /^\/api\/admin\/stats$/, ({ user, now }) => d.adminStats(db, user, now)],
+    ['GET', /^\/api\/opportunities\/(\d+)\/proofs$/, ({ m }) => listProofs(db, +m[1])],
+    ['POST', /^\/api\/opportunities\/(\d+)\/proofs$/, ({ user, m, b, now }) => addProof(db, user, +m[1], b, now)],
+    ['POST', /^\/api\/proofs\/(\d+)\/delete$/, ({ user, m, now }) => { const r = removeProof(db, user, +m[1], now); for (const f of r.files) { try { unlinkSync(path.join(uploads, f)); } catch {} } return { ok: true }; }],
+    ['GET', /^\/api\/track-record$/, ({ now }) => trackRecord(db, now)],
     ['GET', /^\/api\/media\/settings$/, () => ({ video_max_s: d.videoMaxSeconds(db), review: d.mediaReview(db), compress: !!FFMPEG })],
     ['POST', /^\/api\/media\/review$/, ({ user, b, now }) => d.setMediaReview(db, user, !!b.on, now)],
     ['POST', /^\/api\/media\/(\d+)\/approve$/, ({ user, m, now }) => d.approveMedia(db, user, +m[1], now)],
@@ -363,6 +390,13 @@ export function createApp(db, { clock = () => Date.now(), uploads = process.env.
     const now = clock();
     try {
       if (req.method === 'GET' && url.pathname.startsWith('/media/')) return serveMedia(req, res, url.pathname.slice(7));
+      if (req.method === 'GET' && url.pathname.startsWith('/proof/')) return serveProof(req, res, url.pathname.slice(7));
+      const pu = req.method === 'POST' && /^\/api\/proofs\/(\d+)\/file$/.exec(url.pathname);
+      if (pu) {
+        const data = await uploadProof(req, +pu[1], currentUser(req), now);
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+        return res.end(JSON.stringify({ ok: true, now, data }));
+      }
       const up = req.method === 'POST' && /^\/api\/auctions\/(\d+)\/media$/.exec(url.pathname);
       if (up) {
         const data = await uploadMedia(req, +up[1], currentUser(req), now);
