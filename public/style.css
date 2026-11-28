@@ -421,3 +421,25 @@ body.site .bzc-fab{bottom:24px}
 .bzc-av{width:36px;height:36px;border-radius:50%;object-fit:cover;border:2px solid var(--lime);flex:none;background:#2c4337}
 .bzc-av.lg{width:42px;height:42px}
 .bzc-fab{padding-inline-start:6px}
+
+/* ───── الأسواق القادمة: الخضار، الفواكه والثمار، التصدير ───── */
+.soontag{display:inline-block;margin-inline-start:4px;padding:0 7px;border-radius:999px;background:var(--sand);color:var(--warn);font-size:11px;font-weight:700;line-height:1.7;vertical-align:middle}
+.soontag.lg{font-size:13px;padding:2px 12px;justify-self:start}
+.soonhero{display:grid;gap:12px;background:var(--pine);color:#fff;border-radius:24px;padding:28px 26px}
+.soonhero>.ic{width:40px;height:40px;color:var(--lime)}
+.soonhero h1{color:#fff}.soonhero p{margin:0;color:#cfe0d3;font-size:16px;max-width:42em;line-height:1.85}
+.soonhero .row{display:flex;flex-wrap:wrap;gap:10px;margin-top:4px}
+.soonsec{display:grid;gap:12px;margin-top:8px}.soonsec>h2{font-size:21px}
+.soonflow{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:12px}
+.soonflow li{background:#fff;border:1px solid var(--line);border-radius:18px;padding:16px;display:grid;gap:4px;align-content:start}
+.soonflow .sn{width:34px;height:34px;border-radius:10px;background:var(--pine);color:var(--lime);display:grid;place-items:center;font-weight:700}
+.soonflow small{color:var(--muted);font-size:13.5px}
+.soonroles{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:12px}
+.soonroles .card{display:grid;gap:6px;align-content:start}.soonroles p{margin:0}
+.soonroles ul{margin:4px 0 0;padding-inline-start:18px;display:grid;gap:4px;font-size:14px}
+.sooncats{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,220px),1fr));gap:10px}
+.sooncats .card{display:grid;gap:2px}
+.soonjoin{display:grid;gap:12px;max-width:560px}.soonjoin p{margin:0}
+.soonwho{border:0;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:8px}.soonwho legend{font-weight:700;margin-bottom:6px;padding:0}
+.soonwho .chip{display:inline-flex;align-items:center;gap:6px;cursor:pointer}.soonwho input{width:auto;min-height:0;margin:0;accent-color:var(--green)}
+.snav .soonlink{color:#55675d}
