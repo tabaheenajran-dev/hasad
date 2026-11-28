@@ -559,7 +559,7 @@ V.opps = async () => {
 };
 
 V.opp = async (id) => {
-  const o = S.opp = await api('GET', `/api/opportunities/${id}`);
+  const [o, mk] = await Promise.all([api('GET', `/api/opportunities/${id}`), api('GET', `/api/opportunities/${id}/listings`)]); S.opp = o;
   const a = o.asset, idx = FLOW.indexOf(o.status), spent = o.expenses.reduce((t, e) => t + e.amount, 0);
   const canJoin = o.status === 'open' && o.available_shares > 0;
   const v = o.value, series = v.series.map((x) => x.per_share);
@@ -603,12 +603,35 @@ V.opp = async (id) => {
       <div class="tk"><span>نسبة مشاركتك في صافي البيع</span><b class="num" id="tkPct"></b></div>
       <div class="tk total"><span>المبلغ الإجمالي</span><b id="tkTotal"></b></div>
       <button class="btn wide" style="margin-top:10px">احجز الحصص</button><p class="small muted" style="margin:8px 0 0">الحجز لا يخصم مالًا، وينتهي تلقائيًا بعد ١٥ دقيقة إن لم تؤكّد من «حصصي».</p></form>` : needLogin('سجّل الدخول لتشارك')) : ''}
-  </div></div></div>`;
+  </div>${marketTicket(o, mk)}</div></div>`;
 };
+// سوق الحصص في صفحة الفرصة: عروض المشاركين، والشراء منها، وعرض حصصك للبيع
+function marketTicket(o, mk) {
+  if (!mk.tradable && !mk.listings.length) return '';
+  const v = o.value, c = o.currency, other = mk.listings.filter((l) => !l.mine), mine = mk.listings.filter((l) => l.mine);
+  const myListed = mine.reduce((t, l) => t + l.shares, 0), free = mk.owned - myListed;
+  return `<div class="ticket mkt"><h3>بيع وشراء الحصص بين المشاركين</h3>
+    <p class="small muted" style="margin:0 0 8px">قبل بيع الأصل، يبيع المشارك حصته لمن يريد بسعره. ${v.basis !== 'cost' ? `قيمة الحصة اليوم ${money(v.per_share, c)}. ` : ''}رسوم المنصة ${nf.format(mk.fee_bps / 100)}% على البائع فقط.</p>
+    ${other.length ? `<div class="mkt-list">${other.map((l) => `<form class="mkt-row" data-form="buyShares" data-id="${l.id}"><span><b>${money(l.price, c)}</b><small class="muted">للحصة، ${esc(l.seller)}، <span class="num">${l.shares}</span> حصة</small>${v.basis !== 'cost' ? pnlChip(Math.round(((l.price - v.per_share) / v.per_share) * 10000)) : ''}</span>
+      ${S.me ? `<span class="row"><input name="shares" type="number" min="1" max="${l.shares}" value="1" aria-label="عدد الحصص" style="width:70px"><button class="btn sm">اشترِ</button></span>` : ''}</form>`).join('')}</div>${S.me ? '' : needLogin('سجّل الدخول لتشتري')}` : `<p class="small muted">لا عروض بيع الآن.</p>`}
+    ${mine.length ? `<h4 style="margin:12px 0 4px">عروضك</h4>${mine.map((l) => `<div class="tk"><span><span class="num">${l.shares}</span> حصة × ${money(l.price, c)}</span><button type="button" class="btn sm ghost" data-act="cancelListing" data-id="${l.id}">ألغِ العرض</button></div>`).join('')}` : ''}
+    ${mk.tradable && free > 0 ? `<form data-form="sellShares" data-id="${o.id}" class="mkt-sell"><h4 style="margin:12px 0 4px">بِع من حصصك (<span class="num">${free}</span> غير معروضة)</h4>
+      <div class="row"><label>عدد الحصص<input name="shares" type="number" min="1" max="${free}" value="1" required></label><label>سعر الحصة $<input name="price" type="number" step="0.01" min="0.01" value="${((v.per_share || o.share_price) / 100).toFixed(2)}" required></label></div>
+      <button class="btn ghost wide" style="margin-top:8px">اعرض للبيع</button></form>` : ''}</div>`;
+}
 
 V.mine = async () => {
   if (!S.me) return needLogin();
-  const [list, orders, pf] = await Promise.all([api('GET', '/api/portfolio'), api('GET', '/api/orders'), api('GET', '/api/portfolio/summary')]);
+  const [list, orders, pf, plans] = await Promise.all([api('GET', '/api/portfolio'), api('GET', '/api/orders'), api('GET', '/api/portfolio/summary'), api('GET', '/api/invest-plans')]);
+  const KINDS = [['any', 'أي فرصة'], ['grain', 'الحبوب والأعلاف'], ['sheep', 'المواشي']];
+  const planCard = `<section class="card plans"><div class="row between"><h2>الاستثمار الشهري</h2><span class="small muted">مبلغ ثابت كل شهر في أقرب فرصة مفتوحة</span></div>
+    ${plans.map((p) => `<div class="plan ${p.status}"><div><b>${money(p.amount)}</b> <span class="muted">كل شهر يوم <span class="num">${p.day}</span>، في ${esc(p.kind_name)}</span>${p.status === 'paused' ? ' <span class="tag warn">موقوفة</span>' : ' <span class="tag ok">فعّالة</span>'}
+        ${p.last_note ? `<div class="small muted">آخر تنفيذ (${esc(p.last_month || '')}): ${esc(p.last_note)}</div>` : '<div class="small muted">تُنفَّذ أول مرة في يومها.</div>'}</div>
+      <span class="row">${p.status === 'active' ? `<button type="button" class="btn sm ghost" data-act="planSet" data-id="${p.id}" data-to="paused">أوقف</button>` : `<button type="button" class="btn sm" data-act="planSet" data-id="${p.id}" data-to="active">استأنف</button>`}<button type="button" class="btn sm danger" data-act="planSet" data-id="${p.id}" data-to="deleted">احذف</button></span></div>`).join('')}
+    ${plans.length < 3 ? `<form data-form="planNew" class="plan-new"><label>المبلغ الشهري $<input name="amount" type="number" min="10" step="1" value="100" required></label>
+      <label>يوم التنفيذ<select name="day">${Array.from({ length: 28 }, (_, i) => `<option value="${i + 1}">${i + 1}</option>`).join('')}</select></label>
+      <label>في<select name="kind">${KINDS.map(([k, t]) => `<option value="${k}">${t}</option>`).join('')}</select></label><button class="btn">ابدأ الخطة</button></form>
+      <p class="small muted" style="margin:6px 0 0">في يومها يشتري التطبيق بالمبلغ ما يمكن من حصص أقرب فرصة مفتوحة من النوع الذي اخترته، ويصلك إيصال. إن لم يكفِ رصيدك أو لم توجد فرصة، يصلك إشعار ولا يُخصم شيء.</p>` : ''}</section>`;
   const T = pf.totals, hold = pf.holdings.filter((h) => h.state === 'confirmed' && h.payout == null);
   const pfRow = (h) => `<a class="pfrow" href="#/opps/${h.opportunity_id}"><span class="t"><b>${esc(h.title)}</b><small class="muted"><span class="num">${h.shares}</span> حصة، دفعت ${moneyShort(h.cost, h.currency)}</small></span>${h.series.length > 1 ? spark(h.series, 80, 30, sparkColor(h.pnl_bps)) : '<span></span>'}<span class="v"><b>${money(h.value_now, h.currency)}</b>${pnlChip(h.pnl_bps, h.pnl, h.currency)}</span></a>`;
   const holdCard = hold.length || pf.watch.length ? `<div class="grid g2">${hold.length ? `<section class="card"><h2>حصصي الآن</h2><div class="pflist">${hold.map(pfRow).join('')}</div><p class="small muted" style="margin:8px 0 0">القيمة تقديرية من نشرة الأسعار وسعر الصرف، والنتيجة الملزمة صافي البيع الفعلي.</p></section>` : ''}
@@ -637,7 +660,7 @@ V.mine = async () => {
     <div class="sum"><div><span>مشاركاتك المؤكدة</span><strong>${money(paid)}</strong></div><div><span>المستحق والمستلم</span><strong>${money(back)}</strong></div>
       <div><span>قيمة حصصك القائمة اليوم</span><strong>${money(T.value)}</strong>${T.invested ? pnlChip(T.pnl_bps, T.pnl) : ''}</div>
       <div><span>صافي ما بيع حتى الآن</span><strong class="${net >= 0 ? 'up' : 'down'}">${settled.length ? (net >= 0 ? 'ربح ' : 'خسارة ') + money(Math.abs(net)) : '—'}</strong></div></div>
-    ${holdCard}<h2 style="margin-top:4px">تفاصيل كل حصة</h2>
+    ${holdCard}${planCard}<h2 style="margin-top:4px">تفاصيل كل حصة</h2>
     <div class="grid g2">${list.map(item).join('') || '<div class="card empty">لم تشارك في أي فرصة بعد. <a href="#/opps">استكشف الفرص</a></div>'}</div>
     <section class="sec"><h2>متابعة التسليم والتسويات</h2>${ordersTable(orders)}</section>
     <div class="card row between"><span class="small muted">تحتاج رصيدًا للتجربة؟ هذه أموال افتراضية.</span><button class="btn ghost sm" data-act="topup">أضف 5,000 $ تجريبية</button></div>`;
@@ -780,13 +803,13 @@ const docTable = (rows, rate, head = 'البيان') => `<table class="doc-lines
 // ② إيصال المشاركة أو التوزيع
 V.printShare = async (id) => {
   const r = await api('GET', `/api/share-receipts/${id}`), rate = r.fx_rate;
-  const pay = r.lines.filter((l) => !l.info), info = r.lines.filter((l) => l.info), join = r.kind === 'join';
+  const pay = r.lines.filter((l) => !l.info), info = r.lines.filter((l) => l.info), join = r.kind === 'join' || r.kind === 'buy';
   const rows = pay.map((l) => `<tr><td>${esc(l.label)}</td>${docAmt(l.amount, rate)}</tr>`).join('')
     + `<tr class="tot"><td>${join ? 'المجموع المخصوم من محفظتك' : 'صافي ما أُضيف إلى محفظتك'}</td>${docAmt(r.total, rate)}</tr>`;
   const extra = info.length ? `<section class="doc-box"><h3>${join ? 'أين يذهب المبلغ' : 'نتيجة حصتك'}</h3>${docTable(info.map((l) => `<tr><td>${esc(l.label)}</td>${docAmt(l.amount, rate)}</tr>`).join(''), rate, 'البند')}</section>` : '';
-  const note = join ? `<p class="doc-note">رسوم المنصة (${esc(String(r.lines.find((l) => l.label.includes('رسوم'))?.label.match(/[\d.]+%/)?.[0] || ''))}) ونصيبك من المصاريف الفعلية تُخصم من حصيلة البيع عند التوزيع، ويصلك عندها إيصال توزيع بكل سطر.</p>`
+  const note = r.kind === 'buy' ? '<p class="doc-note">صارت هذه الحصص باسمك، وتكلفتها عليك سعر الشراء هذا. تشارك في صافي البيع والتوزيع بعدد حصصك.</p>' : r.kind === 'sell' ? '<p class="doc-note">انتقلت الحصص إلى المشتري، ولم تعد تشارك بها في صافي البيع.</p>' : join ? `<p class="doc-note">رسوم المنصة (${esc(String(r.lines.find((l) => l.label.includes('رسوم'))?.label.match(/[\d.]+%/)?.[0] || ''))}) ونصيبك من المصاريف الفعلية تُخصم من حصيلة البيع عند التوزيع، ويصلك عندها إيصال توزيع بكل سطر.</p>`
     : `<p class="doc-note">المبلغ يساوي ما وُزّع لك بالضبط. فرق التقريب، إن ظهر، من طريقة «الباقي الأكبر» حتى لا يضيع قرش بين المشاركين.</p>`;
-  return doc({ kind: join ? 'إيصال مشاركة في حصص' : 'إيصال توزيع صافي البيع', no: `S-${String(r.id).padStart(6, '0')}`, issued: docDate(r.created_at), rate,
+  return doc({ kind: { join: 'إيصال مشاركة في حصص', payout: 'إيصال توزيع صافي البيع', buy: 'إيصال شراء حصص من مشارك', sell: 'إيصال بيع حصص لمشارك' }[r.kind], no: `S-${String(r.id).padStart(6, '0')}`, issued: docDate(r.created_at), rate,
     status: join ? ['مدفوع من المحفظة', 'ok'] : ['أُضيف إلى المحفظة', 'ok'],
     hero: { label: join ? 'خُصم من محفظتك' : 'أُضيف إلى محفظتك', amount: r.total },
     meta: [['المشارك', `${esc(r.user_name)}${r.phone_masked ? ` <span class="num muted" dir="ltr">${esc(r.phone_masked)}</span>` : ''}`], ['الفرصة', `<a href="#/opps/${r.opportunity_id}">${esc(r.title)}</a>`], ['رمز الأصل', `<span class="num" dir="ltr">${esc(r.asset_code || '—')}</span>`], ['مرجع الحركة', r.ledger_ref ? `<span class="num" dir="ltr">L-${r.ledger_ref}</span>` : '—']],
@@ -1448,6 +1471,9 @@ const hours = (f) => +f.hours.value * 3600 * 1000;
 const milli = (v) => Math.round(parseFloat(v) * 1000);
 
 const FORMS = {
+  buyShares: (f) => { f.dataset.idem ||= uuid(); return run(() => api('POST', `/api/share-listings/${f.dataset.id}/buy`, { shares: +f.shares.value, idem: f.dataset.idem }), 'اشتريت الحصص، ووصلك الإيصال.'); },
+  sellShares: (f) => run(() => api('POST', `/api/opportunities/${f.dataset.id}/listings`, { shares: +f.shares.value, price: toMinor(f.price.value) }), 'عُرضت حصصك للبيع.'),
+  planNew: (f) => run(() => api('POST', '/api/invest-plans', { amount: toMinor(f.amount.value), day: +f.day.value, kind: f.kind.value }), 'بدأت خطة الاستثمار الشهري.'),
   oppLink: (f) => run(() => api('POST', `/api/opportunities/${f.dataset.id}/price-link`, f.item.value ? { bulletin_item_id: +f.item.value, value_units_milli: Math.round(parseFloat(f.units.value) * 1000) } : { bulletin_item_id: null }), 'حُفظ الربط بالنشرة.'),
   soonJoin: (f) => run(async () => { const r = await api('POST', '/api/waitlist', { market: f.dataset.market, phone: f.phone.value.trim(), role: f.role.value }); f.innerHTML = `<h2>${r.again ? 'رقمك مسجّل من قبل' : 'سجّلنا رقمك'}</h2><p>نرسل لك رسالة يوم افتتاح ${esc(r.market)}. ${r.again ? 'وحدّثنا نوعك.' : ''}</p>`; }, null, () => {}),
   siteSearch: (f) => { S.mktQ = f.q.value.trim(); location.hash = '#/auctions'; },
@@ -1555,6 +1581,8 @@ document.addEventListener('submit', (e) => { const f = e.target.closest('form[da
 document.addEventListener('click', (e) => { document.querySelectorAll('details.smore[open]').forEach((d) => { if (!d.contains(e.target) || e.target.closest('.smenu a')) d.open = false; }); });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') document.querySelectorAll('details.smore[open]').forEach((d) => { d.open = false; d.querySelector('summary').focus(); }); });
 const ACTS = {
+  cancelListing: (id) => run(() => api('POST', `/api/share-listings/${id}/cancel`), 'أُلغي العرض.'),
+  planSet: (id, b) => run(() => api('POST', `/api/invest-plans/${id}/${b.dataset.to}`), b.dataset.to === 'deleted' ? 'حُذفت الخطة.' : b.dataset.to === 'paused' ? 'أُوقفت الخطة.' : 'استُؤنفت الخطة.'),
   oppF: (k) => { S.oppF = k; route(); },
   oppWatch: (id) => run(() => api('POST', `/api/opportunities/${id}/watch`), null).then((r) => r && toast(r.watching ? 'تتابعها الآن، ويصلك إشعار بكل مرحلة.' : 'أوقفت المتابعة.')),
   soonJump: () => { $('#soonjoin')?.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); $('#soonjoin input[name=phone]')?.focus({ preventScroll: true }); },

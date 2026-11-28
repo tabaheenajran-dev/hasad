@@ -172,7 +172,7 @@ CREATE TABLE IF NOT EXISTS reservations (
   opportunity_id INTEGER NOT NULL REFERENCES opportunities(id),
   user_id INTEGER NOT NULL REFERENCES users(id),
   shares INTEGER NOT NULL CHECK (shares > 0),
-  status TEXT NOT NULL CHECK (status IN ('held','confirmed','expired','refunded')),
+  status TEXT NOT NULL CHECK (status IN ('held','confirmed','expired','refunded','sold')),
   expires_at INTEGER NOT NULL,
   idem_key TEXT NOT NULL,
   created_at INTEGER NOT NULL,
@@ -484,7 +484,17 @@ export function openDb(path = ':memory:') {
   if (!opc.includes('value_units_milli')) db.exec('ALTER TABLE opportunities ADD COLUMN value_units_milli INTEGER'); // كمية الأصل بوحدة صنف النشرة × 1000
   // إيصالات الحصص: عند المشاركة وعند التوزيع، كل رسم في سطر
   db.exec(`CREATE TABLE IF NOT EXISTS share_receipts (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, opportunity_id INTEGER NOT NULL,
-    kind TEXT NOT NULL CHECK (kind IN ('join','payout')), ref_id INTEGER, lines TEXT NOT NULL, total INTEGER NOT NULL, currency TEXT NOT NULL, created_at INTEGER NOT NULL, UNIQUE (kind, opportunity_id, user_id, ref_id))`);
+    kind TEXT NOT NULL CHECK (kind IN ('join','payout','buy','sell')), ref_id INTEGER, lines TEXT NOT NULL, total INTEGER NOT NULL, currency TEXT NOT NULL, created_at INTEGER NOT NULL, UNIQUE (kind, opportunity_id, user_id, ref_id))`);
+  widenChecks(db, 'reservations', [["CHECK (status IN ('held','confirmed','expired','refunded'))", "CHECK (status IN ('held','confirmed','expired','refunded','sold'))"]]);
+  widenChecks(db, 'share_receipts', [["CHECK (kind IN ('join','payout'))", "CHECK (kind IN ('join','payout','buy','sell'))"]]);
+  // سوق الحصص بين المشاركين، وتكلفة الحصة لكل مالك (من اشترى من مشارك آخر دفع سعرًا غير سعر الاشتراك)
+  if (!db.prepare('PRAGMA table_info(reservations)').all().some((c) => c.name === 'unit_cost')) db.exec('ALTER TABLE reservations ADD COLUMN unit_cost INTEGER');
+  db.exec(`CREATE TABLE IF NOT EXISTS share_listings (id INTEGER PRIMARY KEY, opportunity_id INTEGER NOT NULL, seller_id INTEGER NOT NULL, shares INTEGER NOT NULL CHECK (shares > 0),
+    remaining INTEGER NOT NULL CHECK (remaining >= 0), price INTEGER NOT NULL CHECK (price > 0), status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','filled','cancelled')), created_at INTEGER NOT NULL);
+  CREATE TABLE IF NOT EXISTS share_trades (id INTEGER PRIMARY KEY, listing_id INTEGER NOT NULL, opportunity_id INTEGER NOT NULL, seller_id INTEGER NOT NULL, buyer_id INTEGER NOT NULL,
+    shares INTEGER NOT NULL, price INTEGER NOT NULL, fee INTEGER NOT NULL, idem_key TEXT NOT NULL, created_at INTEGER NOT NULL, UNIQUE (buyer_id, idem_key));
+  CREATE TABLE IF NOT EXISTS invest_plans (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, amount INTEGER NOT NULL CHECK (amount > 0), day INTEGER NOT NULL CHECK (day BETWEEN 1 AND 28),
+    kind TEXT NOT NULL DEFAULT 'any', status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','paused','deleted')), last_month TEXT, last_note TEXT, created_at INTEGER NOT NULL);`);
   db.exec('CREATE TABLE IF NOT EXISTS opp_watch (user_id INTEGER NOT NULL, opportunity_id INTEGER NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY (user_id, opportunity_id))');
   const fc = db.prepare('PRAGMA table_info(feed_centers)').all().map((c) => c.name);
   for (const [c, t] of [['open_24h', 'INTEGER NOT NULL DEFAULT 1'], ['open_from', 'TEXT'], ['open_to', 'TEXT']]) if (!fc.includes(c)) db.exec(`ALTER TABLE feed_centers ADD COLUMN ${c} ${t}`);

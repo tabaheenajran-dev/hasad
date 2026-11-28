@@ -552,3 +552,13 @@ body.site .bzc-fab{bottom:24px}
   .doc-lines{width:calc(100% - 44px);margin:12px 22px 2px;font-size:12.5px}.doc-lines td{padding:7px 0}
   .doc-box,.doc-note{margin-inline:22px}.doc-note{margin-top:8px;font-size:11.5px}.doc-foot{margin-top:12px;padding:10px 22px;font-size:10.5px}
 }
+
+/* سوق الحصص والاستثمار الشهري */
+.ticket.mkt{margin-top:14px}
+.mkt-list{display:grid;border-top:1px dashed #d9cba4}
+.mkt-row{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 0;border-bottom:1px dashed #d9cba4}
+.mkt-row>span:first-child{display:grid;gap:2px}.mkt-row .chg{justify-self:start}
+.mkt-sell .row{gap:8px}.mkt-sell label{flex:1}
+.plans{display:grid;gap:10px}
+.plan{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 0;border-top:1px solid var(--line)}.plan.paused{opacity:.75}
+.plan-new{display:flex;gap:10px;align-items:end;flex-wrap:wrap;border-top:1px solid var(--line);padding-top:12px}.plan-new label{flex:1;min-width:130px}

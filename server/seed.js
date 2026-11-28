@@ -229,6 +229,11 @@ export function seed(db, now) {
     d.linkOpportunityPrice(db, admin, barley, { bulletin_item_id: item('شعير').id, value_units_milli: 20_000 }, now);
     d.linkOpportunityPrice(db, admin, flock, { bulletin_item_id: item('خروف عواس').id, value_units_milli: 24 * 45 * 1000 }, now);
     db.prepare('INSERT INTO opp_watch (user_id, opportunity_id, created_at) VALUES (?,?,?)').run(layla.id, lambs, now - DAY);
+    // سوق الحصص: أبو خالد يعرض 5 من حصصه في الذرة بسعره، والمشتري يرى العرض في صفحة الفرصة
+    d.listShares(db, khaled, corn, { shares: 5, price: 90_00 }, now - 3 * H);
+    // استثمار شهري لليلى: 300 $ كل شهر يوم 1 في الحبوب والأعلاف (نُفّذ هذا الشهر، والتالي أول الشهر القادم)
+    { const t = new Date(now + 3 * H); const pid = d.createPlan(db, layla, { amount: 300_00, day: 1, kind: 'grain' }, now - 2 * DAY).id;
+      db.prepare('UPDATE invest_plans SET last_month=?, last_note=? WHERE id=?').run(`${t.getUTCFullYear()}-${String(t.getUTCMonth() + 1).padStart(2, '0')}`, 'نُفّذت هذا الشهر في دفعة الشعير الموسمية.', pid); }
   }
 
   // أمر تعبئة العلف من النموذج السابق: ١٬٠٠٠ كغ في أكياس ٢٠ كغ، أُنتج منها ٤٠٠ كغ

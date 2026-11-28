@@ -44,6 +44,7 @@ export function createApp(db, { clock = () => Date.now(), uploads = process.env.
     d.expireFeedOrders(db, now);
     d.expireRequests(db, now);
     d.accrueStorage(db, now);
+    d.runInvestPlans(db, now);  // الاستثمار الشهري التلقائي في يومه
   }
   const isStaff = (u) => !!u && ['admin', 'ops', 'warehouse', 'accountant'].includes(u.role);
   function currentUser(req) {
@@ -209,6 +210,15 @@ export function createApp(db, { clock = () => Date.now(), uploads = process.env.
     ['POST', /^\/api\/opportunities\/(\d+)\/publish$/, ({ user, m, now }) => d.publishOpportunity(db, user, +m[1], now)],
     ['POST', /^\/api\/opportunities\/(\d+)\/cancel$/, ({ user, m, now }) => { d.requireRole(user, 'manage'); return d.cancelOpportunity(db, user, +m[1], now); }],
     ['POST', /^\/api\/opportunities\/(\d+)\/reserve$/, ({ user, m, b, now }) => d.reserveShares(db, user, +m[1], b.shares, b.idem, now)],
+    // سوق الحصص بين المشاركين
+    ['GET', /^\/api\/opportunities\/(\d+)\/listings$/, ({ user, m }) => ({ listings: d.shareListings(db, user, +m[1]), fee_bps: d.shareTradeFee(db), tradable: d.TRADABLE.includes(db.prepare('SELECT status FROM opportunities WHERE id=?').get(+m[1])?.status), owned: user ? db.prepare("SELECT COALESCE(SUM(shares),0) n FROM reservations WHERE opportunity_id=? AND user_id=? AND status='confirmed'").get(+m[1], user.id).n : 0 })],
+    ['POST', /^\/api\/opportunities\/(\d+)\/listings$/, ({ user, m, b, now }) => d.listShares(db, user, +m[1], b, now)],
+    ['POST', /^\/api\/share-listings\/(\d+)\/buy$/, ({ user, m, b, now }) => d.buyListing(db, user, +m[1], b.shares, b.idem, now)],
+    ['POST', /^\/api\/share-listings\/(\d+)\/cancel$/, ({ user, m, now }) => d.cancelListing(db, user, +m[1], now)],
+    // الاستثمار الشهري
+    ['GET', /^\/api\/invest-plans$/, ({ user }) => d.listPlans(db, user)],
+    ['POST', /^\/api\/invest-plans$/, ({ user, b, now }) => d.createPlan(db, user, b, now)],
+    ['POST', /^\/api\/invest-plans\/(\d+)\/(active|paused|deleted)$/, ({ user, m, now }) => d.setPlanStatus(db, user, +m[1], m[2], now)],
     ['GET', /^\/api\/reservations\/(\d+)\/review$/, ({ user, m, now }) => reviewReservation(db, user, +m[1], now)],
     ['GET', /^\/api\/share-receipts\/(\d+)$/, ({ user, m }) => getShareReceipt(db, user, +m[1])],
     ['GET', /^\/api\/statement$/, ({ user, url, now }) => shareStatement(db, user, url.searchParams.get('month'), now)],
@@ -399,7 +409,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   }
   if (fresh && !live) seed(db, Date.now());
   const app = createApp(db);
-  setInterval(() => { try { const n = Date.now(); d.closeDueAuctions(db, n); d.cancelUnfundedPastDeadline(db, n); } catch (e) { console.error(e); } }, 5000).unref();
+  setInterval(() => { try { const n = Date.now(); d.closeDueAuctions(db, n); d.cancelUnfundedPastDeadline(db, n); d.runInvestPlans(db, n); } catch (e) { console.error(e); } }, 5000).unref();
   const port = +(process.env.PORT || 3000);
   app.listen(port, () => console.log(`البيزار (${live ? 'الوضع الحقيقي' : 'وضع تجريبي'}) يعمل على المنفذ ${port}`));
 }

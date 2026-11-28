@@ -184,7 +184,8 @@ function shareReceipt(db, userId, o, kind, refId, lines, total, now) {
   const r = run(db, 'INSERT OR IGNORE INTO share_receipts (user_id,opportunity_id,kind,ref_id,lines,total,currency,created_at) VALUES (?,?,?,?,?,?,?,?)', userId, o.id, kind, refId ?? null, JSON.stringify(lines), total, o.currency, now);
   if (!r.changes) return null;
   const id = Number(r.lastInsertRowid);
-  notify(db, userId, kind === 'join' ? `إيصال مشاركة: ${o.title}` : `إيصال توزيع: ${o.title}`, `${kind === 'join' ? 'خُصم' : 'أُضيف إلى محفظتك'} ${moneyText(db, total, o.currency)}. التفاصيل في الإيصال.`, `#/print/share/${id}`, now);
+  const T = { join: ['إيصال مشاركة', 'خُصم'], payout: ['إيصال توزيع', 'أُضيف إلى محفظتك'], buy: ['إيصال شراء حصص', 'خُصم'], sell: ['إيصال بيع حصص', 'أُضيف إلى محفظتك'] }[kind];
+  notify(db, userId, `${T[0]}: ${o.title}`, `${T[1]} ${moneyText(db, total, o.currency)}. التفاصيل في الإيصال.`, `#/print/share/${id}`, now);
   return id;
 }
 
@@ -307,7 +308,7 @@ export function distribute(db, actor, oppId, now) {
     const exp = one(db, "SELECT COALESCE(SUM(amount),0) n FROM expenses WHERE opportunity_id=? AND kind='expense'", oppId).n;
     const expPaid = Math.max(0, exp + Math.min(0, cash)); // إن لم تكفِ الحصيلة يُصرف المتاح فقط ويظهر العجز في السجل
     if (expPaid > 0) move(db, { userId: ESCROW_ID, currency: o.currency, amount: -expPaid, kind: 'expenses_settlement', refType: 'opportunity', refId: oppId, idem: `opp:${oppId}:expenses-out`, now });
-    const holders = all(db, `SELECT user_id, SUM(shares) shares FROM reservations
+    const holders = all(db, `SELECT user_id, SUM(shares) shares, SUM(shares * COALESCE(unit_cost, ${o.share_price})) cost FROM reservations
       WHERE opportunity_id=? AND status='confirmed' GROUP BY user_id ORDER BY user_id`, oppId);
     const rows = holders.map((h) => {
       const exact = pool * h.shares;
@@ -316,7 +317,7 @@ export function distribute(db, actor, oppId, now) {
     let left = pool - rows.reduce((s, r) => s + r.payout, 0);
     for (const r of [...rows].sort((a, b) => b.rem - a.rem || a.user_id - b.user_id)) { if (left-- <= 0) break; r.payout += 1; }
     for (const r of rows) {
-      const cost = r.shares * o.share_price;
+      const cost = r.cost;
       move(db, { userId: ESCROW_ID, currency: o.currency, amount: -r.payout, kind: 'distribution', refType: 'opportunity', refId: oppId, idem: `opp:${oppId}:dist-out:${r.user_id}`, now });
       move(db, { userId: r.user_id, currency: o.currency, amount: r.payout, kind: 'distribution', refType: 'opportunity', refId: oppId, idem: `opp:${oppId}:dist-in:${r.user_id}`, now });
       run(db, 'INSERT INTO distributions (opportunity_id,user_id,shares,cost,payout,created_at) VALUES (?,?,?,?,?,?)', oppId, r.user_id, r.shares, cost, r.payout, now);
@@ -1308,12 +1309,12 @@ export function listAuctions(db, viewer, { status } = {}) {
 // «حصصي»: التكلفة، النسبة، حالة الأصل، السجل، المصاريف الفعلية، التوزيع والربح أو الخسارة
 export function portfolio(db, userId, now) {
   expireHolds(db, now);
-  const rows = all(db, `SELECT opportunity_id, status, SUM(shares) shares, MIN(expires_at) expires_at, MIN(id) reservation_id
+  const rows = all(db, `SELECT opportunity_id, status, SUM(shares) shares, SUM(shares * COALESCE(unit_cost, (SELECT share_price FROM opportunities WHERE id=reservations.opportunity_id))) cost_sum, MIN(expires_at) expires_at, MIN(id) reservation_id
     FROM reservations WHERE user_id=? AND status IN ('held','confirmed','refunded') GROUP BY opportunity_id, status ORDER BY opportunity_id DESC`, userId);
   return rows.map((r) => {
     const o = viewOpportunity(db, r.opportunity_id, now);
     const dist = one(db, 'SELECT payout,cost FROM distributions WHERE opportunity_id=? AND user_id=?', r.opportunity_id, userId);
-    const cost = r.shares * o.share_price;
+    const cost = r.cost_sum; // من اشترى من مشارك آخر تكلفته سعر الشراء، لا سعر الاشتراك
     return {
       opportunity_id: o.id, title: o.title, currency: o.currency, state: r.status, reservation_id: r.reservation_id,
       hold_expires_at: r.status === 'held' ? r.expires_at : null,
@@ -1930,4 +1931,120 @@ export function payOrderCash(db, actor, orderId, now) {
     notify(db, o.seller_id, 'دفع المشتري ثمن بضاعتك', `أمر التسليم رقم ${o.id}. أحضرها إلى المركز إن لم تكن فيه.`, '#/account/listings', now);
     return { ...out, cash: due };
   });
+}
+
+
+// ───────── سوق الحصص بين المشاركين: يبيع المشارك حصته قبل بيع الأصل، بسعره، لمن يريد ─────────
+export const TRADABLE = ['funded', 'asset_purchased', 'holding', 'listed'];
+export const shareTradeFee = (db) => Number(one(db, "SELECT value FROM settings WHERE key='share_trade_fee_bps'")?.value ?? 100); // 1% على البائع افتراضيًا
+const ownedShares = (db, userId, oppId) => one(db, "SELECT COALESCE(SUM(shares),0) n FROM reservations WHERE opportunity_id=? AND user_id=? AND status='confirmed'", oppId, userId).n;
+const listedShares = (db, userId, oppId) => one(db, "SELECT COALESCE(SUM(remaining),0) n FROM share_listings WHERE opportunity_id=? AND seller_id=? AND status='open'", oppId, userId).n;
+
+export function listShares(db, user, oppId, d, now) {
+  requireUser(user);
+  need(isInt(d.shares) && d.shares > 0 && isInt(d.price) && d.price > 0, 'INVALID', 'اكتب عدد الحصص وسعر الحصة');
+  return tx(db, () => {
+    const o = getOpp(db, oppId);
+    need(TRADABLE.includes(o.status), 'BAD_STATE', 'بيع الحصص متاح بعد اكتمال التمويل وقبل بيع الأصل');
+    need(d.shares <= ownedShares(db, user.id, oppId) - listedShares(db, user.id, oppId), 'INVALID', 'لا تملك هذا العدد من الحصص غير المعروضة');
+    const id = Number(run(db, 'INSERT INTO share_listings (opportunity_id,seller_id,shares,remaining,price,created_at) VALUES (?,?,?,?,?,?)', oppId, user.id, d.shares, d.shares, d.price, now).lastInsertRowid);
+    audit(db, user, 'share.list', 'share_listing', id, { shares: d.shares, price: d.price }, now);
+    return { id };
+  });
+}
+export function cancelListing(db, user, id, now) {
+  requireUser(user);
+  const l = one(db, 'SELECT * FROM share_listings WHERE id=?', id);
+  need(l && (l.seller_id === user.id || ROLE.manage.includes(user.role)), 'NOT_FOUND', 'العرض غير موجود', 404);
+  need(l.status === 'open', 'BAD_STATE', 'العرض ليس مفتوحًا');
+  run(db, "UPDATE share_listings SET status='cancelled' WHERE id=?", id);
+  audit(db, user, 'share.unlist', 'share_listing', id, null, now);
+  return { ok: true };
+}
+export function shareListings(db, viewer, oppId) {
+  return all(db, "SELECT id, seller_id, remaining, price, created_at FROM share_listings WHERE opportunity_id=? AND status='open' ORDER BY price, id", oppId)
+    .map((l, i) => ({ id: l.id, shares: l.remaining, price: l.price, created_at: l.created_at, mine: viewer?.id === l.seller_id, seller: `مشارك ${i + 1}` }));
+}
+export function buyListing(db, user, listingId, shares, idem, now) {
+  requireUser(user);
+  need(isInt(shares) && shares > 0, 'INVALID', 'عدد الحصص غير صحيح');
+  need(typeof idem === 'string' && idem.length >= 8, 'INVALID', 'مفتاح الطلب مفقود');
+  return tx(db, () => {
+    const dup = one(db, 'SELECT * FROM share_trades WHERE buyer_id=? AND idem_key=?', user.id, idem);
+    if (dup) return { trade: dup, duplicate: true };
+    const l = one(db, 'SELECT * FROM share_listings WHERE id=?', listingId);
+    need(l && l.status === 'open', 'SOLD_OUT', 'هذا العرض لم يعد متاحًا');
+    need(l.seller_id !== user.id, 'FORBIDDEN', 'لا تشترِ من عرضك', 403);
+    need(shares <= l.remaining, 'SOLD_OUT', `المتاح في هذا العرض ${l.remaining} حصة`);
+    const o = getOpp(db, l.opportunity_id);
+    need(TRADABLE.includes(o.status), 'BAD_STATE', 'انتهى تداول حصص هذه الفرصة');
+    if (ownedShares(db, l.seller_id, o.id) < shares) { run(db, "UPDATE share_listings SET status='cancelled' WHERE id=?", l.id); fail('SOLD_OUT', 'البائع لم يعد يملك هذه الحصص'); }
+    const cost = shares * l.price, fee = Math.round((cost * shareTradeFee(db)) / 10000);
+    const tid = Number(run(db, 'INSERT INTO share_trades (listing_id,opportunity_id,seller_id,buyer_id,shares,price,fee,idem_key,created_at) VALUES (?,?,?,?,?,?,?,?,?)', l.id, o.id, l.seller_id, user.id, shares, l.price, fee, idem, now).lastInsertRowid);
+    move(db, { userId: user.id, currency: o.currency, amount: -cost, kind: 'share_trade', refType: 'share_trade', refId: tid, idem: `trade:${tid}:buy`, now });
+    move(db, { userId: l.seller_id, currency: o.currency, amount: cost - fee, kind: 'share_trade', refType: 'share_trade', refId: tid, idem: `trade:${tid}:sell`, now });
+    if (fee) move(db, { userId: REVENUE_ID, currency: o.currency, amount: fee, kind: 'share_trade_fee', refType: 'share_trade', refId: tid, idem: `trade:${tid}:fee`, now });
+    // نقل الملكية: من أحدث حصص البائع، مع حفظ ما بِيع في سجل منفصل
+    let left = shares, basis = 0;
+    for (const r of all(db, "SELECT * FROM reservations WHERE opportunity_id=? AND user_id=? AND status='confirmed' ORDER BY id DESC", o.id, l.seller_id)) {
+      if (!left) break;
+      const k = Math.min(left, r.shares), uc = r.unit_cost ?? o.share_price;
+      basis += k * uc; left -= k;
+      if (k === r.shares) run(db, "UPDATE reservations SET status='sold' WHERE id=?", r.id);
+      else {
+        run(db, 'UPDATE reservations SET shares=shares-? WHERE id=?', k, r.id);
+        run(db, "INSERT INTO reservations (opportunity_id,user_id,shares,status,expires_at,idem_key,created_at,unit_cost) VALUES (?,?,?, 'sold', ?,?,?,?)", o.id, l.seller_id, k, now, `sold:${tid}:${r.id}`, now, uc);
+      }
+    }
+    run(db, "INSERT INTO reservations (opportunity_id,user_id,shares,status,expires_at,idem_key,created_at,unit_cost) VALUES (?,?,?, 'confirmed', ?,?,?,?)", o.id, user.id, shares, now, `trade:${tid}`, now, l.price);
+    run(db, `UPDATE share_listings SET remaining=remaining-?, status=CASE WHEN remaining-?=0 THEN 'filled' ELSE status END WHERE id=?`, shares, shares, l.id);
+    shareReceipt(db, user.id, o, 'buy', tid, [{ label: `ثمن ${shares} حصة × ${(l.price / 100).toLocaleString('en-US')} $ من مشارك`, amount: cost }, { label: 'رسوم المنصة على المشتري', amount: 0 }], cost, now);
+    shareReceipt(db, l.seller_id, o, 'sell', tid, [{ label: `ثمن ${shares} حصة × ${(l.price / 100).toLocaleString('en-US')} $`, amount: cost }, { label: `رسوم المنصة على البيع ${shareTradeFee(db) / 100}%`, amount: -fee },
+      { label: 'تكلفة هذه الحصص عليك', amount: basis, info: true }, { label: cost - fee >= basis ? 'ربحك من البيع' : 'خسارتك من البيع', amount: cost - fee - basis, info: true }], cost - fee, now);
+    audit(db, user, 'share.buy', 'share_trade', tid, { listing: l.id, shares, price: l.price, fee }, now);
+    return { trade: one(db, 'SELECT * FROM share_trades WHERE id=?', tid), duplicate: false };
+  });
+}
+
+// ───────── الاستثمار الشهري التلقائي: مبلغ ثابت كل شهر في أقرب فرصة مفتوحة من النوع المختار ─────────
+export const PLAN_KINDS = { any: 'أي فرصة', grain: 'الحبوب والأعلاف', sheep: 'المواشي' };
+const monthKey = (ms) => { const t = new Date(ms + 3 * 3600_000); return [`${t.getUTCFullYear()}-${String(t.getUTCMonth() + 1).padStart(2, '0')}`, t.getUTCDate()]; };
+export function createPlan(db, user, d, now) {
+  requireUser(user);
+  need(isInt(d.amount) && d.amount >= 10_00, 'INVALID', 'أقل مبلغ شهري 10 $');
+  need(isInt(d.day) && d.day >= 1 && d.day <= 28, 'INVALID', 'اختر يومًا من 1 إلى 28');
+  need(PLAN_KINDS[d.kind || 'any'], 'INVALID', 'نوع غير معروف');
+  need(one(db, "SELECT COUNT(*) n FROM invest_plans WHERE user_id=? AND status<>'deleted'", user.id).n < 3, 'INVALID', 'ثلاث خطط على الأكثر');
+  const id = Number(run(db, 'INSERT INTO invest_plans (user_id,amount,day,kind,created_at) VALUES (?,?,?,?,?)', user.id, d.amount, d.day, d.kind || 'any', now).lastInsertRowid);
+  audit(db, user, 'plan.create', 'invest_plan', id, d, now);
+  return { id };
+}
+export function setPlanStatus(db, user, id, status, now) {
+  requireUser(user);
+  need(['active', 'paused', 'deleted'].includes(status), 'INVALID', 'حالة غير صحيحة');
+  const p = one(db, 'SELECT * FROM invest_plans WHERE id=? AND user_id=?', id, user.id);
+  need(p && p.status !== 'deleted', 'NOT_FOUND', 'الخطة غير موجودة', 404);
+  run(db, 'UPDATE invest_plans SET status=? WHERE id=?', status, id);
+  audit(db, user, 'plan.' + status, 'invest_plan', id, null, now);
+  return { ok: true };
+}
+export const listPlans = (db, user) => (requireUser(user), all(db, "SELECT * FROM invest_plans WHERE user_id=? AND status<>'deleted' ORDER BY id", user.id).map((p) => ({ ...p, kind_name: PLAN_KINDS[p.kind] })));
+export function runInvestPlans(db, now) {
+  const [month, day] = monthKey(now);
+  for (const p of all(db, "SELECT * FROM invest_plans WHERE status='active' AND day<=? AND (last_month IS NULL OR last_month<>?)", day, month)) {
+    const user = one(db, 'SELECT * FROM users WHERE id=? AND deleted_at IS NULL', p.user_id);
+    const done = (note) => { run(db, 'UPDATE invest_plans SET last_month=?, last_note=? WHERE id=?', month, note, p.id); if (user) notify(db, user.id, 'الاستثمار الشهري', note, '#/mine', now); };
+    if (!user) { done('الحساب غير موجود'); continue; }
+    try {
+      const opps = all(db, `SELECT o.* FROM opportunities o JOIN assets a ON a.id=o.asset_id WHERE o.status='open' AND o.funding_deadline>? ${p.kind === 'any' ? '' : p.kind === 'grain' ? "AND a.kind IN ('grain','feed')" : "AND a.kind IN ('sheep','livestock')"} ORDER BY o.funding_deadline`, now)
+        .filter((o) => availableShares(db, o.id, now) > 0 && o.share_price <= p.amount);
+      if (!opps.length) { done(`لا فرصة مفتوحة من نوع «${PLAN_KINDS[p.kind]}» بسعر حصة ضمن ${moneyText(db, p.amount)} هذا الشهر. لم يُخصم شيء.`); continue; }
+      const o = opps[0], bal = balance(db, user.id, o.currency);
+      const n = Math.min(Math.floor(Math.min(p.amount, bal) / o.share_price), availableShares(db, o.id, now));
+      if (n < 1) { done(`رصيدك لا يكفي لحصة واحدة في «${o.title}» (${moneyText(db, o.share_price, o.currency)}). اشحن محفظتك.`); continue; }
+      const r = reserveShares(db, user, o.id, n, `plan:${p.id}:${month}`, now);
+      confirmReservation(db, user, r.id, now);
+      done(`اشتُريت ${n} حصة في «${o.title}» بـ ${moneyText(db, n * o.share_price, o.currency)}. الإيصال في الإشعارات.`);
+    } catch (e) { done(`تعذّر تنفيذ الخطة هذا الشهر: ${e.message}`); }
+  }
 }
