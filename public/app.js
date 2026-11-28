@@ -185,41 +185,56 @@ function oppCard(o) {
 // ───────── الشاشات ─────────
 const V = {};
 // ───────── نشرة الأسعار وشريطها المتحرك ─────────
-const syp = (n) => `${nf.format(n)} ل.س`;
-const chg = (bps, big) => (bps == null ? `<span class="chg flat${big ? ' big' : ''}">ثابت</span>` : `<span class="chg ${bps > 0 ? 'up' : bps < 0 ? 'down' : 'flat'}${big ? ' big' : ''}"><i aria-hidden="true">${bps > 0 ? '▲' : bps < 0 ? '▼' : '■'}</i><b class="num">${bps > 0 ? '+' : ''}${(bps / 100).toFixed(2)}%</b><span class="sr">${bps > 0 ? 'ارتفاع' : bps < 0 ? 'انخفاض' : 'ثابت'}</span></span>`);
+const chg = (bps, big, dark) => (bps == null ? `<span class="chg flat${big ? ' big' : ''}">ثابت</span>` : `<span class="chg ${bps > 0 ? 'up' : bps < 0 ? 'down' : 'flat'}${big ? ' big' : ''}${dark ? ' dark' : ''}"><i aria-hidden="true">${bps > 0 ? '▲' : bps < 0 ? '▼' : '■'}</i><b class="num">${bps > 0 ? '+' : ''}${(bps / 100).toFixed(2)}%</b><span class="sr">${bps > 0 ? 'ارتفاع' : bps < 0 ? 'انخفاض' : 'ثابت'}</span></span>`);
+const UP = '#1b6a35', DOWN = '#9a2f22';
+// رسم صغير لحركة السعر من آخر التسجيلات
+function spark(series, w = 84, h = 30, color = '#55675d') {
+  if (!series || series.length < 2) return `<svg class="spark" width="${w}" height="${h}" aria-hidden="true"></svg>`;
+  const lo = Math.min(...series), hi = Math.max(...series), span = hi - lo || 1, n = series.length - 1;
+  const pts = series.map((v, i) => [w - 4 - (i / n) * (w - 8), h - 3 - ((v - lo) / span) * (h - 6)]); // من اليمين إلى اليسار
+  const d = pts.map(([x, y], i) => `${i ? 'L' : 'M'}${x.toFixed(1)},${y.toFixed(1)}`).join('');
+  const [lx, ly] = pts[pts.length - 1];
+  return `<svg class="spark" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" aria-hidden="true"><path d="${d}" fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="${lx.toFixed(1)}" cy="${ly.toFixed(1)}" r="3" fill="${color}"/></svg>`;
+};
+const sparkColor = (bps) => (bps == null || bps === 0 ? '#55675d' : bps > 0 ? UP : DOWN);
 function ticker() {
   const el = $('#ticker'), b = S.bul;
-  const items = b ? b.markets.flatMap((m) => [{ idx: m }, ...m.items.map((i) => ({ i }))]) : [];
-  if (!items.length || (location.hash || '').startsWith('#/print')) { el.hidden = true; return; }
-  const cell = (x) => (x.idx ? `<span class="tk-idx"><b>مؤشر ${esc(x.idx.name)}</b> <b class="num">${x.idx.index?.toFixed(2) ?? '—'}</b> ${chg(x.idx.change_bps)}</span>`
-    : `<span class="tk-it"><span class="n">${esc(x.i.name)}</span> <b class="num">${nf.format(x.i.price)}</b> <small>ل.س/${esc(x.i.unit)}</small> ${chg(x.i.change_bps)}</span>`);
-  const run1 = items.map(cell).join('<span class="tk-sep" aria-hidden="true">•</span>');
-  const sig = JSON.stringify(items.map((x) => (x.idx ? x.idx.index : x.i.price)));
+  const ms = b ? b.markets.filter((m) => m.items.length) : [];
+  if (!ms.length || (location.hash || '').startsWith('#/print')) { el.hidden = true; return; }
+  const seg = ms.map((m) => `<span class="tm">${esc(m.name)}${m.index != null ? ` <b class="num">${m.index.toFixed(2)}</b>` : ''}</span>` + m.items.map((i) => `<span class="ti"><span class="tn">${esc(i.name)}</span><span class="tp"><b class="num">${nf.format(i.price)}</b><small>ل.س/${esc(i.unit)}</small></span>${chg(i.change_bps, false, true)}</span>`).join('')).join('');
+  const sig = JSON.stringify(ms.map((m) => [m.index, m.items.map((i) => i.price)]));
   if (el.dataset.sig === sig && !el.hidden) return; // لا يعيد الحركة من البداية مع كل تنقل
   el.dataset.sig = sig;
-  const secs = Math.max(30, items.length * 5);
-  el.innerHTML = `<span class="tk-lbl">${ic('chart')}<b>نشرة الأسعار</b><small>${b.updated_at ? dt(b.updated_at) : ''}</small></span><span class="tk-win"><span class="tk-track" style="--tk:${secs}s"><span class="tk-run">${run1}<span class="tk-sep" aria-hidden="true">•</span></span><span class="tk-run" aria-hidden="true">${run1}<span class="tk-sep">•</span></span></span></span>`;
+  const secs = Math.max(30, ms.reduce((n, m) => n + m.items.length + 1, 0) * 5);
+  el.innerHTML = `<span class="track" style="animation-duration:${secs}s"><span class="seg">${seg}</span><span class="seg" aria-hidden="true">${seg}</span></span>`;
   el.hidden = false;
 }
+setInterval(async () => { try { S.bul = await api('GET', '/api/bulletin'); ticker(); } catch {} }, 5 * 60 * 1000); // يتحدث كل 5 دقائق
+const bulShare = (m) => `نشرة أسعار ${m.name}\n${S.bul?.updated_at ? dt(S.bul.updated_at) : ''}\n${[['livestock', 'المواشي'], ['feed', 'الأعلاف'], ['grain', 'الحبوب'], ['other', 'أخرى']].map(([k, t]) => { const xs = m.items.filter((i) => i.category === k); return xs.length ? `\n${t}\n${xs.map((i) => `${i.name} (${i.unit}): ${nf.format(i.price)} ل.س${i.change_bps ? ` ${i.change_bps > 0 ? '▲' : '▼'} ${Math.abs(i.change_bps / 100).toFixed(2)}%` : ''}`).join('\n')}` : ''; }).join('\n')}\n\nحصاد البلد`;
 V.prices = async () => {
-  const b = S.bul = await api('GET', '/api/bulletin'), cat = S.bulCat || 'all';
-  const fxr = b.fx?.visible && b.fx?.rate ? b.fx.rate / 100 : null;
-  const CATS = [['all', 'الكل'], ['livestock', 'مواشٍ'], ['feed', 'أعلاف'], ['grain', 'حبوب'], ['other', 'أخرى']];
-  const mk = (m) => {
-    const its = m.items.filter((i) => cat === 'all' || i.category === cat);
-    if (!its.length) return '';
-    return `<section class="card bul"><div class="bul-h"><div><h2>${esc(m.name)}</h2><span class="small muted">${its.length} صنفًا</span></div>
-      <div class="bul-idx"><span class="small muted">مؤشر السوق (أساس 100)</span><b class="num">${m.index?.toFixed(2) ?? '—'}</b>${chg(m.change_bps, true)}</div></div>
-      <div class="bul-rows">${its.map((i) => `<div class="bul-r"><div><b>${esc(i.name)}</b><span class="small muted">${esc(i.cat_name)} · ${esc(i.unit)}</span></div>
-        <div class="bul-p"><b class="num">${nf.format(i.price)}</b><small>ل.س / ${esc(i.unit)}</small>${fxr ? `<small class="num">≈ ${(i.price / fxr).toFixed(2)} $</small>` : ''}</div>
-        <div class="bul-c">${chg(i.change_bps)}${i.prev_price && i.prev_price !== i.price ? `<small class="muted">كان <span class="num">${nf.format(i.prev_price)}</span></small>` : ''}</div></div>`).join('')}</div></section>`;
-  };
-  const body = b.markets.map(mk).join('');
-  return `<div class="head"><div><h1>نشرة الأسعار</h1><p class="lead">أسعار اليوم بالليرة السورية، تضعها إدارة حصاد البلد حسب سعر الصرف${b.fx?.visible && b.fx?.rate ? ` (الدولار <b class="num">${nf.format(b.fx.rate / 100)}</b> ل.س)` : ''}. السهم يقارن بالسعر السابق.</p>
-    <p class="small muted" style="margin:0">آخر تحديث: ${b.updated_at ? dt(b.updated_at) : 'لم تُنشر نشرة بعد'}</p></div>${can('admin', 'ops') ? '<a class="btn sm" href="#/admin" data-act="admTab" data-id="bulletin">حدّث النشرة</a>' : ''}</div>
-    <div class="row tabs">${CATS.map(([k, t]) => `<button type="button" class="chip ${cat === k ? 'on' : ''}" data-act="bulCat" data-id="${k}">${t}</button>`).join('')}</div>
-    ${body || '<div class="card empty">لا أسعار في هذا القسم بعد.</div>'}
-    <p class="small muted">الأسعار استرشادية للسوق، والبيع والشراء في التطبيق بسعر كل عرض. ${document.querySelector('.demo-bar') ? 'في الوضع التجريبي الأرقام للتجربة وليست أسعار سوق.' : ''}</p>`;
+  const b = S.bul = await api('GET', '/api/bulletin');
+  const ms = b.markets.filter((m) => m.items.length);
+  if (!ms.length) return `<div><h1 class="title">نشرة الأسعار</h1></div><div class="card empty">لم تُنشر أسعار بعد. تضعها إدارة حصاد البلد كل يوم.${can('admin', 'ops') ? ' <a href="#/admin" data-act="admTab" data-id="bulletin">أضف أول سوق</a>' : ''}</div>`;
+  const m = ms.find((x) => x.id === S.bulMarket) || ms[0], cat = S.bulCat || 'all';
+  const fxr = b.fx?.visible && b.fx?.rate ? b.fx.rate / 100 : null, demo = !!document.querySelector('.demo-bar');
+  const h = m.items.find((i) => i.category === 'livestock') || m.items[0]; // الصنف المرجعي للسوق
+  const chips = ms.length > 1 ? `<div class="mchips">${ms.map((x) => `<button type="button" class="chip ${x.id === m.id ? 'on' : ''}" aria-pressed="${x.id === m.id}" data-act="bulMarket" data-id="${x.id}">${esc(x.name)}</button>`).join('')}</div>` : '';
+  const CATS = [['all', 'الكل'], ['livestock', 'المواشي'], ['feed', 'الأعلاف'], ['grain', 'الحبوب'], ['other', 'أخرى']].filter(([k]) => k === 'all' || m.items.some((i) => i.category === k));
+  const seg = `<div class="mseg" role="tablist" aria-label="قسم النشرة" style="grid-template-columns:repeat(${CATS.length},minmax(0,1fr))">${CATS.map(([k, t]) => `<button type="button" role="tab" aria-selected="${k === cat}" class="${k === cat ? 'on' : ''}" data-act="bulCat" data-id="${k}">${t}</button>`).join('')}</div>`;
+  const row = (i) => `<div class="pr"><div class="pn"><b>${esc(i.name)}</b><small>لكل ${esc(i.unit)}${i.prev_price && i.prev_price !== i.price ? `، كان <span class="num">${nf.format(i.prev_price)}</span>` : ''}</small></div><div class="ps">${spark(i.series, 84, 30, sparkColor(i.change_bps))}</div><div class="pv"><b><span class="num">${nf.format(i.price)}</span> ل.س</b>${fxr ? `<small class="num muted">≈ ${(i.price / fxr).toFixed(2)} $</small>` : ''}${chg(i.change_bps)}</div></div>`;
+  const secs = [['livestock', 'المواشي'], ['feed', 'الأعلاف'], ['grain', 'الحبوب'], ['other', 'أخرى']].filter(([k]) => cat === 'all' || k === cat)
+    .map(([k, t]) => { const rs = m.items.filter((i) => i.category === k && i !== h); return rs.length ? `<section class="sec"><h2>${t}</h2><div class="card plist">${rs.map(row).join('')}</div></section>` : ''; }).join('');
+  const cmp = ms.map((x) => ({ m: x, i: x.items.find((y) => y.name === h.name) })).filter((c) => c.i);
+  return `<div class="head"><div><h1 class="title">نشرة الأسعار</h1></div>${can('admin', 'ops') ? '<a class="btn sm ghost" href="#/admin" data-act="admTab" data-id="bulletin">حدّث النشرة</a>' : ''}</div>${chips}
+    <section class="phero"><div class="row between"><span class="pm">${esc(m.name)}</span>${demo ? '<span class="tag warn">أسعار تجريبية</span>' : ''}</div>
+      <span class="pd">نشرة ${b.updated_at ? dt(b.updated_at) : ''}</span>
+      <div class="ph"><div><span class="pl">${esc(h.name)}، لكل ${esc(h.unit)}</span><b class="pbig"><span class="num">${nf.format(h.price)}</span> <small>ل.س</small></b><span class="pr2">${h.prev_price && h.prev_price !== h.price ? `كان <span class="num">${nf.format(h.prev_price)}</span> ل.س` : 'لم يتغير عن النشرة السابقة'}${fxr ? ` · <span class="fxeq num">≈ ${(h.price / fxr).toFixed(2)} $</span>` : ''}</span></div>
+        <div class="phs">${chg(h.change_bps, true, true)}${spark(h.series, 150, 56, '#dbefa9')}</div></div>
+      <span class="pf">مؤشر ${esc(m.name)}: <b class="num">${m.index?.toFixed(2) ?? '—'}</b> (أساس 100) ${chg(m.change_bps, false, true)}</span></section>
+    ${seg}${secs}
+    ${cmp.length > 1 ? `<section class="sec"><h2>${esc(h.name)} في الأسواق</h2><div class="card plist">${cmp.map((c) => `<div class="pr"><div class="pn"><b>${esc(c.m.name)}</b><small>لكل ${esc(c.i.unit)}</small></div><div class="ps">${spark(c.i.series, 84, 30, sparkColor(c.i.change_bps))}</div><div class="pv"><b><span class="num">${nf.format(c.i.price)}</span> ل.س</b>${chg(c.i.change_bps)}</div></div>`).join('')}</div></section>` : ''}
+    <div class="row">${typeof waBtn === 'function' ? waBtn(`https://wa.me/?text=${encodeURIComponent(bulShare(m))}`, 'أرسل النشرة على واتساب', 'btn') : `<a class="btn" href="https://wa.me/?text=${encodeURIComponent(bulShare(m))}" target="_blank" rel="noopener">أرسل النشرة على واتساب</a>`}</div>
+    <p class="small muted" style="margin:0">${demo ? 'هذه أسعار تجريبية للعرض، ليست من السوق. ' : ''}الأسعار بالليرة السورية، تضعها إدارة حصاد البلد كل يوم حسب سعر الصرف. التغير محسوب عن النشرة السابقة، ومؤشر السوق يبدأ من 100. النشرة للاستئناس، والسعر يتحدد بين البائع والمشتري.</p>`;
 };
 
 V.home = async () => {
@@ -1268,6 +1283,7 @@ document.addEventListener('submit', (e) => { const f = e.target.closest('form[da
 
 const ACTS = {
   bulCat: (k) => { S.bulCat = k; route(); },
+  bulMarket: (k) => { S.bulMarket = +k; S.bulCat = 'all'; route(); },
   bulMarketToggle: (id, el) => run(() => api('POST', `/api/admin/bulletin/markets/${id}`, { active: el.dataset.on === '1' }), el.dataset.on === '1' ? 'ظهر السوق في النشرة.' : 'أُخفي السوق من النشرة.'),
   bulItemToggle: (id, el) => run(() => api('POST', `/api/admin/bulletin/items/${id}`, { active: el.dataset.on === '1' }), el.dataset.on === '1' ? 'ظهر الصنف.' : 'أُخفي الصنف.'),
   bulItemDel: (id) => { if (confirm('احذف الصنف من النشرة نهائيًا مع سجل أسعاره؟')) run(() => api('POST', `/api/admin/bulletin/items/${id}/delete`), 'حُذف الصنف.'); },

@@ -339,7 +339,7 @@ export function bulletin(db, { all: withHidden = false } = {}) {
     const its = items.filter((i) => i.market_id === m.id).map((i) => {
       if (i.active && (updated == null || i.updated_at > updated)) updated = i.updated_at;
       return { id: i.id, name: i.name, category: i.category, cat_name: BULLETIN_CATS[i.category], unit: i.unit, price: i.price, prev_price: i.prev_price,
-        change_bps: pctBps(i.price, i.prev_price), active: !!i.active, updated_at: i.updated_at, by_name: withHidden ? i.by_name : undefined };
+        change_bps: pctBps(i.price, i.prev_price), active: !!i.active, updated_at: i.updated_at, series: all(db, 'SELECT price FROM bulletin_prices WHERE item_id=? ORDER BY at DESC, id DESC LIMIT 14', i.id).map((r) => r.price).reverse(), by_name: withHidden ? i.by_name : undefined };
     });
     const live = its.filter((i) => i.active);
     const base = new Map(items.map((i) => [i.id, i.base_price]));

@@ -184,6 +184,9 @@ export function seed(db, now) {
       [mF, 'علف كبسة', 'feed', 'طن', 3_600_000, 3_700_000], [mF, 'شعير', 'grain', 'طن', 3_300_000, 3_350_000], [mF, 'قمح', 'grain', 'طن', 4_000_000, 4_100_000]];
     const ids = rows.map(([market_id, name, category, unit, price]) => d.addBulletinItem(db, ops, { market_id, name, category, unit, price }, now - DAY - 6 * H).id);
     d.setBulletinPrices(db, ops, rows.map((r, i) => ({ id: ids[i], price: r[5] })), now - 2 * H);
+    // سجل تجريبي لأسبوعين قبل نشرة أمس، ليظهر الرسم الصغير لحركة السعر (تذبذب ثابت محسوب، ليس من السوق)
+    const hist = db.prepare('INSERT INTO bulletin_prices (item_id,price,set_by,at) VALUES (?,?,?,?)');
+    rows.forEach((r, i) => { for (let k = 12; k >= 1; k--) hist.run(ids[i], Math.round(r[4] * (1 + (Math.sin(k * 0.55 + i) * 0.025) - k * 0.002) / 500) * 500, ops.id, now - DAY - 6 * H - k * DAY); });
   }
 
   // أمر تعبئة العلف من النموذج السابق: ١٬٠٠٠ كغ في أكياس ٢٠ كغ، أُنتج منها ٤٠٠ كغ
