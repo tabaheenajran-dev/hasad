@@ -121,14 +121,15 @@ setInterval(tick, 1000);
 const phone = matchMedia('(max-width: 860px)'); // صفحة الإدارة للكمبيوتر فقط
 phone.addEventListener('change', () => { if ((location.hash || '') === '#/admin') route(); });
 const NAV = [
-  ['السوق', [['#/', 'الرئيسية', 'home'], ['#/auctions', 'السوق والمزادات', 'gavel'], ['#/livestock', 'المواشي', 'sheep'], ['#/oil', 'زيت الزيتون', 'oil'], ['#/opps', 'فرص الحصص', 'shares'], ['#/record', 'سجل الأداء', 'chart'], ['#/mine', 'حصصي', 'slip'], ['#/requests', 'طلبات الشراء', 'slip'], ['#/urgent', 'بيع مستعجل', 'truck'], ['#/feed', 'مراكز العلف والحبوب', 'feed'], ['#/prices', 'نشرة الأسعار', 'chart'], ]],
+  ['السوق', [['#/', 'الرئيسية', 'home'], ['#/auctions', 'السوق والمزادات', 'gavel'], ['#/livestock', 'المواشي', 'sheep'], ['#/oil', 'زيت الزيتون', 'oil'], ['#/opps', 'فرص الحصص', 'shares'], ['#/record', 'سجل الأداء', 'chart'], ['#/mine', 'حصصي', 'slip'], ['#/requests', 'طلبات الشراء', 'slip'], ['#/urgent', 'بيع مستعجل', 'truck'], ['#/feed', 'مراكز العلف والحبوب', 'feed'], ['#/feed/mix', 'حاسبة خلطة العلف', 'feed'], ['#/prices', 'نشرة الأسعار', 'chart'], ]],
   ['التشغيل', [['#/supply', 'توريد المنصة', 'truck'], ['#/ops', 'أكمل الشحنة', 'board'], ['#/make', 'التصنيع والتعبئة', 'factory'], ['#/admin', 'الإدارة والتسويات', 'shield'], ['#/support', 'خدمة العملاء', 'slip']], true],
   ['قريبًا', [['#/veg', 'سوق الخضار', 'leaf'], ['#/fruits', 'سوق الفواكه والثمار', 'fruit'], ['#/export', 'التصدير', 'ship']]],
   ['تعرّف', [['#/site', 'موقع المنصة', 'home'], ['#/scenario', 'سيناريو التطبيق', 'route'], ['#/staff', 'دخول الموظفين', 'shield']]],
 ];
 function chrome() {
   const h = location.hash || '#/';
-  const on = (href) => (href === '#/' ? h === '#/' : h.startsWith(href)) ? 'on' : '';
+  const hrefs = NAV.flatMap(([, l]) => l.map(([x]) => x)).filter((x) => x !== '#/' && h.startsWith(x)), act = hrefs.sort((a, b) => b.length - a.length)[0];
+  const on = (href) => (href === '#/' ? h === '#/' : href === act) ? 'on' : '';
   const groups = NAV.filter(([, , staff]) => !staff || isStaff());
   const glyph = ic;
   $('#nav').innerHTML = groups.map(([g, links]) => `<p class="navlabel">${g}</p>` + links.map(([href, t, i]) => `<a class="nav-button ${on(href)}" href="${href}">${glyph(i)}${t}</a>`).join('')).join('');
@@ -1799,6 +1800,37 @@ V.register = async () => {
   <form class="card row" data-form="loginPhone"><b>عندك حساب؟</b><input name="phone" type="tel" inputmode="tel" required placeholder="رقم الجوال" dir="ltr" style="width:200px;text-align:right" aria-label="رقم الجوال"><button class="btn ghost">أرسل رمز الدخول</button></form>`;
 };
 
+// ===== حاسبة خلطة العلف للمربي =====
+const MIX_GOALS = [['fatten', 'تسمين خراف', 'زيادة الوزن للبيع'], ['maint', 'صيانة', 'نعاج جافة أو كباش'], ['preg', 'نعاج حوامل', 'آخر ٦ أسابيع'], ['lact', 'نعاج مرضعة', 'إدرار الحليب']];
+const MIX_COLORS = ['#235641', '#b57a12', '#8fae6d', '#4d7a60', '#d2a54a', '#2f6f8f', '#9aa79f'];
+const mixLoad = () => { try { return JSON.parse(localStorage.getItem('bzMix') || 'null'); } catch { return null; } };
+V.feedMix = async () => {
+  const centers = (await api('GET', '/api/feed/centers')).filter((c) => c.stock.length);
+  const last = S.mixIn || mixLoad() || { goal: 'fatten', heads: 30, age_months: 4, weight_kg: '', center_id: centers[0]?.id };
+  const r = S.mixOut;
+  const form = `<form class="card mixf" data-form="feedMix">
+    <fieldset class="mixg"><legend>ماذا تطعم؟</legend>${MIX_GOALS.map(([k, t, d]) => `<label class="${last.goal === k ? 'on' : ''}"><input type="radio" name="goal" value="${k}" ${last.goal === k ? 'checked' : ''}><b>${t}</b><span>${d}</span></label>`).join('')}</fieldset>
+    <div class="mixr"><label>عدد الرؤوس<input name="heads" type="number" min="1" max="5000" value="${last.heads}" required></label>
+      <label>العمر بالأشهر<input name="age_months" type="number" min="1" max="119" value="${last.age_months ?? ''}"></label>
+      <label>متوسط الوزن (كغ)<input name="weight_kg" type="number" min="10" max="150" step="0.5" value="${last.weight_kg ?? ''}" placeholder="يُقدَّر من العمر"></label>
+      <label>من أي مركز تشتري؟<select name="center_id">${centers.map((c) => `<option value="${c.id}" ${+last.center_id === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label></div>
+    <button class="btn">احسب الخلطة</button><p class="small muted" style="margin:0">للأغنام. إن عرفت الوزن فاكتبه، وإلا قدّرناه من عمر خروف العواس.</p></form>`;
+  const out = !r ? `<div class="card mixe"><b>اكتب بيانات قطيعك واضغط «احسب الخلطة».</b><span>نختار لك أرخص خلطة من أصناف المركز تلبي حاجة القطيع من البروتين والطاقة والعلف الخشن، ونحسب كميات الأسبوع بالأكياس وتكلفتها.</span></div>` : (() => {
+    const bar = (t, got, need, unit, min) => { const ok = got >= need - 0.3; return `<div class="mixn"><span>${t}</span><div class="mixn-b"><i style="width:${Math.min(100, (got / (need * 1.3)) * 100)}%" class="${ok ? 'ok' : 'low'}"></i><em style="inset-inline-start:${(1 / 1.3) * 100}%" title="المطلوب"></em></div><b class="num" dir="ltr">${got}${unit}</b><small>${min ? 'الحد الأدنى' : 'المطلوب'} <span class="num" dir="ltr">${need}${unit}</span></small></div>`; };
+    return `<section class="card mixo" aria-live="polite"><div class="row between" style="flex-wrap:wrap;gap:8px"><div><h2>خلطة ${esc(r.goal_name)}</h2><p class="muted" style="margin:2px 0 0"><span class="num">${r.heads}</span> رأسًا بوزن نحو <span class="num">${r.weight_kg}</span> كغ، من ${esc(r.center.name)}. الهدف: ${esc(r.target)}.</p></div>${r.got.ok ? '<span class="tag ok">الخلطة تلبي الاحتياج</span>' : '<span class="tag warn">أقل من الاحتياج</span>'}</div>
+      <div class="mixk"><div><span>للرأس يوميًا</span><b class="num">${r.per_head_day_kg}</b><small>كغ علف كما هو</small></div><div><span>تكلفة الرأس يوميًا</span><b>${money(r.per_head_day_cost)}</b></div><div><span>تكلفة القطيع أسبوعيًا</span><b>${money(r.week_cost)}</b><small>شراء بالأكياس الكاملة ${moneyShort(r.packs_cost)}</small></div></div>
+      <div class="mixbar" role="img" aria-label="نسب الخلطة">${r.lines.map((l, i) => `<i style="width:${l.share_pct}%;background:${MIX_COLORS[i % 7]}" title="${esc(l.product)} ${l.share_pct}%"></i>`).join('')}</div>
+      <div class="scroll"><table class="mixt"><tr><th>الصنف</th><th>من الخلطة</th><th>للرأس يوميًا</th><th>للقطيع أسبوعيًا</th><th>تشتري</th><th>التكلفة</th></tr>
+        ${r.lines.map((l, i) => `<tr><td><i class="mixdot" style="background:${MIX_COLORS[i % 7]}"></i>${esc(l.product)}${l.own ? ' <span class="tag warn">من عندك</span>' : ''}</td><td><span class="num">${l.share_pct}%</span></td><td><span><span class="num">${l.per_head_day_kg}</span> كغ</span></td><td><span><span class="num">${nf.format(l.week_kg)}</span> كغ</span></td>
+          <td>${l.packs ? `<span><span class="num">${l.packs}</span> ${l.unit === 'ton' ? 'طن' : `كيس ${l.pack_kg} كغ`}</span>${l.available != null && l.packs > l.available ? ' <span class="tag warn">المتاح أقل</span>' : ''}` : '—'}</td><td>${l.own ? '—' : money(l.week_cost, l.currency)}</td></tr>`).join('')}</table></div>
+      <h3 class="fh3">ما تعطيه الخلطة مقابل حاجة القطيع</h3><div class="mixns">${bar('البروتين الخام', r.got.cp, r.need.cp, '%')}${bar('الطاقة (المركبات المهضومة)', r.got.tdn, r.need.tdn, '%')}${bar('العلف الخشن', r.got.rough, r.need.rough_min, '%', true)}</div>
+      <p class="small muted" style="margin:6px 0 0">النسب من المادة الجافة. يحتاج الرأس نحو <span class="num">${r.need.dmi_kg}</span> كغ مادة جافة يوميًا.</p>
+      <ul class="mixnotes">${r.notes.map((n) => `<li>${esc(n)}</li>`).join('')}</ul>
+      <div class="row" style="gap:8px;flex-wrap:wrap">${S.me ? (r.lines.some((l) => l.packs && l.stock_id) ? '<button type="button" class="btn" data-act="mixReserve">احجز كميات الأسبوع من المركز</button>' : '') : needLogin('سجّل الدخول لتحجز الكميات')}<button type="button" class="btn ghost" data-act="print">اطبع الخلطة</button></div></section>`; })();
+  return `<div class="head"><div><h1>حاسبة خلطة العلف</h1><p class="lead">عدد رؤوسك وعمرها وهدفك، فنعطيك أرخص خلطة من أصناف المركز وكمية الأسبوع وتكلفتها.</p></div><a class="btn ghost" href="#/feed">مراكز العلف</a></div>
+    <div class="mixgrid">${form}${out}</div>`;
+};
+
 V.feed = async () => {
   const seller = ['feed_trader', 'grain_trader'].includes(S.me?.account_type);
   const sees = can('admin', 'accountant', 'ops') || seller;
@@ -1830,7 +1862,7 @@ V.feed = async () => {
   const mine = (o) => `<tr><td class="num">${o.id}</td><td><b>${esc(o.product)}</b>، ${packOf(o)}<div class="small muted">${esc(o.center)}، الاستلام من مركز التجميع${isStaff() || o.at_my_center ? `، الحاجز ${esc(o.buyer)}` : ''}</div></td>
     <td><span class="num">${o.bags}</span> ${unitOf(o)}</td><td><b>${money(o.total, o.currency)}</b><div class="small muted">يُدفع في مركز التجميع عند الاستلام</div></td><td>${tag(FEED_ST[o.status])}${o.status === 'reserved' && o.expires_at ? `<div class="small muted">يُستلم خلال ${countdown(o.expires_at)}</div>` : ''}</td>
     <td class="row">${o.status === 'picked_up' ? `<a class="btn sm ghost" href="#/print/order/${o.id}">الإيصال</a>` : ''}${o.status === 'reserved' && staffStock ? `<button class="btn sm" data-act="feedPicked" data-id="${o.id}">سُلِّم ودُفع</button>` : ''}${o.status === 'reserved' && (o.user_id === S.me.id || can('admin', 'ops') || o.at_my_center) ? `<button class="btn sm danger" data-act="feedCancel" data-id="${o.id}">ألغِ الحجز</button>` : ''}</td></tr>`;
-  return `<div class="head"><div><h1>مراكز العلف والحبوب</h1><p class="lead">أصناف البيزار وتجار العلف والحبوب المستقلين وأسعارها، بالكيس أو بالطن. احجز كميتك، واستلمها وادفع في مركز التجميع خلال <span class="num">${cfg.hold_hours}</span> ساعة من الحجز.</p></div><a class="btn ghost" href="#/supply">طلب توريد كبير</a></div>
+  return `<div class="head"><div><h1>مراكز العلف والحبوب</h1><p class="lead">أصناف البيزار وتجار العلف والحبوب المستقلين وأسعارها، بالكيس أو بالطن. احجز كميتك، واستلمها وادفع في مركز التجميع خلال <span class="num">${cfg.hold_hours}</span> ساعة من الحجز.</p></div><div class="row" style="gap:8px"><a class="btn" href="#/feed/mix">احسب خلطة قطيعك</a><a class="btn ghost" href="#/supply">طلب توريد كبير</a></div></div>
     <div class="row">${[['all', 'الكل'], ['feed', 'الأعلاف'], ['grain', 'الحبوب']].map(([k, t]) => `<button type="button" class="chip ${fc === k ? 'on' : ''}" data-act="feedCat" data-id="${k}">${t}</button>`).join('')}</div>
     <div class="grid">${centers.map(center).join('') || '<div class="card empty">لا أصناف في هذا القسم بعد.</div>'}</div>
     ${can('admin', 'ops') || seller ? `<details class="card"><summary><b>${seller ? 'افتح مخزونك في مركز التجميع' : 'أضف مركز بيع جديدًا'}</b></summary><form class="f" data-form="feedCenter" style="margin-top:12px"><label>اسم المركز<input name="name" maxlength="80" required></label><label>الموقع<input name="location" maxlength="120" required></label><label>أوقات العمل<input name="hours" maxlength="80"></label><div class="full"><button class="btn">أضف المركز</button></div></form></details>` : ''}
@@ -2137,6 +2169,7 @@ async function route() {
   else if (h === '/supply') view = isStaff() ? V.supply() : V.requests(); // للمستخدم صفحة طلب واحدة؛ توريد المنصة للموظفين
   else if (h === '/admin') view = V.admin();
   else if (h === '/feed') view = V.feed();
+  else if (h === '/feed/mix') view = V.feedMix();
   else if (h === '/register') view = V.register();
   else if (h === '/staff') view = V.staff();
   else if (h === '/urgent') view = V.urgent();
@@ -2183,6 +2216,7 @@ function previewShares() {
 }
 document.addEventListener('input', (e) => {
   if (e.target.closest('form[data-form="reserve"]')) previewShares();
+  { const mf = e.target.closest('form[data-form="feedMix"]'); if (mf) mf.querySelectorAll('.mixg label').forEach((l) => l.classList.toggle('on', l.querySelector('input').checked)); }
   { const pf = e.target.closest('form[data-form="promoCalc"]'); if (pf) { promoCalc(pf); pf.querySelectorAll('.gc-models .chip').forEach((c) => c.classList.toggle('on', c.querySelector('input').checked)); } }
   const bf = e.target.closest('form[data-form="buy"]'); if (bf && bf.dataset.basis !== 'lot') $('#buyTotal').innerHTML = money(Math.round(+bf.dataset.price * (parseFloat(bf.q.value) || 0)), bf.dataset.cur);
   const ff = e.target.closest('form[data-form="feedReserve"]'); if (ff) $('[data-feed-total]', ff).innerHTML = money((parseInt(ff.bags.value, 10) || 0) * +ff.dataset.price, ff.dataset.cur);
@@ -2245,6 +2279,8 @@ const FORMS = {
   fatFeed: (f) => { f.dataset.idem ||= uuid(); return run(() => api('POST', `/api/opportunities/${f.dataset.id}/feed`, { kg: +f.kg.value, cost: f.cost.value ? toMinor(f.cost.value) : null, note: f.note.value, idem: f.dataset.idem }), 'سُجّل العلف.'); },
   fatDeath: (f) => { if (!confirm('تسجيل النفوق يُبلغ كل المشاركين ويطبّق قاعدة التعويض. متابعة؟')) return; f.dataset.idem ||= uuid(); return run(() => api('POST', `/api/opportunities/${f.dataset.id}/deaths`, { heads: +f.heads.value, cause: f.cause.value, vet_name: f.vet_name.value, tags: f.tags.value, salvage: f.salvage.value ? toMinor(f.salvage.value) : null, idem: f.dataset.idem }), 'سُجّل النفوق وأُبلغ المشاركون.'); },
   fatIns: (f) => run(() => api('POST', `/api/opp-credits/${f.dataset.id}/receive`, { amount: toMinor(f.amount.value) }), 'سُجّل استلام تعويض التأمين.'),
+  feedMix: (f) => run(async () => { const b = { goal: f.goal.value, heads: +f.heads.value, age_months: f.age_months.value, weight_kg: f.weight_kg.value, center_id: +f.center_id.value };
+    S.mixIn = b; try { localStorage.setItem('bzMix', JSON.stringify(b)); } catch {} S.mixOut = await api('POST', '/api/feed/mix', b); route(); }, null, () => {}),
   stratNew: (f) => run(() => api('POST', `/api/opportunities/${f.dataset.id}/strategies`, { label: f.label.value, description: f.description.value, hold_days: f.hold_days.value ? +f.hold_days.value : null,
     est_sale: Math.round(parseFloat(f.est_sale.value) * 100), est_expenses: Math.round(parseFloat(f.est_expenses.value) * 100), is_default: f.is_default.checked }), 'أُضيفت الخطة.'),
   oppLink: (f) => run(() => api('POST', `/api/opportunities/${f.dataset.id}/price-link`, f.item.value ? { bulletin_item_id: +f.item.value, value_units_milli: Math.round(parseFloat(f.units.value) * 1000) } : { bulletin_item_id: null }), 'حُفظ الربط بالنشرة.'),
@@ -2354,6 +2390,8 @@ document.addEventListener('submit', (e) => { const f = e.target.closest('form[da
 document.addEventListener('click', (e) => { document.querySelectorAll('details.smore[open]').forEach((d) => { if (!d.contains(e.target) || e.target.closest('.smenu a')) d.open = false; }); });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') document.querySelectorAll('details.smore[open]').forEach((d) => { d.open = false; d.querySelector('summary').focus(); }); });
 const ACTS = {
+  mixReserve: () => { const r = S.mixOut, ls = r.lines.filter((l) => l.packs && l.stock_id); if (!confirm(`حجز ${ls.map((l) => `${l.packs} ${l.unit === 'ton' ? 'طن' : 'كيس'} ${l.product}`).join('، ')} من ${r.center.name}؟ تدفع عند الاستلام.`)) return;
+    return run(async () => { for (const l of ls) await api('POST', `/api/feed/stock/${l.stock_id}/reserve`, { bags: Math.min(l.packs, l.available), idem: uuid() }); }, 'حُجزت كميات الأسبوع. استلمها من المركز وادفع هناك.', () => { location.hash = '#/feed'; }); },
   webF: (id) => { const [k, v] = id.split(':'); S.wf[k] = k === 'm' ? +v : v; route(); },
   promoHead: (id, b) => { const on = !b.classList.contains('on'); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); promoPickSync(); },
   oppCat: (id) => { S.oppCat = id; route(); },

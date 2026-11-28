@@ -212,6 +212,8 @@ export function seed(db, now, opts = {}) {
     [c4, 'قمح طري', 'ton', 1000, 290_00, 12], [c4, 'شعير حب', 'bag', 50, 12_50, 150],
   ]) d.stockFeed(db, wh, { center_id, product, category: 'grain', unit, bag_kg, price, add_bags, currency: 'USD' }, now - DAY);
   d.reserveFeed(db, yusuf, 1, 12, k('feed-y1'), now - 5 * H);
+  // مكمّل بروتين وعلف خشن في مركز حصاد البلد، لتكتمل خلطات حاسبة العلف
+  for (const [product, bag_kg, price, add_bags] of [['كسبة صويا', 50, 27_00, 60], ['تبن مكبوس', 20, 4_25, 150]]) d.stockFeed(db, wh, { center_id: c1, product, bag_kg, price, add_bags, currency: 'USD' }, now - DAY);
   // بيع من مخزون التاجر استُلم في مركز التجميع، ليظهر مستحق التاجر بعد خصم النسبة
   const tibn = db.prepare("SELECT id FROM feed_stock WHERE center_id=? AND product='تبن مكبوس'").get(c2).id;
   d.setFeedOrder(db, wh, d.reserveFeed(db, maher, tibn, 50, k('feed-m1'), now - DAY).id, 'picked_up', now - 20 * H);

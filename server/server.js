@@ -13,6 +13,7 @@ import { makeCodeSender } from './otp.js';
 import { withValue, portfolioSummary, toggleWatch, isWatching, reviewReservation, getShareReceipt, shareStatement } from './stake.js';
 import { SOON_SCHEMA, joinWaitlist, waitlist } from './soon.js';
 import * as FAT from './fatten.js';
+import { feedMix } from './feedmix.js';
 import { OPPX_SCHEMA, listExtras, pageExtras, addStrategy, removeStrategy } from './oppx.js';
 import { CERT_SCHEMA, shareCertificate, verifyCertificate, assetDocument } from './certs.js';
 import { PROOF_SCHEMA, addProof, proofSlot, proofSlotFor, proofMagicOk, addProofFile, proofByFile, removeProof, listProofs, trackRecord } from './proof.js';
@@ -349,6 +350,7 @@ export function createApp(db, { clock = () => Date.now(), uploads = process.env.
     ['GET', /^\/api\/feed\/centers$/, () => d.listFeedCenters(db)],
     ['POST', /^\/api\/feed\/centers$/, ({ user, b, now }) => ({ id: d.createFeedCenter(db, user, b, now) })],
     ['POST', /^\/api\/feed\/stock$/, ({ user, b, now }) => d.stockFeed(db, user, b, now)],
+    ['POST', /^\/api\/feed\/mix$/, ({ b }) => feedMix(db, b)],
     ['POST', /^\/api\/feed\/stock\/(\d+)\/reserve$/, ({ user, m, b, now }) => d.reserveFeed(db, user, +m[1], b.bags, b.idem, now)],
     ['GET', /^\/api\/feed\/commissions$/, ({ user }) => ({ ...d.feedSettings(db), centers: d.feedCommissions(db, user) })],
     ['GET', /^\/api\/feed\/settings$/, () => d.feedSettings(db)],
