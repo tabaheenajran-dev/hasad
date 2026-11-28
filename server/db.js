@@ -539,6 +539,9 @@ CREATE TABLE IF NOT EXISTS order_files (
     shares INTEGER NOT NULL, price INTEGER NOT NULL, fee INTEGER NOT NULL, idem_key TEXT NOT NULL, created_at INTEGER NOT NULL, UNIQUE (buyer_id, idem_key));
   CREATE TABLE IF NOT EXISTS invest_plans (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, amount INTEGER NOT NULL CHECK (amount > 0), day INTEGER NOT NULL CHECK (day BETWEEN 1 AND 28),
     kind TEXT NOT NULL DEFAULT 'any', status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','paused','deleted')), last_month TEXT, last_note TEXT, created_at INTEGER NOT NULL);`);
+  // رؤوس المواشي برقم الأذن (يحتاجها الشراء من أول تشغيل، فتُنشأ هنا)
+  db.exec(`CREATE TABLE IF NOT EXISTS listing_heads (id INTEGER PRIMARY KEY, auction_id INTEGER NOT NULL REFERENCES auctions(id), tag TEXT NOT NULL, weight_g INTEGER, note TEXT, photo TEXT, mime TEXT,
+    order_id INTEGER REFERENCES orders(id), created_at INTEGER NOT NULL, UNIQUE (auction_id, tag)); CREATE INDEX IF NOT EXISTS listing_heads_order ON listing_heads(order_id);`);
   db.exec('CREATE TABLE IF NOT EXISTS opp_watch (user_id INTEGER NOT NULL, opportunity_id INTEGER NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY (user_id, opportunity_id))');
   const fc = db.prepare('PRAGMA table_info(feed_centers)').all().map((c) => c.name);
   for (const [c, t] of [['open_24h', 'INTEGER NOT NULL DEFAULT 1'], ['open_from', 'TEXT'], ['open_to', 'TEXT']]) if (!fc.includes(c)) db.exec(`ALTER TABLE feed_centers ADD COLUMN ${c} ${t}`);

@@ -381,6 +381,13 @@ export function seed(db, now, opts = {}) {
     proof(done, 'sale', 'البيع والتسليم', 'بيع بالمزاد بسعر 226 $ للطن.', t + 10 * DAY + 2 * H);
   }
 
+  // رؤوس مسجّلة بأرقام أذنها في أول عرض مواشٍ بسعر ثابت للرأس، ليختار المشتري رؤوسه
+  {
+    const la = db.prepare("SELECT * FROM auctions WHERE category='livestock' AND mode='fixed' AND price_basis='head' AND status='open' ORDER BY id LIMIT 1").get();
+    if (la) { const ins = db.prepare('INSERT OR IGNORE INTO listing_heads (auction_id,tag,weight_g,note,created_at) VALUES (?,?,?,?,?)');
+      for (let i = 0; i < (la.quantity_milli - la.sold_milli) / 1000; i++) ins.run(la.id, String(201 + i), (la.avg_weight_kg || 42) * 1000 + ((i * 37) % 9 - 4) * 1000, i % 5 === 0 ? 'ذكر' : null, now); }
+  }
+
   // أمر تعبئة العلف من النموذج السابق: ١٬٠٠٠ كغ في أكياس ٢٠ كغ، أُنتج منها ٤٠٠ كغ
   db.prepare('INSERT INTO production_orders (id,title,bom,planned_kg,bag_kg,made_kg) VALUES (1,?,?,1000,20,400)').run('أمر تعبئة العلف', '١٬٠٠٠ كغ علف و٥٠ عبوة فارغة');
 }
