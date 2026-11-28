@@ -1,4 +1,5 @@
 // بيانات تجريبية عربية. كل الأسعار والأرصدة هنا افتراضية للتجربة، وليست أسعار سوق.
+import * as SAL from './salam.js';
 import * as FAT from './fatten.js';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
@@ -295,6 +296,14 @@ export function seed(db, now, opts = {}) {
     // الفرصتان المفتوحتان للاشتراك مرتبطتان أيضًا: الشعير بالطن، والقطيع بالكيلو القائم
     d.linkOpportunityPrice(db, admin, barley, { bulletin_item_id: item('شعير').id, value_units_milli: 20_000 }, now);
     d.linkOpportunityPrice(db, admin, flock, { bulletin_item_id: item('خروف عواس').id, value_units_milli: 24 * 45 * 1000 }, now);
+    // تمويل مزارع بالسلم: قمح قاسٍ يُسلَّم في حزيران، وطلب تمويل جديد من مزارع
+    { const wheat = item('قمح'), est = Math.round((wheat.price * 100) / (rate / 100));
+      const sl = SAL.createSalam(db, admin, { crop: 'قمح قاسٍ', qty_tons: 20, unit_price: 250_00, est_sale_unit: est, farmer_name: 'أبو محمود العلي', village: 'قرية الحمرا، ريف منبج', area_dunum: 60, yield_kg_dunum: 400,
+        grade: 'قمح قاسٍ، رطوبة لا تزيد على 12٪، شوائب لا تزيد على 2٪، وزن الهكتوليتر 78 كغ على الأقل', delivery_from: now + 190 * DAY, delivery_to: now + 215 * DAY, delivery_place: 'مركز حصاد البلد، منبج',
+        uses: [['بذار محسّن', 1_400_00], ['سماد يوريا وسوبر فوسفات', 1_700_00], ['حراثة وبذر', 900_00], ['ري تكميلي', 1_000_00]], guarantee_kind: 'guarantor', guarantee_note: 'كفيل: تاجر حبوب معروف في منبج، يلتزم بردّ ثمن أي نقص', funding_deadline: now + 10 * DAY, bulletin_item_id: wheat.id, publish: true }, now - 2 * DAY).id;
+      const r1 = d.reserveShares(db, firas, sl, 12, k('sl-f'), now - DAY); d.confirmReservation(db, firas, r1.id, now - DAY);
+      const r2 = d.reserveShares(db, layla, sl, 8, k('sl-l'), now - 20 * H); d.confirmReservation(db, layla, r2.id, now - 20 * H);
+      SAL.requestFinancing(db, khaled, { village: 'قرية العريمة', crop: 'شعير', area_dunum: 40, yield_kg_dunum: 300, amount: 2_200_00, uses: [['بذار', 700_00], ['سماد', 900_00], ['حراثة', 600_00]], guarantee: 'رهن جرار زراعي', note: 'أرض بعل، أزرع الشعير كل عام.' }, now - 6 * H); }
     db.prepare('INSERT INTO opp_watch (user_id, opportunity_id, created_at) VALUES (?,?,?)').run(layla.id, lambs, now - DAY);
     // سوق الحصص: أبو خالد يعرض 5 من حصصه في الذرة بسعره، والمشتري يرى العرض في صفحة الفرصة
     d.listShares(db, khaled, corn, { shares: 5, price: 90_00 }, now - 3 * H);

@@ -48,6 +48,7 @@ export function listExtras(db, o) {
     cover: cover ? `/proof/${cover}` : null,
     participants: one(db, "SELECT COUNT(DISTINCT user_id) n FROM reservations WHERE opportunity_id=? AND status='confirmed'", o.id).n,
     discount_bps: marketDiscount(db, o)?.discount_bps ?? null,
+    salam: !!one(db, 'SELECT 1 FROM salam_terms WHERE opportunity_id=?', o.id),
     exp_return_bps: def ? def.return_bps : null, hold_days: def?.hold_days ?? actualDays(db, o),
   };
 }

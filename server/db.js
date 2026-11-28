@@ -546,6 +546,17 @@ CREATE TABLE IF NOT EXISTS order_files (
     CREATE TABLE IF NOT EXISTS opp_deaths (id INTEGER PRIMARY KEY, opportunity_id INTEGER NOT NULL REFERENCES opportunities(id), heads INTEGER NOT NULL CHECK (heads > 0), weight_g INTEGER, cause TEXT NOT NULL, vet_name TEXT NOT NULL, tags TEXT, at INTEGER NOT NULL, by_id INTEGER, idem_key TEXT NOT NULL, UNIQUE (opportunity_id, idem_key));
     CREATE TABLE IF NOT EXISTS opp_credits (id INTEGER PRIMARY KEY, opportunity_id INTEGER NOT NULL REFERENCES opportunities(id), death_id INTEGER, source TEXT NOT NULL CHECK (source IN ('operator','insurance','salvage')),
       label TEXT NOT NULL, amount INTEGER NOT NULL CHECK (amount >= 0), status TEXT NOT NULL DEFAULT 'received' CHECK (status IN ('pending','received')), created_at INTEGER NOT NULL, received_at INTEGER);`);
+  db.exec(`CREATE TABLE IF NOT EXISTS opp_strategies (id INTEGER PRIMARY KEY, opportunity_id INTEGER NOT NULL REFERENCES opportunities(id), label TEXT NOT NULL, description TEXT,
+    hold_days INTEGER, est_sale INTEGER NOT NULL, est_expenses INTEGER NOT NULL, is_default INTEGER NOT NULL DEFAULT 0, sort INTEGER NOT NULL DEFAULT 0);`); // خطط البيع (أيضًا في oppx.js)
+  // تمويل المزارعين بالسَّلَم: شروط العقد، وطلبات المزارعين، وتسوية نقص المحصول
+  db.exec(`CREATE TABLE IF NOT EXISTS salam_terms (opportunity_id INTEGER PRIMARY KEY REFERENCES opportunities(id), farmer_name TEXT NOT NULL, farmer_user_id INTEGER, village TEXT, area_dunum REAL, yield_kg_dunum INTEGER,
+      crop TEXT NOT NULL, grade TEXT NOT NULL, unit_price INTEGER NOT NULL, delivery_from INTEGER NOT NULL, delivery_to INTEGER NOT NULL, delivery_place TEXT NOT NULL, uses TEXT NOT NULL DEFAULT '[]',
+      guarantee_kind TEXT NOT NULL CHECK (guarantee_kind IN ('guarantor','pledge','insurance')), guarantee_note TEXT, request_id INTEGER,
+      paid_at INTEGER, delivered_milli INTEGER NOT NULL DEFAULT 0, delivered_at INTEGER, grade_note TEXT, shortfall_milli INTEGER NOT NULL DEFAULT 0);
+    CREATE TABLE IF NOT EXISTS salam_requests (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), village TEXT NOT NULL, crop TEXT NOT NULL, area_dunum REAL NOT NULL, yield_kg_dunum INTEGER,
+      amount INTEGER NOT NULL, uses TEXT NOT NULL DEFAULT '[]', guarantee TEXT, note TEXT, status TEXT NOT NULL DEFAULT 'new' CHECK (status IN ('new','approved','rejected','funded')),
+      review_note TEXT, opportunity_id INTEGER, created_at INTEGER NOT NULL, reviewed_at INTEGER);
+    CREATE TABLE IF NOT EXISTS salam_settle (id INTEGER PRIMARY KEY, opportunity_id INTEGER NOT NULL REFERENCES opportunities(id), label TEXT NOT NULL, amount INTEGER NOT NULL CHECK (amount > 0), idem_key TEXT NOT NULL, created_at INTEGER NOT NULL, UNIQUE (opportunity_id, idem_key));`);
   db.exec('CREATE TABLE IF NOT EXISTS opp_watch (user_id INTEGER NOT NULL, opportunity_id INTEGER NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY (user_id, opportunity_id))');
   const fc = db.prepare('PRAGMA table_info(feed_centers)').all().map((c) => c.name);
   for (const [c, t] of [['open_24h', 'INTEGER NOT NULL DEFAULT 1'], ['open_from', 'TEXT'], ['open_to', 'TEXT']]) if (!fc.includes(c)) db.exec(`ALTER TABLE feed_centers ADD COLUMN ${c} ${t}`);

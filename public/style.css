@@ -966,3 +966,21 @@ body.site .phero{max-width:none}body.site .pcta{max-width:1192px}.pnext a{gap:12
 .mixnotes{margin:14px 0;padding-inline-start:18px;display:grid;gap:6px;font-size:13.5px;color:#40554a;line-height:1.7}
 @media (max-width:900px){.mixgrid{grid-template-columns:1fr}.mixf{position:static}.mixk{grid-template-columns:1fr 1fr}.mixn{grid-template-columns:110px 1fr 56px}}
 @media print{.mixf,.head .btn{display:none!important}.mixgrid{display:block}}
+
+/* تمويل المزارعين بالسلم */
+.oc-salam{position:absolute;top:40px;inset-inline-start:10px;background:#fbf1dc;color:#7a5a00;font-weight:700;font-size:12px;padding:2px 10px;border-radius:999px}
+.slk{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:12px}.slk div{background:#f4f7f2;border-radius:14px;padding:12px 14px;display:grid;gap:2px}.slk span{font-size:12.5px;color:var(--muted)}.slk b{font-size:20px;color:var(--pine)}.slk small{font-size:12px;color:var(--muted)}
+.sldl{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:var(--line);border:1px solid var(--line);border-radius:12px;overflow:hidden;margin:0}.sldl div{background:#fff;padding:10px 12px}.sldl dt{font-size:12px;color:var(--muted)}.sldl dd{margin:0;font-weight:600;font-size:14px}
+.sluses{list-style:none;margin:6px 0 0;padding:0;display:grid;grid-template-columns:1fr 1fr;gap:4px 18px}.sluses li{display:flex;align-items:center;gap:8px;font-size:14px}.sluses li span{flex:1}.sluses i{width:10px;height:10px;border-radius:3px}
+.slrules{display:grid;grid-template-columns:1.6fr 1fr;gap:14px;margin-top:14px}.slrules>div{border-radius:16px;padding:14px 16px}.slrules>div:first-child{border:2px solid var(--pine);background:#fbfdf8}.slrules>div:last-child{background:#fbf1dc}
+.slrules h3{margin:0 0 8px;font-size:16px}.slrules ul{margin:0;padding:0;list-style:none;display:grid;gap:8px}.slrules li{font-size:13.5px;color:#40554a;line-height:1.7}.slrules li b{display:block;color:var(--ink);font-size:14px}
+.slok li{display:flex;gap:8px;align-items:flex-start}.slok li::before{content:"✓";color:var(--green);font-weight:700}
+.farmhero{position:relative;border-radius:22px;overflow:hidden;color:#fff;min-height:300px;display:flex;align-items:flex-end;margin-bottom:16px}.farmhero>img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.farmhero::before{content:"";position:absolute;inset:0;background:linear-gradient(270deg,#142a21f2 0,#142a21b8 50%,#142a2120);z-index:1}.farmhero>div{position:relative;z-index:2;padding:32px;display:grid;gap:10px;max-width:640px}
+.farmhero h1{font-family:var(--display);font-size:clamp(30px,4.4vw,48px);line-height:1.25;margin:0}.farmhero p{margin:0;color:#dfe9dc;line-height:1.8}
+.farmsteps{margin-bottom:16px}.farmgrid{display:grid;grid-template-columns:1.2fr 1fr;gap:16px;align-items:start}.farmgrid:has(>section:only-child){grid-template-columns:1fr}
+.farmf{display:grid;gap:12px}.farmf h2,.farmf h3{margin:0}.farmr{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}.farmr label,.farmf>label{display:grid;gap:4px;font-size:13.5px}
+.farmu{border:1px solid var(--line);border-radius:14px;padding:10px 12px;display:grid;gap:6px;margin:0}.farmu legend{font-weight:700;padding:0 6px}.farmu label{display:grid;grid-template-columns:1fr 120px;gap:8px}.farmu p{margin:0}
+.farmq ul{margin:0;padding-inline-start:18px;display:grid;gap:8px;line-height:1.7;color:#40554a}
+@media (max-width:900px){.slk{grid-template-columns:1fr}.sldl,.sluses,.slrules,.farmgrid{grid-template-columns:1fr}.farmhero>div{padding:22px 18px}}
+.sldl div:last-child:nth-child(odd){grid-column:span 2}.rw-list{list-style:none;margin:0;padding:0;display:grid}.rw-list li{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:9px 0;border-bottom:1px solid var(--line)}.rw-list li>span:first-child{flex:1}

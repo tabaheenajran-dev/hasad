@@ -14,6 +14,7 @@ import { withValue, portfolioSummary, toggleWatch, isWatching, reviewReservation
 import { SOON_SCHEMA, joinWaitlist, waitlist } from './soon.js';
 import * as FAT from './fatten.js';
 import { feedMix } from './feedmix.js';
+import * as SL from './salam.js';
 import { OPPX_SCHEMA, listExtras, pageExtras, addStrategy, removeStrategy } from './oppx.js';
 import { CERT_SCHEMA, shareCertificate, verifyCertificate, assetDocument } from './certs.js';
 import { PROOF_SCHEMA, addProof, proofSlot, proofSlotFor, proofMagicOk, addProofFile, proofByFile, removeProof, listProofs, trackRecord } from './proof.js';
@@ -232,7 +233,7 @@ export function createApp(db, { clock = () => Date.now(), uploads = process.env.
     ['GET', /^\/api\/opportunities\/(\d+)$/, ({ user, m, now }) => {
       const o = d.viewOpportunity(db, +m[1], now);
       if (o.status === 'draft' && !(user && ['admin', 'ops', 'accountant'].includes(user.role))) throw new d.AppError('NOT_FOUND', 'الفرصة غير موجودة', 404);
-      return { ...withValue(db, o, now), ...pageExtras(db, o), fatten: FAT.fattening(db, o.id, now), watching: isWatching(db, user, o.id), my_shares: user ? db.prepare("SELECT COALESCE(SUM(shares),0) n FROM reservations WHERE opportunity_id=? AND user_id=? AND status='confirmed'").get(o.id, user.id).n : 0 };
+      return { ...withValue(db, o, now), ...pageExtras(db, o), fatten: FAT.fattening(db, o.id, now), salam: SL.salamInfo(db, o.id), watching: isWatching(db, user, o.id), my_shares: user ? db.prepare("SELECT COALESCE(SUM(shares),0) n FROM reservations WHERE opportunity_id=? AND user_id=? AND status='confirmed'").get(o.id, user.id).n : 0 };
     }],
     ['POST', /^\/api\/opportunities$/, ({ user, b, now }) => ({ id: d.createOpportunity(db, user, b, now) })],
     ['POST', /^\/api\/opportunities\/(\d+)\/publish$/, ({ user, m, now }) => d.publishOpportunity(db, user, +m[1], now)],
@@ -350,6 +351,13 @@ export function createApp(db, { clock = () => Date.now(), uploads = process.env.
     ['GET', /^\/api\/feed\/centers$/, () => d.listFeedCenters(db)],
     ['POST', /^\/api\/feed\/centers$/, ({ user, b, now }) => ({ id: d.createFeedCenter(db, user, b, now) })],
     ['POST', /^\/api\/feed\/stock$/, ({ user, b, now }) => d.stockFeed(db, user, b, now)],
+    ['POST', /^\/api\/salam\/requests$/, ({ user, b, now }) => SL.requestFinancing(db, user, b, now)],
+    ['GET', /^\/api\/salam\/requests$/, ({ user }) => SL.listRequests(db, user)],
+    ['POST', /^\/api\/salam\/requests\/(\d+)\/review$/, ({ user, m, b, now }) => SL.reviewRequest(db, user, +m[1], b, now)],
+    ['POST', /^\/api\/salam$/, ({ user, b, now }) => SL.createSalam(db, user, b, now)],
+    ['POST', /^\/api\/opportunities\/(\d+)\/salam\/pay$/, ({ user, m, now }) => SL.paySalam(db, user, +m[1], now)],
+    ['POST', /^\/api\/opportunities\/(\d+)\/salam\/deliver$/, ({ user, m, b, now }) => SL.deliverSalam(db, user, +m[1], b, now)],
+    ['POST', /^\/api\/opportunities\/(\d+)\/salam\/settle$/, ({ user, m, b, now }) => SL.settleShortfall(db, user, +m[1], b, now)],
     ['POST', /^\/api\/feed\/mix$/, ({ b }) => feedMix(db, b)],
     ['POST', /^\/api\/feed\/stock\/(\d+)\/reserve$/, ({ user, m, b, now }) => d.reserveFeed(db, user, +m[1], b.bags, b.idem, now)],
     ['GET', /^\/api\/feed\/commissions$/, ({ user }) => ({ ...d.feedSettings(db), centers: d.feedCommissions(db, user) })],

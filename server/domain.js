@@ -26,7 +26,7 @@ export function requireRole(user, group) {
   need(user, 'UNAUTHENTICATED', 'سجّل الدخول أولًا', 401);
   need(ROLE[group].includes(user.role), 'FORBIDDEN', 'لا تملك صلاحية هذا الإجراء', 403);
 }
-const requireUser = (user) => {
+export const requireUser = (user) => {
   need(user, 'UNAUTHENTICATED', 'سجّل الدخول أولًا', 401);
   need(user.role !== 'system', 'FORBIDDEN', 'حساب نظام', 403);
 };
@@ -247,7 +247,8 @@ export function opportunityCash(db, oppId) {
   const raised = confirmedShares(db, oppId) * o.share_price;
   const purchased = !['draft', 'open', 'funded', 'cancelled'].includes(o.status);
   const spent = one(db, 'SELECT COALESCE(SUM(amount),0) n FROM expenses WHERE opportunity_id=?', oppId).n;
-  const credits = one(db, "SELECT COALESCE(SUM(amount),0) n FROM opp_credits WHERE opportunity_id=? AND status='received'", oppId).n; // تعويض نفوق أو ثمن ذبح اضطراري
+  const credits = one(db, "SELECT COALESCE(SUM(amount),0) n FROM opp_credits WHERE opportunity_id=? AND status='received'", oppId).n // تعويض نفوق أو ثمن ذبح اضطراري
+    + one(db, 'SELECT COALESCE(SUM(amount),0) n FROM salam_settle WHERE opportunity_id=?', oppId).n; // ما ردّه المزارع عن نقص محصول السلم
   return raised - (purchased ? o.asset_cost : 0) - spent + (o.sale_amount ?? 0) + credits;
 }
 
@@ -338,7 +339,8 @@ export function distribute(db, actor, oppId, now) {
         { label: 'نصيبك مما بقي من مال الاشتراك بعد شراء الأصل', amount: part(confirmedShares(db, oppId) * o.share_price - o.asset_cost) },
         ...all(db, "SELECT label, amount FROM expenses WHERE opportunity_id=? AND kind='expense' ORDER BY id", oppId).map((e) => ({ label: `نصيبك من مصروف: ${e.label}`, amount: -part(e.amount) })),
         ...all(db, "SELECT amount FROM expenses WHERE opportunity_id=? AND kind='platform_fee'", oppId).map((e) => ({ label: `نصيبك من رسوم المنصة ${o.fee_bps / 100}%`, amount: -part(e.amount) })),
-        ...all(db, "SELECT label, amount FROM opp_credits WHERE opportunity_id=? AND status='received' ORDER BY id", oppId).map((c) => ({ label: `نصيبك من ${c.label}`, amount: part(c.amount) }))];
+        ...all(db, "SELECT label, amount FROM opp_credits WHERE opportunity_id=? AND status='received' ORDER BY id", oppId).map((c) => ({ label: `نصيبك من ${c.label}`, amount: part(c.amount) })),
+        ...all(db, 'SELECT label, amount FROM salam_settle WHERE opportunity_id=? ORDER BY id', oppId).map((c) => ({ label: `نصيبك من ${c.label}`, amount: part(c.amount) }))];
       const diff = r.payout - lines.reduce((t, l) => t + l.amount, 0);
       if (diff) lines.push({ label: 'فرق التقريب (يُوزَّع بالباقي الأكبر حتى لا يضيع قرش)', amount: diff });
       lines.push({ label: `ما دفعته عند المشاركة`, amount: cost, info: true }, { label: r.payout >= cost ? 'ربحك' : 'خسارتك', amount: r.payout - cost, info: true });
