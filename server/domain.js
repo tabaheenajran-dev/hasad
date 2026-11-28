@@ -456,6 +456,7 @@ function insertAuction(db, sellerId, d, status, now) {
   need(d.duration_ms <= (mode === 'fixed' ? 30 : 14) * 24 * 3600 * 1000, 'INVALID', 'مدة العرض طويلة');
   need(d.title && d.category && d.currency && d.unit, 'INVALID', 'بيانات السلعة ناقصة');
   need(['USD', 'SYP'].includes(d.currency), 'INVALID', 'العملة: دولار أو ليرة سورية');
+  need(['grain', 'feed', 'oil', 'livestock', 'sheep', 'meat', 'other'].includes(d.category), 'INVALID', 'اختر صنف السلعة.');
   const r = run(db, `INSERT INTO auctions (seller_id,asset_id,opportunity_id,relisted_from,mode,title,category,quantity_milli,unit,price_basis,
     bag_weight_kg,location,inspection_at,currency,start_price,reserve_price,min_increment,ends_at,status,created_at,species,breed,sex,age_months,avg_weight_kg,health_note,center_id,origin_village_id)
     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
@@ -1551,7 +1552,7 @@ export function removeMedia(db, user, id, now) {
 
 // ───────── البيع المستعجل: يُبلَّغ به أقرب المشترين في المنطقة ─────────
 // المواشي تذهب للجزارين، وغيرها لتجار صنفها. القرب بالمنطقة المسجلة لا بالمسافة: القرية، ثم قرى المركز نفسه، ثم المحافظة
-const URGENT_TARGETS = { livestock: ['butcher'], feed: ['feed_trader'], grain: ['grain_trader'] };
+const URGENT_TARGETS = { livestock: ['butcher'], feed: ['feed_trader'], grain: ['grain_trader'], oil: ['buyer'] }; // زيت الزيتون: يُبلَّغ المشترون
 export const TIER = { 1: 'في القرية نفسها', 2: 'في منطقة المركز نفسه', 3: 'في المحافظة نفسها', 4: 'خارج المنطقة أو لم يحدد منطقته' };
 export function setMyLocation(db, user, d, now) {
   requireUser(user);

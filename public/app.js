@@ -26,6 +26,8 @@ const qty = (milli, unit) => `<span class="num">${nf.format(milli / 1000)}</span
 const toMinor = (v) => Math.round(parseFloat(v) * 100);
 const dt = (ms) => new Date(ms).toLocaleString('ar', { numberingSystem: 'latn', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 const BASIS = { ton: 'للطن', bag: 'للكيس', head: 'للرأس', lot: 'للدفعة كاملة', kg: 'للكيلو قائمًا' };
+// البيع بالعبوة يُسمّى بوحدة البائع: «للتنكة» لزيت الزيتون بدل «للكيس»
+const basisOf = (a) => { const u = String(a.unit || '').trim(); if (a.price_basis !== 'bag' || !u || u === 'كيس') return BASIS[a.price_basis]; return esc(u.startsWith('ال') ? 'ل' + u : 'لل' + u); };
 const IC = {
   search: '<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/>',
   home: '<path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/>',
@@ -44,7 +46,7 @@ const IC = {
   other: '<path d="M4 8l8-4 8 4v8l-8 4-8-4zM4 8l8 4 8-4M12 12v8"/>',
 };
 const ic = (n) => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${IC[n] || IC.other}</svg>`;
-const CAT = { grain: 'الحبوب', livestock: 'المواشي', sheep: 'الأغنام الحية', feed: 'الأعلاف', meat: 'الذبائح', other: 'أخرى' };
+const CAT = { grain: 'الحبوب', livestock: 'المواشي', sheep: 'الأغنام الحية', feed: 'الأعلاف', meat: 'الذبائح', oil: 'زيت الزيتون', other: 'أخرى' };
 const SHIP_UNIT = { grain: 'طن', feed: 'كيس', sheep: 'رأس', meat: 'ذبيحة' };
 const SHIP_DESC = { grain: 'طلب التاجر، دفعات المزارعين، الوزن والفحص.', feed: 'طلبات المربين، حد الشراء الجماعي، توزيع الحصص.', sheep: 'مطابقة القطيع، المعاينة، البيع بالرأس أو بالوزن.', meat: 'طلبات الجزارين، وزن الذبائح، جولة التسليم.' };
 const SHIP_ACT = { grain: 'تسجيل وزن وفحص', feed: 'تسجيل حصة مورد', sheep: 'تسجيل نتيجة المعاينة', meat: 'تسجيل تجهيز الذبائح' };
@@ -137,24 +139,24 @@ function auctionRow(a) {
   const open = a.status === 'open', fixed = a.mode === 'fixed';
   return `<a class="lrow" href="#/auctions/${a.id}">${mark(a.category)}
     <div><h3>${esc(a.title)}</h3><div class="sub">${a.urgent && open ? '<span class="tag warn">مستعجل</span> ' : ''}${fixed ? '<span class="tag info">بيع مباشر</span> ' : ''}${qty(a.quantity_milli, a.unit)}، ${esc(a.location || '')}${a.species ? `<br>${liveLine(a)}` : ''}</div></div>
-    <div><span class="lbl">${fixed ? 'السعر' : a.top_amount ? 'أعلى عرض' : 'سعر البداية'} ${BASIS[a.price_basis]}</span><span class="val">${money(a.top_amount ?? a.start_price, a.currency)}</span>${fxEq(a.top_amount ?? a.start_price, a.currency)}</div>
+    <div><span class="lbl">${fixed ? 'السعر' : a.top_amount ? 'أعلى عرض' : 'سعر البداية'} ${basisOf(a)}</span><span class="val">${money(a.top_amount ?? a.start_price, a.currency)}</span>${fxEq(a.top_amount ?? a.start_price, a.currency)}</div>
     <div class="time">${!open ? tag(A_ST[a.status]) : fixed ? `<span class="lbl">المتاح</span><b>${qty(a.remaining_milli, a.unit)}</b>` : `<span class="lbl">يُغلق خلال</span>${countdown(a.ends_at)}`}</div>
     <span class="go btn sm ${open ? '' : 'ghost'}">${!open ? 'النتيجة' : fixed ? 'اشترِ' : 'زايد'}</span></a>`;
 }
 // تقييم البائع: المتوسط وعدد التقييمات
 const starsOf = (r) => (r?.count ? `<span class="stars" title="${r.avg} من 5"><span aria-hidden="true">★</span> <b class="num">${nf.format(r.avg)}</b> <span class="small muted">(${r.count} تقييم)</span></span>` : '<span class="small muted">لا تقييم بعد</span>');
 // بطاقة العرض على الجوال، كما في الشاشات المعتمدة: العنوان والوصف والوسم، ثم السعر والمدة تحت خط متقطع
-const CAT_TAG = { grain: ['حبوب', 'g'], feed: ['أعلاف', 'f'], livestock: ['مواشٍ', 'l'], sheep: ['مواشٍ', 'l'], meat: ['ذبائح', 'l'], other: ['أخرى', 'g'] };
+const CAT_TAG = { grain: ['حبوب', 'g'], feed: ['أعلاف', 'f'], livestock: ['مواشٍ', 'l'], sheep: ['مواشٍ', 'l'], meat: ['ذبائح', 'l'], oil: ['زيت زيتون', 'o'], other: ['أخرى', 'g'] };
 function mcard(a, extra = '') {
   const open = a.status === 'open', fixed = a.mode === 'fixed', price = a.top_amount ?? a.start_price;
   const tagEl = a.urgent && open ? '<span class="mtag u">مستعجل</span>' : fixed ? '<span class="mtag d">بيع مباشر</span>' : '<span class="mtag a">مزاد</span>';
   return `<a class="mc lrow-s" href="#/auctions/${a.id}"><div class="mc-top"><div class="mc-t"><b>${esc(a.title)}</b><span>${qty(a.quantity_milli, a.unit)}${a.location ? `، ${esc(a.location)}` : ''}${a.species ? `. ${liveLine(a)}` : ''}</span>${extra}</div>${tagEl}</div>
-    <div class="mc-foot"><div><span class="lbl">${fixed ? 'السعر' : a.top_amount ? 'أعلى عرض' : 'سعر البداية'} ${BASIS[a.price_basis]}</span><b class="mprice num">${money(price, a.currency)}</b>${fxEq(price, a.currency)}</div>
+    <div class="mc-foot"><div><span class="lbl">${fixed ? 'السعر' : a.top_amount ? 'أعلى عرض' : 'سعر البداية'} ${basisOf(a)}</span><b class="mprice num">${money(price, a.currency)}</b>${fxEq(price, a.currency)}</div>
     <div class="mc-meta">${!open ? tag(A_ST[a.status]) : fixed ? `<span class="lbl">المتاح</span><b>${qty(a.remaining_milli, a.unit)}</b>` : `<span class="lbl">يُغلق خلال</span><b>${countdown(a.ends_at)}</b>`}</div>
     ${open ? `<span class="mc-go">${fixed ? 'اشترِ' : 'زايد'}</span>` : ''}</div></a>`;
 }
 // بطاقة صغيرة للشبكة ذات العمودين في الرئيسية
-const mtile = (a) => `<a class="mt lrow-s" href="#/auctions/${a.id}"><span class="mtag ${CAT_TAG[a.category]?.[1] || 'g'}">${CAT_TAG[a.category]?.[0] || ''}</span><b>${esc(a.title)}</b><span class="sub">المتاح ${qty(a.remaining_milli, a.unit)}${a.location ? `، ${esc(a.location)}` : ''}</span><span class="mprice"><b class="num">${money(a.start_price, a.currency)}</b> <small>${BASIS[a.price_basis]}</small></span></a>`;
+const mtile = (a) => `<a class="mt lrow-s" href="#/auctions/${a.id}"><span class="mtag ${CAT_TAG[a.category]?.[1] || 'g'}">${CAT_TAG[a.category]?.[0] || ''}</span><b>${esc(a.title)}</b><span class="sub">المتاح ${qty(a.remaining_milli, a.unit)}${a.location ? `، ${esc(a.location)}` : ''}</span><span class="mprice"><b class="num">${money(a.start_price, a.currency)}</b> <small>${basisOf(a)}</small></span></a>`;
 const ledger = (list, empty) => (list.length ? (phone.matches ? `<div class="mlist">${list.map((a) => mcard(a)).join('')}</div>` : `<div class="ledger">${list.map(auctionRow).join('')}</div>`) : `<div class="card empty">${empty}</div>`);
 // حقل الحصص: كل حصة خانة. الأخضر مؤكد، الرملي محجوز مؤقتًا، الليموني اختيارك، القمحي حصصك
 function shareGrid(o, { mine = 0, pick = 0, lg = false } = {}) {
@@ -182,9 +184,9 @@ V.home = async () => {
     const auc = aucs.filter((a) => a.mode !== 'fixed').sort((x, y) => x.ends_at - y.ends_at), fx = aucs.filter((a) => a.mode === 'fixed'), c0 = centers[0];
     const low = c0?.stock.filter((x) => x.bags > 0).sort((x, y) => x.price - y.price)[0];
     return `<section class="mhero"><div class="hi"><span>${S.me ? `أهلًا ${esc(S.me.name.trim().split(' ').slice(0, 2).join(' '))}` : 'أهلًا بك في حصاد البلد'}</span><b>ماذا تريد أن تبيع أو تشتري اليوم؟</b></div>
-      <form data-form="homeSearch" class="msearch" role="search">${ic('search')}<label class="sr" for="hq">ابحث</label><input id="hq" name="q" type="search" placeholder="ابحث عن شعير، علف تسمين، خراف عواس" autocomplete="off"></form></section>
+      <form data-form="homeSearch" class="msearch" role="search">${ic('search')}<label class="sr" for="hq">ابحث</label><input id="hq" name="q" type="search" placeholder="ابحث عن شعير، زيت زيتون، خراف عواس" autocomplete="off"></form></section>
       <div class="mtiles"><a class="p" href="#/auctions/new">${ic('gavel')}<b>بع بسرعة</b><span>بسعر ثابت أو بالمزاد</span></a><a href="#/opps">${ic('shares')}<b>فرص الحصص</b><span>شارك في دفعة أو قطيع</span></a><a href="#/requests/new">${ic('board')}<b>اطلب منتجًا</b><span>يصل إلى البائعين</span></a></div>
-      <div class="mchips">${[['all', 'الكل'], ['grain', 'حبوب'], ['feed', 'أعلاف'], ['livestock', 'مواشٍ'], ['auction', 'مزادات']].map(([k, t], i) => `<button type="button" class="chip ${i ? '' : 'on'}" data-act="homeCat" data-id="${k}">${t}</button>`).join('')}</div>
+      <div class="mchips">${[['all', 'الكل'], ['grain', 'حبوب'], ['feed', 'أعلاف'], ['oil', 'زيت زيتون'], ['livestock', 'مواشٍ'], ['auction', 'مزادات']].map(([k, t], i) => `<button type="button" class="chip ${i ? '' : 'on'}" data-act="homeCat" data-id="${k}">${t}</button>`).join('')}</div>
       <section class="msec"><div class="mh"><h2>مزاد يُغلق قريبًا</h2><a href="#/auctions">كل المزادات</a></div>${auc.length ? `<div class="mlist">${auc.slice(0, 2).map((a) => mcard(a)).join('')}</div>` : '<div class="card empty">لا مزادات مفتوحة الآن. اطرح سلعتك لتكون الأول.</div>'}</section>
       <section class="msec"><div class="mh"><h2>بيع مباشر بسعر ثابت</h2><a href="#/auctions">كل السوق</a></div>${fx.length ? `<div class="mgrid">${fx.slice(0, 4).map(mtile).join('')}</div>` : '<div class="card empty">لا عروض بسعر ثابت الآن.</div>'}</section>
       ${c0 ? `<section class="msec"><div class="mh"><h2>أقرب مركز علف وحبوب</h2><a href="#/feed">كل المراكز</a></div><a class="mcenter" href="#/feed"><div><b>${esc(c0.name)}</b><span>${esc(c0.location || '')}${c0.hours ? `. ${esc(c0.hours)}` : ''}</span></div>${low ? `<div class="pr"><span>${esc(low.product)}</span><b class="num">${money(low.price, low.currency)}</b></div>` : ''}</a></section>` : ''}
@@ -213,7 +215,7 @@ V.auctions = async () => {
   if (phone.matches) return `<div class="mtop"><h1>السوق</h1><a class="msell" href="#/auctions/new">${ic('gavel')}اعرض للبيع</a></div>
     <label class="msearch line">${ic('search')}<span class="sr">ابحث في السوق</span><input type="search" data-search value="${esc(S.mktQ || '')}" placeholder="ابحث باسم الصنف أو البائع" autocomplete="off"></label><p class="card empty" data-nohit style="display:none">لا عرض يطابق بحثك. جرّب كلمة أقصر، أو اطلب المنتج من «طلبات الشراء».</p>
     <div class="mseg" role="tablist" aria-label="طريقة البيع">${[['all', 'الكل'], ['fixed', 'بيع مباشر'], ['auction', 'مزادات']].map(([k, t]) => `<button type="button" role="tab" aria-selected="${S.mkt === k}" class="${S.mkt === k ? 'on' : ''}" data-act="mkt" data-id="${k}">${t}</button>`).join('')}</div>
-    <div class="mchips">${[['all', 'الكل'], ['grain', 'حبوب'], ['feed', 'أعلاف'], ['livestock', 'مواشٍ']].map(([k, t]) => `<button type="button" class="chip ${cat === k ? 'on' : ''}" aria-pressed="${cat === k}" data-act="mktCat" data-id="${k}">${t}</button>`).join('')}</div>
+    <div class="mchips">${[['all', 'الكل'], ['grain', 'حبوب'], ['feed', 'أعلاف'], ['oil', 'زيت زيتون'], ['livestock', 'مواشٍ']].map(([k, t]) => `<button type="button" class="chip ${cat === k ? 'on' : ''}" aria-pressed="${cat === k}" data-act="mktCat" data-id="${k}">${t}</button>`).join('')}</div>
     <p class="mcount">${open.length ? `${nf.format(open.length)} عرض متاح الآن` : ''}</p>
     ${open.length ? `<div class="mlist">${open.map((a) => mcard(a)).join('')}</div>` : '<div class="card empty dashed">لا عروض في هذا القسم الآن. غيّر التصفية، أو كن أول من يعرض.</div>'}
     ${closed.length ? `<section class="msec"><div class="mh"><h2>النتائج</h2></div><div class="mlist">${closed.map((a) => mcard(a)).join('')}</div></section>` : ''}`;
@@ -278,11 +280,11 @@ V.auctionNew = async () => {
     <label class="type"><input type="radio" name="sellMode" value="fixed" ${fixed ? 'checked' : ''} data-sell><span class="mark feed">${ic('slip')}</span><span><b>بيع عادي بسعر ثابت</b><span class="muted small">تحدد السعر، ويشتري المشتري الكمية التي يريدها مباشرة.</span></span></label></fieldset>
   <form class="card f" data-form="auctionNew" data-mode="${fixed ? 'fixed' : 'auction'}">
     <label class="full">اسم السلعة<input name="title" required maxlength="80" placeholder="مثال: شعير علفي نظيف"></label>
-    <label>الصنف<select name="category">${['grain', 'feed', 'other'].map((c) => `<option value="${c}">${CAT[c]}</option>`).join('')}</select><span class="small muted">للمواشي: <a href="#/livestock/new">أضف مواشيك من قسم المواشي</a></span></label>
+    <label>الصنف<select name="category">${['grain', 'feed', 'oil', 'other'].map((c) => `<option value="${c}">${CAT[c]}</option>`).join('')}</select><span class="small muted">للمواشي: <a href="#/livestock/new">أضف مواشيك من قسم المواشي</a></span></label>
     <label>أساس السعر<select name="price_basis">${Object.entries(BASIS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></label>
     <label>الكمية<input name="quantity" type="number" step="0.001" min="0.001" required></label>
-    <label>الوحدة<input name="unit" required placeholder="طن / كيس / رأس / دفعة"></label>
-    <label>وزن الكيس (كغ)، للبيع بالكيس<input name="bag_weight_kg" type="number" min="1"></label>
+    <label>الوحدة<input name="unit" required placeholder="طن / كيس / تنكة / دفعة"></label>
+    <label>وزن الكيس أو التنكة (كغ)، للبيع بالكيس<input name="bag_weight_kg" type="number" min="1"><span class="small muted">زيت الزيتون: التنكة 16 كغ عادةً، والوحدة «تنكة».</span></label>
     <label>العملة<select name="currency"><option>USD</option><option>SYP</option></select></label>
     <label>${fixed ? 'السعر' : 'سعر البداية'}<input name="start_price" type="number" step="0.01" min="0.01" required></label>
     ${fixed ? '' : `<label>الزيادة المطلوبة<input name="min_increment" type="number" step="0.01" min="0.01" required></label>
@@ -321,7 +323,7 @@ V.auction = async (id) => {
   <div class="split"><div class="grid">
     <div class="card"><div class="row between">${mark(a.category)}<span class="row">${fixed ? '<span class="tag info">بيع مباشر بسعر ثابت</span>' : ''}${tag(A_ST[a.status])}</span></div><h1 class="title" style="margin:10px 0 12px">${a.urgent ? '<span class="tag warn" style="vertical-align:middle">بيع مستعجل</span> ' : ''}${esc(a.title)}</h1>
       <dl class="kv"><dt>الصنف</dt><dd>${CAT[a.category] || esc(a.category)}</dd><dt>الكمية</dt><dd>${qty(a.quantity_milli, a.unit)}${a.bag_weight_kg ? `، وزن الكيس ${a.bag_weight_kg} كغ` : ''}</dd>
-      ${a.species ? `<dt>النوع</dt><dd>${SPECIES[a.species]}${a.breed ? `، ${esc(a.breed)}` : ''}</dd><dt>الجنس</dt><dd>${SEX[a.sex]}</dd>${a.age_months ? `<dt>العمر</dt><dd>${ageOf(a.age_months)}</dd>` : ''}${a.avg_weight_kg ? `<dt>متوسط الوزن</dt><dd><span class="num">${a.avg_weight_kg}</span> كغ للرأس</dd>` : ''}${a.health_note ? `<dt>الحالة الصحية</dt><dd>${esc(a.health_note)}</dd>` : ''}` : ''}<dt>أساس السعر</dt><dd>${BASIS[a.price_basis]}</dd><dt>مكان المعاينة</dt><dd>${esc(a.location || '—')}</dd><dt>التسليم</dt><dd>${a.center_name ? `من ${esc(a.center_name)}${vils.length ? '، أو توصيل إلى قريتك بأجرة' : ''}${far.length ? `. نقل إلى ${far.map((c) => esc(c.governorate)).filter((g, i, l) => l.indexOf(g) === i).join(' و')} بأجرة` : ''}` : 'يُحدَّد مع الإدارة'}</dd><dt>موعد المعاينة</dt><dd>${esc(a.inspection_at || '—')}</dd>
+      ${a.species ? `<dt>النوع</dt><dd>${SPECIES[a.species]}${a.breed ? `، ${esc(a.breed)}` : ''}</dd><dt>الجنس</dt><dd>${SEX[a.sex]}</dd>${a.age_months ? `<dt>العمر</dt><dd>${ageOf(a.age_months)}</dd>` : ''}${a.avg_weight_kg ? `<dt>متوسط الوزن</dt><dd><span class="num">${a.avg_weight_kg}</span> كغ للرأس</dd>` : ''}${a.health_note ? `<dt>الحالة الصحية</dt><dd>${esc(a.health_note)}</dd>` : ''}` : ''}<dt>أساس السعر</dt><dd>${basisOf(a)}</dd><dt>مكان المعاينة</dt><dd>${esc(a.location || '—')}</dd><dt>التسليم</dt><dd>${a.center_name ? `من ${esc(a.center_name)}${vils.length ? '، أو توصيل إلى قريتك بأجرة' : ''}${far.length ? `. نقل إلى ${far.map((c) => esc(c.governorate)).filter((g, i, l) => l.indexOf(g) === i).join(' و')} بأجرة` : ''}` : 'يُحدَّد مع الإدارة'}</dd><dt>موعد المعاينة</dt><dd>${esc(a.inspection_at || '—')}</dd>
       <dt>البائع</dt><dd>${esc(a.seller_name)} ${starsOf(a.seller_rating)}</dd>${a.opportunity_id ? `<dt>أصل ممول</dt><dd><a href="#/opps/${a.opportunity_id}">الفرصة رقم ${a.opportunity_id}</a></dd>` : ''}
       ${a.reserve_price != null ? `<dt>الحد الأدنى للبيع</dt><dd>${money(a.reserve_price, a.currency)} <span class="muted small">يظهر لك فقط</span></dd>` : a.has_reserve ? '<dt>الحد الأدنى</dt><dd>محدد من البائع</dd>' : ''}</dl></div>
     ${nearCard}
@@ -330,7 +332,7 @@ V.auction = async (id) => {
       ${a.bids.length ? `<div class="scroll"><table><tr><th>المزايد</th><th>العرض</th><th>إجمالي الالتزام</th><th>وقت الخادم</th></tr>${a.bids.map((b) => `<tr><td>${b.mine ? '<b>أنت</b>' : esc(b.label)}</td><td>${money(b.amount, a.currency)}</td><td>${money(b.total, a.currency)}</td><td class="small">${dt(b.at)}</td></tr>`).join('')}</table></div>` : '<p class="muted">لا عروض بعد. كن أول من يزايد.</p>'}</div>`}
   </div>
   <div class="side">${fixed ? `<div class="ticket"><h3>${open ? 'قسيمة الشراء' : 'انتهى العرض'}</h3>
-      <div class="tk"><span>السعر ${BASIS[a.price_basis]}</span><b class="big">${money(a.start_price, a.currency)}</b></div>
+      <div class="tk"><span>السعر ${basisOf(a)}</span><b class="big">${money(a.start_price, a.currency)}</b></div>
       <div class="tk"><span>المتاح</span><b>${qty(a.remaining_milli, a.unit)} من ${qty(a.quantity_milli, a.unit)}</b></div>
       <div class="tk"><span>${open ? 'ينتهي العرض خلال' : 'انتهى'}</span><b>${open ? countdown(a.ends_at) : dt(a.ends_at)}</b></div>
       ${open && !mine ? (S.me ? `<form data-form="buy" data-id="${a.id}" data-basis="${a.price_basis}" data-price="${a.price_basis === 'kg' ? a.start_price * a.avg_weight_kg : a.start_price}" data-cur="${esc(a.currency)}" style="margin-top:8px">
@@ -342,12 +344,12 @@ V.auction = async (id) => {
     </div>
     ${a.orders.map((x) => `<div class="card"><div class="row between"><b>أمر التسليم والتسوية رقم ${x.id}</b>${tag(ORD[x.status])}</div><div class="tk"><span>الكمية</span><b>${qty(x.quantity_milli, a.unit)}</b></div>${x.weight_milli ? `<div class="tk"><span>الوزن القائم</span><b>${kgOf(x.weight_milli)}</b></div>` : ''}<div class="tk"><span>الإجمالي</span><b class="big">${x.status === 'awaiting_weight' ? 'بعد الوزن' : money(x.total, x.currency)}</b></div>${x.commission > 0 && (S.me?.id === x.seller_id || isStaff()) ? `<div class="tk"><span>نسبة المنصة، مخصومة من البائع</span><b>− ${money(x.commission, x.currency)}</b></div>` : ''}${trLines({ ...x, dest_village: destName(x) }, S.me?.id)}${S.me?.id === x.buyer_id && ['awaiting_payment', 'awaiting_weight'].includes(x.status) && (vils.length || far.length) ? `<form data-form="delivery" data-id="${x.id}" class="row"><select name="dest" style="width:auto;flex:1;min-width:0" aria-label="طريقة الاستلام">${dopts(x)}</select><button class="btn sm ghost">اعتمد</button></form>` : ''}${S.me?.id === x.buyer_id && x.status === 'awaiting_payment' && x.transport_buyer > 0 ? `<div class="tk total"><span>تدفعه الآن</span><b>${money(x.total + x.transport_buyer, x.currency)}</b></div>` : ''}${a.price_basis === 'kg' && ['awaiting_weight', 'awaiting_payment'].includes(x.status) && can('admin', 'ops', 'warehouse') ? weighForm(x) : ''}
         ${x.status === 'awaiting_payment' && S.me?.id === x.buyer_id ? `<button class="btn wide" data-act="pay" data-id="${x.id}">سدِّد من الرصيد التجريبي</button>` : ''}</div>`).join('')}` : `<div class="ticket"><h3>${open ? 'قسيمة المزايدة' : 'نتيجة المزاد'}</h3>
-      <div class="tk"><span>${a.top_amount ? 'أعلى عرض' : 'سعر البداية'} ${BASIS[a.price_basis]}</span><b class="big">${money(a.top_amount ?? a.start_price, a.currency)}</b></div>
+      <div class="tk"><span>${a.top_amount ? 'أعلى عرض' : 'سعر البداية'} ${basisOf(a)}</span><b class="big">${money(a.top_amount ?? a.start_price, a.currency)}</b></div>
       <div class="tk"><span>${open ? 'يُغلق خلال' : 'أُغلق'}</span><b>${open ? countdown(a.ends_at) : dt(a.ends_at)}</b></div>
       <div class="tk"><span>الزيادة المطلوبة</span><b>${money(a.min_increment, a.currency)}</b></div>
       <div class="tk"><span>عدد العروض</span><b class="num">${a.bid_count}</b></div>
       ${open && !mine ? (S.me ? `<form data-form="bid" data-id="${a.id}" data-basis="${a.price_basis}" data-qty="${a.quantity_milli}" data-cur="${esc(a.currency)}" data-unit="${esc(a.unit)}" style="margin-top:10px">
-        <label>عرضك ${BASIS[a.price_basis]}، وأقل عرض مقبول ${money(a.next_minimum, a.currency)}<input name="amount" type="number" step="0.01" min="${a.next_minimum / 100}" value="${a.next_minimum / 100}" required></label>
+        <label>عرضك ${basisOf(a)}، وأقل عرض مقبول ${money(a.next_minimum, a.currency)}<input name="amount" type="number" step="0.01" min="${a.next_minimum / 100}" value="${a.next_minimum / 100}" required></label>
         <div class="confirm" hidden></div><button class="btn wide" style="margin-top:10px">راجع المزايدة</button><p class="small muted" style="margin:8px 0 0">بدخولك المزاد يظهر اسمك ورقم جوالك لإدارة حصاد البلد، وقد تتواصل معك على واتساب بخصوصه.</p></form>` : needLogin('سجّل الدخول لتزايد')) : ''}
       ${open && mine ? '<p class="tag info" style="margin-top:10px">هذا عرضك، ولا يمكنك المزايدة عليه</p>' : ''}
       ${a.status === 'unsold' && (mine || can('admin', 'ops')) && !a.opportunity_id ? `<form data-form="relist" data-id="${a.id}" class="row" style="margin-top:10px"><select name="hours" style="width:auto"><option value="2">ساعتان</option><option value="6">٦ ساعات</option><option value="24">٢٤ ساعة</option></select><button class="btn">أعد الطرح</button></form>` : ''}
@@ -667,7 +669,7 @@ V.myListings = async () => {
   const list = all.filter((a) => f === 'all' || st(a) === f);
   const card = (a) => { const fixed = a.mode === 'fixed', price = a.top_amount ?? a.start_price;
     return `<div class="mc"><div class="mc-top"><div class="mc-t"><b>${esc(a.title)}</b><span>${fixed ? 'بيع مباشر' : 'مزاد'}. ${qty(a.quantity_milli, a.unit)}${a.center_name ? `. ${esc(a.center_name)}` : ''}</span></div>${a.awaiting_weight ? '<span class="mtag u">بانتظار الوزن</span>' : a.urgent && a.status === 'open' ? '<span class="mtag u">مستعجل</span>' : tag(A_ST[a.status])}</div>
-      <div class="mc-foot"><div><span class="lbl">${fixed ? 'السعر' : a.top_amount ? 'أعلى عرض' : 'سعر البداية'} ${BASIS[a.price_basis]}</span><b class="mprice num">${money(price, a.currency)}</b></div>
+      <div class="mc-foot"><div><span class="lbl">${fixed ? 'السعر' : a.top_amount ? 'أعلى عرض' : 'سعر البداية'} ${basisOf(a)}</span><b class="mprice num">${money(price, a.currency)}</b></div>
       <div class="mc-meta">${a.status === 'open' ? (fixed ? `<span class="lbl">بقي</span><b>${qty(a.remaining_milli, a.unit)}</b>` : `<span class="lbl">يغلق خلال</span><b>${countdown(a.ends_at)}</b>`) : a.orders_count ? `<span class="lbl">أوامر التسليم</span><b class="num">${a.orders_count}</b>` : `<span class="lbl">الحالة</span><b>${A_ST[a.status][0]}</b>`}</div>
       <a class="btn sm ghost" href="#/auctions/${a.id}">افتح</a></div>${a.awaiting_weight ? '<p class="mnote2">دفع المشتري. أحضر البضاعة إلى المركز للوزن والتسليم.</p>' : a.status === 'pending' ? '<p class="mnote2">يظهر في السوق بعد اعتماد الإدارة.</p>' : ''}</div>`; };
   return `<a href="#/account">رجوع</a><div><h1 class="title">عروضي للبيع</h1></div>
@@ -835,7 +837,7 @@ V.admin = async () => {
     body = `<div class="row">${[['pending', 'تنتظر الاعتماد'], ['open', 'مفتوحة'], ['live', 'المواشي'], ['all', 'الكل']].map(([k, t]) => `<button type="button" class="chip ${f === k ? 'on' : ''}" data-act="admList" data-id="${k}">${t}</button>`).join('')}<a class="btn sm ghost" href="#/auctions/new">اعرض باسم المنصة</a></div>
     <div class="card scroll"><table><tr><th>رقم</th><th>العرض</th><th>البائع</th><th>الكمية</th><th>السعر</th><th>الحالة</th><th></th></tr>
     ${list.map((a) => `<tr><td class="num">${a.id}</td><td><a href="#/auctions/${a.id}"><b>${esc(a.title)}</b></a><div class="small muted">${CAT[a.category] || esc(a.category)}، ${a.mode === 'fixed' ? 'بيع مباشر' : 'مزاد'}${a.species ? `<br>${liveLine(a)}` : ''}</div></td><td>${esc(a.seller_name)}</td>
-      <td>${qty(a.quantity_milli, a.unit)}${a.mode === 'fixed' && a.status !== 'pending' ? `<div class="small muted">المتاح ${qty(a.remaining_milli, a.unit)}</div>` : ''}</td><td>${money(a.top_amount ?? a.start_price, a.currency)} <span class="small muted">${BASIS[a.price_basis]}</span></td><td>${tag(A_ST[a.status])}</td>
+      <td>${qty(a.quantity_milli, a.unit)}${a.mode === 'fixed' && a.status !== 'pending' ? `<div class="small muted">المتاح ${qty(a.remaining_milli, a.unit)}</div>` : ''}</td><td>${money(a.top_amount ?? a.start_price, a.currency)} <span class="small muted">${basisOf(a)}</span></td><td>${tag(A_ST[a.status])}</td>
       <td>${a.status === 'pending' && manage ? `<div class="row"><button class="btn sm" data-act="approve" data-id="${a.id}">اعتمد وانشر</button><button class="btn sm danger" data-act="rejectListing" data-id="${a.id}">ارفض</button></div>` : ''}</td></tr>`).join('') || '<tr><td colspan="7" class="empty">لا عروض في هذا القسم.</td></tr>'}</table></div>`;
   } else if (tab === 'orders') {
     const [orders, feed] = await Promise.all([api('GET', '/api/orders'), api('GET', '/api/feed/orders')]);
