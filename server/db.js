@@ -400,7 +400,7 @@ CREATE TABLE IF NOT EXISTS bulletin_items (
   id INTEGER PRIMARY KEY,
   market_id INTEGER NOT NULL REFERENCES bulletin_markets(id),
   name TEXT NOT NULL,
-  category TEXT NOT NULL CHECK (category IN ('livestock','feed','grain','other')),
+  category TEXT NOT NULL CHECK (category IN ('livestock','feed','grain','oil','other')),
   unit TEXT NOT NULL,
   price INTEGER NOT NULL CHECK (price > 0),          -- بالليرة السورية
   prev_price INTEGER,                                  -- السعر قبل آخر تحديث، لحساب التغير

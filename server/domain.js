@@ -328,7 +328,7 @@ export function fxHistory(db, actor) {
 }
 // ===== نشرة الأسعار اليومية =====
 // يضعها موظف الإدارة كل يوم بالليرة السورية حسب سعر الصرف الذي تحدده الإدارة. الأصناف والأسواق مفتوحة للإضافة
-export const BULLETIN_CATS = { livestock: 'مواشٍ', feed: 'أعلاف', grain: 'حبوب', other: 'أخرى' };
+export const BULLETIN_CATS = { livestock: 'مواشٍ', feed: 'أعلاف', grain: 'حبوب', oil: 'زيت زيتون', other: 'أخرى' };
 const cleanName = (s, max = 60) => (typeof s === 'string' ? s.trim().replace(/\s+/g, ' ') : '');
 const pctBps = (p, q) => (q ? Math.round(((p - q) * 10000) / q) : null); // التغير بنقاط الأساس (1% = 100)
 export function bulletin(db, { all: withHidden = false } = {}) {
@@ -380,7 +380,7 @@ export function addBulletinItem(db, actor, b, now) {
   need(one(db, 'SELECT 1 FROM bulletin_markets WHERE id=?', b.market_id), 'NOT_FOUND', 'اختر السوق.', 404);
   const n = cleanName(b.name), unit = cleanName(b.unit, 20);
   need(n.length >= 2 && n.length <= 60, 'INVALID', 'اكتب اسم الصنف.');
-  need(BULLETIN_CATS[b.category], 'INVALID', 'اختر القسم: مواشٍ أو أعلاف أو حبوب أو أخرى.');
+  need(BULLETIN_CATS[b.category], 'INVALID', 'اختر القسم: مواشٍ أو أعلاف أو حبوب أو زيت زيتون أو أخرى.');
   need(unit.length >= 1 && unit.length <= 20, 'INVALID', 'اكتب الوحدة، مثل: طن، رأس، كغ قائم.');
   need(okPrice(b.price), 'INVALID', 'اكتب السعر بالليرة السورية، رقمًا صحيحًا أكبر من صفر.');
   need(!one(db, 'SELECT 1 FROM bulletin_items WHERE market_id=? AND name=?', b.market_id, n), 'DUPLICATE', 'هذا الصنف موجود في السوق نفسه.');

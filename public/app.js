@@ -210,7 +210,7 @@ function ticker() {
   el.hidden = false;
 }
 setInterval(async () => { try { S.bul = await api('GET', '/api/bulletin'); ticker(); } catch {} }, 5 * 60 * 1000); // يتحدث كل 5 دقائق
-const bulShare = (m) => `نشرة أسعار ${m.name}\n${S.bul?.updated_at ? dt(S.bul.updated_at) : ''}\n${[['livestock', 'المواشي'], ['feed', 'الأعلاف'], ['grain', 'الحبوب'], ['other', 'أخرى']].map(([k, t]) => { const xs = m.items.filter((i) => i.category === k); return xs.length ? `\n${t}\n${xs.map((i) => `${i.name} (${i.unit}): ${nf.format(i.price)} ل.س${i.change_bps ? ` ${i.change_bps > 0 ? '▲' : '▼'} ${Math.abs(i.change_bps / 100).toFixed(2)}%` : ''}`).join('\n')}` : ''; }).join('\n')}\n\nحصاد البلد`;
+const bulShare = (m) => `نشرة أسعار ${m.name}\n${S.bul?.updated_at ? dt(S.bul.updated_at) : ''}\n${[['livestock', 'المواشي'], ['feed', 'الأعلاف'], ['grain', 'الحبوب'], ['oil', 'زيت الزيتون'], ['other', 'أخرى']].map(([k, t]) => { const xs = m.items.filter((i) => i.category === k); return xs.length ? `\n${t}\n${xs.map((i) => `${i.name} (${i.unit}): ${nf.format(i.price)} ل.س${i.change_bps ? ` ${i.change_bps > 0 ? '▲' : '▼'} ${Math.abs(i.change_bps / 100).toFixed(2)}%` : ''}`).join('\n')}` : ''; }).join('\n')}\n\nحصاد البلد`;
 V.prices = async () => {
   const b = S.bul = await api('GET', '/api/bulletin');
   const ms = b.markets.filter((m) => m.items.length);
@@ -219,10 +219,10 @@ V.prices = async () => {
   const fxr = b.fx?.visible && b.fx?.rate ? b.fx.rate / 100 : null, demo = !!document.querySelector('.demo-bar');
   const h = m.items.find((i) => i.category === 'livestock') || m.items[0]; // الصنف المرجعي للسوق
   const chips = ms.length > 1 ? `<div class="mchips">${ms.map((x) => `<button type="button" class="chip ${x.id === m.id ? 'on' : ''}" aria-pressed="${x.id === m.id}" data-act="bulMarket" data-id="${x.id}">${esc(x.name)}</button>`).join('')}</div>` : '';
-  const CATS = [['all', 'الكل'], ['livestock', 'المواشي'], ['feed', 'الأعلاف'], ['grain', 'الحبوب'], ['other', 'أخرى']].filter(([k]) => k === 'all' || m.items.some((i) => i.category === k));
+  const CATS = [['all', 'الكل'], ['livestock', 'المواشي'], ['feed', 'الأعلاف'], ['grain', 'الحبوب'], ['oil', 'زيت الزيتون'], ['other', 'أخرى']].filter(([k]) => k === 'all' || m.items.some((i) => i.category === k));
   const seg = `<div class="mseg" role="tablist" aria-label="قسم النشرة" style="grid-template-columns:repeat(${CATS.length},minmax(0,1fr))">${CATS.map(([k, t]) => `<button type="button" role="tab" aria-selected="${k === cat}" class="${k === cat ? 'on' : ''}" data-act="bulCat" data-id="${k}">${t}</button>`).join('')}</div>`;
   const row = (i) => `<div class="pr"><div class="pn"><b>${esc(i.name)}</b><small>لكل ${esc(i.unit)}${i.prev_price && i.prev_price !== i.price ? `، كان <span class="num">${nf.format(i.prev_price)}</span>` : ''}</small></div><div class="ps">${spark(i.series, 84, 30, sparkColor(i.change_bps))}</div><div class="pv"><b><span class="num">${nf.format(i.price)}</span> ل.س</b>${fxr ? `<small class="num muted">≈ ${(i.price / fxr).toFixed(2)} $</small>` : ''}${chg(i.change_bps)}</div></div>`;
-  const secs = [['livestock', 'المواشي'], ['feed', 'الأعلاف'], ['grain', 'الحبوب'], ['other', 'أخرى']].filter(([k]) => cat === 'all' || k === cat)
+  const secs = [['livestock', 'المواشي'], ['feed', 'الأعلاف'], ['grain', 'الحبوب'], ['oil', 'زيت الزيتون'], ['other', 'أخرى']].filter(([k]) => cat === 'all' || k === cat)
     .map(([k, t]) => { const rs = m.items.filter((i) => i.category === k && i !== h); return rs.length ? `<section class="sec"><h2>${t}</h2><div class="card plist">${rs.map(row).join('')}</div></section>` : ''; }).join('');
   const cmp = ms.map((x) => ({ m: x, i: x.items.find((y) => y.name === h.name) })).filter((c) => c.i);
   return `<div class="head"><div><h1 class="title">نشرة الأسعار</h1></div>${can('admin', 'ops') ? '<a class="btn sm ghost" href="#/admin" data-act="admTab" data-id="bulletin">حدّث النشرة</a>' : ''}</div>${chips}
@@ -1055,7 +1055,7 @@ V.admin = async () => {
     <p class="small muted">تغيير الدور للمدير فقط، ويُسجَّل في سجل التدقيق، ويخرج المستخدم ليدخل بصلاحيته الجديدة. إيقاف الحساب وحذفه غير مبنيين بعد.</p>`;
   } else if (tab === 'bulletin' && can('admin', 'ops')) {
     const b = await api('GET', '/api/admin/bulletin');
-    const CATO = (v) => [['livestock', 'مواشٍ'], ['feed', 'أعلاف'], ['grain', 'حبوب'], ['other', 'أخرى']].map(([k, t]) => `<option value="${k}" ${v === k ? 'selected' : ''}>${t}</option>`).join('');
+    const CATO = (v) => [['livestock', 'مواشٍ'], ['feed', 'أعلاف'], ['grain', 'حبوب'], ['oil', 'زيت زيتون'], ['other', 'أخرى']].map(([k, t]) => `<option value="${k}" ${v === k ? 'selected' : ''}>${t}</option>`).join('');
     body = `<div class="card"><h2>نشرة الأسعار اليومية</h2><p class="small muted" style="margin:4px 0 0">اكتب أسعار اليوم بالليرة السورية حسب سعر الصرف، ثم «انشر أسعار اليوم». تظهر فورًا في الشريط المتحرك أعلى التطبيق وفي صفحة <a href="#/prices">نشرة الأسعار</a>، ومعها التغير عن السعر السابق ومؤشر كل سوق. الأصناف والأسواق مفتوحة: أضف أو عدّل أو احذف ما تشاء.</p></div>
     ${b.markets.map((m) => `<section class="card scroll"><div class="row between"><h2>${esc(m.name)} ${m.active ? '' : tag(['مخفي', 'warn'])}</h2>
         <span class="row"><span class="small muted">المؤشر <b class="num">${m.index?.toFixed(2) ?? '—'}</b></span><button type="button" class="btn sm ghost" data-act="bulMarketToggle" data-id="${m.id}" data-on="${m.active ? 0 : 1}">${m.active ? 'أخفِ السوق' : 'أظهر السوق'}</button></span></div>
