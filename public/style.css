@@ -490,3 +490,8 @@ body.site .bzc-fab{bottom:24px}
 .sum:has(>div:nth-child(4)){grid-template-columns:repeat(4,minmax(0,1fr))}
 @media (max-width:860px){.sum:has(>div:nth-child(4)){grid-template-columns:1fr}}
 .foot.vnow{border-top:0;padding-top:0;margin-top:-4px}.foot.vnow .chg{margin-inline-start:4px}
+/* الدمج: هوية البيزار مع قيمة الحصة على طريقة الأسهم */
+.stkfoot{display:flex;align-items:flex-end;justify-content:space-between;gap:10px}.stkfoot>div{display:grid;gap:3px}
+.pfsum{color:#fff;text-decoration:none}.pfsum:hover{filter:brightness(1.08)}.pfsum .chg{font-size:14px}
+.sum .chg{margin-top:4px;justify-self:start}
+.stkprice{margin-bottom:2px}
