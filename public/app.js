@@ -513,7 +513,8 @@ function auctionDocsCard(a, docs, canUp) {
     <label>التاريخ<input name="date" type="date" required value="${day}"></label><label>الوزن الصافي كغ (لشهادة الميزان)<input name="weight" type="number" min="0" step="0.1"></label>
     <label class="full">صورة الوثيقة أو PDF<input name="file" type="file" required accept="image/jpeg,image/png,image/webp,application/pdf"></label>
     <div class="full"><button class="btn sm">ارفع الوثيقة</button> <span class="muted small">صادرة خلال آخر 30 يومًا. يراها كل من يتصفح العرض.</span></div></form></details>` : '';
-  return `<div class="card adocs"><div class="row between"><h2 style="margin:0">الوثائق</h2>${missing.length ? `<span class="tag warn">ينقص: ${missing.map((k) => DOCK[k]).join(' و')}</span>` : required.length ? '<span class="tag ok">الوثائق المطلوبة مرفوعة</span>' : ''}</div>
+  const vetForm = a.category === 'livestock' && canUp ? `<a class="btn sm ghost" href="#/print/vet/${a.id}">${ic('slip')} اطبع نموذج الشهادة البيطرية</a>` : '';
+  return `<div class="card adocs"><div class="row between"><h2 style="margin:0">الوثائق</h2>${vetForm}${missing.length ? `<span class="tag warn">ينقص: ${missing.map((k) => DOCK[k]).join(' و')}</span>` : required.length ? '<span class="tag ok">الوثائق المطلوبة مرفوعة</span>' : ''}</div>
     ${missing.length && a.status === 'pending' ? `<p class="small muted">لا يُعتمد العرض ولا يُنشر قبل رفع ${missing.map((k) => DOCK[k]).join(' و')}.</p>` : ''}
     ${list.length ? `<ul class="hlist">${list.map(row).join('')}</ul>` : '<p class="muted small">لم تُرفع وثائق بعد.</p>'}${form}</div>`;
 }
@@ -963,6 +964,52 @@ function doc({ kind, no, issued, status, hero, meta, body, back, tools = '', rat
   </article>`;
 }
 const docTable = (rows, rate, head = 'البيان') => `<table class="doc-lines"><thead><tr><th>${head}</th><th class="dm">ل.س</th><th class="dm">$</th></tr></thead><tbody>${rows}</tbody></table>`;
+
+// نموذج الشهادة الصحية البيطرية: يُطبع معبّأ ببيانات العرض، يملؤه الطبيب ويوقّعه ويختمه، ثم يُصوَّر ويُرفع في «الوثائق»
+V.printVet = async (id) => {
+  const a = await api('GET', `/api/auctions/${id}`);
+  const today = new Date().toLocaleDateString('ar', { numberingSystem: 'latn', day: 'numeric', month: 'long', year: 'numeric' });
+  const blank = (w = '100%') => `<span class="vf-line" style="min-width:${w}"></span>`;
+  const box = (t) => `<span class="vf-box"><i></i>${t}</span>`;
+  const val = (x) => (x ? `<b>${x}</b>` : blank());
+  const exam = [['الحرارة', 'طبيعية / مرتفعة: ____ م°'], ['الحالة العامة والشهية', ''], ['الجهاز التنفسي', 'سعال، إفرازات أنفية'], ['الجهاز الهضمي', 'إسهال، انتفاخ'], ['الجلد والصوف', 'جرب، قمل، قراد'],
+    ['الفم والأقدام', 'تقرحات، عرج'], ['العيون والأغشية المخاطية', 'شحوب، احمرار'], ['الغدد اللمفاوية والضرع', 'تضخم، التهاب']];
+  const vacc = ['الحمى القلاعية', 'طاعون المجترات الصغيرة (PPR)', 'جدري الأغنام والماعز', 'التسمم المعوي (الإنتيروتوكسيميا)', 'الحمى المالطية (البروسيلا)', ''];
+  return `<div class="row between noprint docbar"><a href="#/auctions/${a.id}">رجوع إلى العرض</a><span class="row"><button class="btn" type="button" data-act="print">اطبع أو احفظ PDF</button></span></div>
+  <article class="doc vetdoc">
+    <header class="doc-head">
+      <div class="doc-brand"><span class="doc-mark" aria-hidden="true">${ic('grain')}</span><span><b>البيزار</b><small>مركز حصاد البلد، منبج، ريف حلب</small><small dir="ltr">albizar.com</small></span></div>
+      <div class="doc-id"><span class="doc-kind">شهادة صحية بيطرية للمواشي</span><span>للعرض رقم <b class="num" dir="ltr">${a.id}</b></span><span class="vf-no">رقم الشهادة ${blank('120px')}</span></div>
+    </header>
+    <section class="vf-sec"><h3><span>١</span>المالك والعرض</h3>
+      <dl class="vf-grid"><div><dt>اسم المالك</dt><dd>${val(esc(a.seller_name || ''))}</dd></div><div><dt>رقم هاتفه</dt><dd>${blank()}</dd></div>
+      <div><dt>مكان وجود الحيوانات</dt><dd>${val(esc(a.location || ''))}</dd></div><div><dt>مركز التسليم</dt><dd>${val(esc(a.center_name || ''))}</dd></div></dl></section>
+    <section class="vf-sec"><h3><span>٢</span>الحيوانات المفحوصة</h3>
+      <dl class="vf-grid g4"><div><dt>النوع</dt><dd>${val(SPECIES[a.species])}</dd></div><div><dt>السلالة</dt><dd>${val(esc(a.breed || ''))}</dd></div><div><dt>الجنس</dt><dd>${val(SEX[a.sex])}</dd></div><div><dt>العمر التقريبي</dt><dd>${val(a.age_months ? ageOf(a.age_months) : '')}</dd></div>
+      <div><dt>العدد</dt><dd>${val(a.quantity_milli ? `<span class="num">${nf.format(a.quantity_milli / 1000)}</span> رأسًا` : '')}</dd></div><div><dt>متوسط الوزن</dt><dd>${val(a.avg_weight_kg ? `<span class="num">${a.avg_weight_kg}</span> كغ` : '')}</dd></div>
+      <div class="w2"><dt>أرقام الأذن أو الوسم</dt><dd>${blank()}</dd></div></dl></section>
+    <section class="vf-sec"><h3><span>٣</span>الفحص السريري <small>تاريخ الفحص: ${blank('120px')}</small></h3>
+      <table class="vf-t"><thead><tr><th>البند</th><th>سليم</th><th>غير سليم</th><th>ملاحظات</th></tr></thead><tbody>
+      ${exam.map(([k, h]) => `<tr><td>${k}${h ? `<small>${h}</small>` : ''}</td><td class="c">${box('')}</td><td class="c">${box('')}</td><td></td></tr>`).join('')}</tbody></table>
+      <p class="vf-p">لا توجد أعراض: ${box('الحمى القلاعية')}${box('طاعون المجترات الصغيرة')}${box('جدري الأغنام')}${box('البروسيلا')}</p><p class="vf-p vf-fill">أعراض أخرى أو ملاحظات: ${blank()}</p></section>
+    <section class="vf-sec vf-page"><h3><span>٤</span>التحصينات والمعالجات</h3>
+      <table class="vf-t"><thead><tr><th>اللقاح أو الدواء</th><th>التاريخ</th><th>رقم التشغيلة</th><th>فترة السحب قبل الذبح</th></tr></thead><tbody>
+      ${vacc.map((x) => `<tr><td>${x || '&nbsp;'}</td><td></td><td></td><td></td></tr>`).join('')}</tbody></table>
+      <p class="vf-p vf-fill">مضادات حيوية أو طاردات ديدان خلال آخر 30 يومًا: ${box('لا')}${box('نعم، آخر جرعة بتاريخ')}${blank('120px')}</p></section>
+    <section class="vf-sec vf-dec"><h3><span>٥</span>قرار الطبيب البيطري</h3>
+      <p class="vf-p">أشهد أنني فحصت الحيوانات الموصوفة أعلاه بتاريخه، وأنها:</p>
+      <div class="vf-opts">${box('سليمة وخالية من أعراض الأمراض المعدية والسارية')}${box('صالحة للنقل')}${box('صالحة للذبح بعد انتهاء فترة السحب')}</div><p class="vf-p vf-fill">${box('غير صالحة، والسبب:')}${blank()}</p>
+      <p class="vf-p small">تصلح هذه الشهادة <b>30 يومًا</b> من تاريخ الفحص، وتسقط إن ظهرت على أي حيوان أعراض مرض بعد الفحص.</p></section>
+    <section class="vf-sign">
+      <dl class="vf-grid g2"><div><dt>اسم الطبيب البيطري</dt><dd>${blank()}</dd></div><div><dt>رقم القيد في نقابة الأطباء البيطريين</dt><dd>${blank()}</dd></div>
+      <div><dt>العيادة أو دائرة الصحة الحيوانية</dt><dd>${blank()}</dd></div><div><dt>هاتف الطبيب</dt><dd>${blank()}</dd></div>
+      <div><dt>تاريخ الإصدار</dt><dd>${blank()}</dd></div><div><dt>التوقيع</dt><dd>${blank()}</dd></div></dl>
+      <div class="vf-stamp">ختم الطبيب<br>أو الجهة البيطرية</div></section>
+    <footer class="doc-foot"><p>بعد التوقيع والختم: صوّر الشهادة كاملة وارفعها في قسم «الوثائق» بصفحة العرض رقم <span class="num">${a.id}</span>، مع رقمها واسم الطبيب وتاريخها. لا يُعتمد عرض المواشي ولا تُسلَّم قبلها.</p>
+      <p>نموذج من منصة البيزار طُبع في ${today}. إن كانت لدى مديرية الزراعة أو الطب البيطري شهادة رسمية معتمدة فهي تكفي بدل هذا النموذج.</p>
+      ${S.users?.length ? '<p class="doc-demo">وضع تجريبي: البيانات افتراضية.</p>' : ''}</footer>
+  </article>`;
+};
 
 // ② إيصال المشاركة أو التوزيع
 V.printShare = async (id) => {
@@ -1580,6 +1627,7 @@ async function route() {
   else if ((x = m(/^\/print\/order\/(\d+)$/))) view = V.printOrder(x[1]);
   else if ((x = m(/^\/print\/payout\/(\d+)$/))) view = V.printPayout(x[1]);
   else if ((x = m(/^\/print\/share\/(\d+)$/))) view = V.printShare(x[1]);
+  else if ((x = m(/^\/print\/vet\/(\d+)$/))) view = V.printVet(x[1]);
   else if ((x = m(/^\/print\/statement(?:\/(\d{4}-\d{2}))?$/))) view = V.printStatement(x[1]);
   else if ((x = m(/^\/review\/(\d+)$/))) view = V.review(x[1]);
   else if (h === '/ops') view = V.ops();
