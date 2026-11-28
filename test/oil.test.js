@@ -20,21 +20,23 @@ const login = async (id) => (await fetch(`${base}/api/login`, { method: 'POST', 
 
 test('زيت الزيتون: عرض بالتنكة بسعر ثابت، اعتماد، شراء جزئي، وظهوره بصنفه في السوق', async () => {
   const [adm, seller, buyer] = await Promise.all([10, 21, 25].map(login));
-  const r = await api(seller, 'POST', '/api/auctions', { mode: 'fixed', title: 'زيت زيتون بكر، عفرين', category: 'oil', oil_grade: 'extra_virgin', oil_season: '2025/2026', oil_acidity: 45, oil_press: 'معصرة عفرين الحديثة', quantity_milli: 40_000, unit: 'تنكة', price_basis: 'bag', bag_weight_kg: 16, currency: 'USD', start_price: 95_00, duration_ms: 7 * 24 * H, location: 'معصرة القرية', center_id: 1 });
+  const r = await api(seller, 'POST', '/api/auctions', { mode: 'fixed', title: 'زيت زيتون بكر، عفرين', category: 'oil', oil_grade: 'extra_virgin', oil_age: 'new', oil_season: '2025/2026', oil_acidity: 45, oil_press: 'معصرة عفرين الحديثة', quantity_milli: 40_000, unit: 'تنكة', price_basis: 'bag', bag_weight_kg: 16, currency: 'USD', start_price: 95_00, duration_ms: 7 * 24 * H, location: 'معصرة القرية', center_id: 1 });
   assert.ok(r.ok, JSON.stringify(r));
   await api(adm, 'POST', `/api/auctions/${r.data.id}/approve`);
   const o = await api(buyer, 'POST', `/api/auctions/${r.data.id}/buy`, { quantity_milli: 3000, idem: 'oil-buy-0001' }); assert.ok(o.ok, JSON.stringify(o));
   assert.equal(o.data.order.total, 285_00); // 3 تنكات × 95
   const a = (await api(null, 'GET', '/api/auctions')).data.find((x) => x.id === r.data.id);
   assert.deepEqual([a.category, a.unit, a.bag_weight_kg, a.sold_milli], ['oil', 'تنكة', 16, 3000]);
-  assert.deepEqual([a.oil_grade, a.oil_season, a.oil_acidity, a.oil_press], ['extra_virgin', '2025/2026', 45, 'معصرة عفرين الحديثة']);
+  assert.deepEqual([a.oil_grade, a.oil_season, a.oil_acidity, a.oil_press, a.oil_age], ['extra_virgin', '2025/2026', 45, 'معصرة عفرين الحديثة', 'new']);
   assert.equal((await api(seller, 'POST', '/api/auctions', { mode: 'fixed', title: 'x', category: 'غير معروف', quantity_milli: 1000, unit: 'تنكة', price_basis: 'bag', bag_weight_kg: 16, currency: 'USD', start_price: 1_00, duration_ms: H, center_id: 1 })).code, 'INVALID');
 });
 
 test('زيت الزيتون: الدرجة مطلوبة، والبيع بالتنكة أو الدفعة أو الطن فقط، والحموضة في حدودها', async () => {
   const seller = await login(22);
-  const base = { mode: 'fixed', title: 'زيت', category: 'oil', quantity_milli: 5000, unit: 'تنكة', price_basis: 'bag', currency: 'USD', start_price: 90_00, duration_ms: 24 * H, center_id: 1 };
-  assert.equal((await api(seller, 'POST', '/api/auctions', base)).code, 'INVALID');                                   // بلا درجة
+  const base = { mode: 'fixed', title: 'زيت', category: 'oil', oil_age: 'old', quantity_milli: 5000, unit: 'تنكة', price_basis: 'bag', currency: 'USD', start_price: 90_00, duration_ms: 24 * H, center_id: 1 };
+  assert.equal((await api(seller, 'POST', '/api/auctions', base)).code, 'INVALID');
+  assert.equal((await api(seller, 'POST', '/api/auctions', { ...base, oil_grade: 'virgin', oil_age: undefined })).code, 'INVALID'); // جديد أم قديم مطلوب
+  assert.equal((await api(seller, 'POST', '/api/auctions', { ...base, oil_grade: 'virgin', oil_age: 'middle' })).code, 'INVALID');                                   // بلا درجة
   assert.equal((await api(seller, 'POST', '/api/auctions', { ...base, oil_grade: 'virgin', price_basis: 'head' })).code, 'INVALID');
   assert.equal((await api(seller, 'POST', '/api/auctions', { ...base, oil_grade: 'virgin', oil_acidity: 2000 })).code, 'INVALID');
   const r = await api(seller, 'POST', '/api/auctions', { ...base, oil_grade: 'virgin' });                             // وزن التنكة 16 افتراضيًا
@@ -44,23 +46,24 @@ test('زيت الزيتون: الدرجة مطلوبة، والبيع بالتن
 
 test('زيت الزيتون: طلب شراء بالتنكة يصل لمن عرض زيتًا، ويُقبل عرضه فيصير أمر تسليم بشروط المنصة', async () => {
   const [seller, buyer] = await Promise.all([21, 25].map(login)); // البائع 21 عرض زيتًا في الاختبار الأول
-  const r = await api(buyer, 'POST', '/api/requests', { category: 'oil', oil_grade: 'extra_virgin', product: 'زيت زيتون بكر ممتاز', quantity_milli: 10_000, unit: 'tin', bag_kg: 16, center_id: 1, max_price: 100_00, days: 3 });
+  const r = await api(buyer, 'POST', '/api/requests', { category: 'oil', oil_grade: 'extra_virgin', oil_age: 'new', product: 'زيت زيتون بكر ممتاز', quantity_milli: 10_000, unit: 'tin', bag_kg: 16, center_id: 1, max_price: 100_00, days: 3 });
   assert.ok(r.ok, JSON.stringify(r));
   assert.ok(r.data.notified >= 1);
-  assert.equal((await api(buyer, 'POST', '/api/requests', { category: 'oil', oil_grade: 'virgin', product: 'زيت', quantity_milli: 1000, unit: 'tin', center_id: 1, days: 3 })).code, 'INVALID'); // بلا وزن التنكة
-  assert.equal((await api(buyer, 'POST', '/api/requests', { category: 'oil', oil_grade: 'virgin', product: 'زيت', quantity_milli: 1000, unit: 'head', bag_kg: 16, center_id: 1, days: 3 })).code, 'INVALID');
+  assert.equal((await api(buyer, 'POST', '/api/requests', { category: 'oil', oil_grade: 'virgin', oil_age: 'new', product: 'زيت', quantity_milli: 1000, unit: 'tin', center_id: 1, days: 3 })).code, 'INVALID'); // بلا وزن التنكة
+  assert.equal((await api(buyer, 'POST', '/api/requests', { category: 'oil', oil_grade: 'virgin', oil_age: 'new', product: 'زيت', quantity_milli: 1000, unit: 'head', bag_kg: 16, center_id: 1, days: 3 })).code, 'INVALID');
   const of = await api(seller, 'POST', `/api/requests/${r.data.id}/offer`, { price: 92_00, quantity_milli: 4000 }); assert.ok(of.ok, JSON.stringify(of));
   const q = (await api(buyer, 'GET', `/api/requests/${r.data.id}`)).data;
   const acc = await api(buyer, 'POST', `/api/requests/${r.data.id}/accept`, { offer_id: q.offers[0].id }); assert.ok(acc.ok, JSON.stringify(acc));
   assert.equal(acc.data.total, 368_00); // 4 تنكات × 92
   const a = (await api(null, 'GET', `/api/auctions/${acc.data.auction_id}`)).data;
-  assert.deepEqual([a.category, a.unit, a.bag_weight_kg, a.oil_grade], ['oil', 'تنكة', 16, 'extra_virgin']);
+  assert.deepEqual([a.category, a.unit, a.bag_weight_kg, a.oil_grade, a.oil_age], ['oil', 'تنكة', 16, 'extra_virgin', 'new']);
+  assert.equal((await api(buyer, 'POST', '/api/requests', { category: 'oil', oil_grade: 'virgin', product: 'زيت', quantity_milli: 1000, unit: 'tin', bag_kg: 16, center_id: 1, days: 3 })).code, 'INVALID'); // بلا جديد أو قديم
   assert.equal((await api(buyer, 'POST', '/api/requests', { category: 'oil', product: 'زيت', quantity_milli: 1000, unit: 'tin', bag_kg: 16, center_id: 1, days: 3 })).code, 'INVALID'); // بلا درجة
 });
 
 test('زيت الزيتون: بيع مستعجل ومزاد بنفس شروط المنصة (اعتماد ثم إبلاغ الأقرب)', async () => {
   const [adm, seller] = await Promise.all([10, 22].map(login));
-  const r = await api(seller, 'POST', '/api/auctions', { mode: 'auction', title: 'زيت زيتون عادي مستعجل', category: 'oil', oil_grade: 'ordinary', quantity_milli: 20_000, unit: 'تنكة', price_basis: 'bag', bag_weight_kg: 16, currency: 'USD', start_price: 60_00, min_increment: 1_00, duration_ms: 24 * H, location: 'القرية', center_id: 1, urgent: true });
+  const r = await api(seller, 'POST', '/api/auctions', { mode: 'auction', title: 'زيت زيتون عادي مستعجل', category: 'oil', oil_grade: 'ordinary', oil_age: 'old', quantity_milli: 20_000, unit: 'تنكة', price_basis: 'bag', bag_weight_kg: 16, currency: 'USD', start_price: 60_00, min_increment: 1_00, duration_ms: 24 * H, location: 'القرية', center_id: 1, urgent: true });
   assert.ok(r.ok, JSON.stringify(r));
   assert.equal((await api(null, 'GET', `/api/auctions/${r.data.id}`)).status, 404); // لا يظهر قبل الاعتماد
   await api(adm, 'POST', `/api/auctions/${r.data.id}/approve`);

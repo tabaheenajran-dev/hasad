@@ -90,9 +90,9 @@ export function seed(db, now) {
   fx(samer, { title: 'نخالة قمح', category: 'feed', quantity_milli: 200_000, unit: 'كيس', price_basis: 'bag', bag_weight_kg: 40, location: 'مستودع سامر الأحمد', inspection_at: 'الاستلام خلال أيام العمل', start_price: 8_25 }, 14);
 
   // زيت الزيتون في السوق بشروط المنصة نفسها: بيع مباشر بالتنكة، ومزاد، وبيع مستعجل
-  fx(khaled, { title: 'زيت زيتون بكر ممتاز، موسم 2025/2026', category: 'oil', oil_grade: 'extra_virgin', oil_season: '2025/2026', oil_acidity: 40, oil_press: 'معصرة منبج الحديثة', quantity_milli: 30_000, unit: 'تنكة', price_basis: 'bag', bag_weight_kg: 16, location: 'مزرعة أبو خالد', inspection_at: 'التذوق والفحص عند الاستلام في المركز', start_price: 98_00 }, 10);
-  mk(yusuf, { title: 'زيت زيتون بكر، عفرين', category: 'oil', oil_grade: 'virgin', oil_season: '2025/2026', oil_acidity: 75, quantity_milli: 20_000, unit: 'تنكة', price_basis: 'bag', bag_weight_kg: 16, location: 'مزرعة أم يوسف', inspection_at: 'عيّنة في المركز قبل المزاد', start_price: 80_00, min_increment: 1_00 }, 20 * H);
-  { const id = d.createAuction(db, samer, { mode: 'fixed', currency: 'USD', title: 'زيت زيتون عادي، بيع مستعجل', category: 'oil', oil_grade: 'ordinary', quantity_milli: 12_000, unit: 'تنكة', price_basis: 'bag', bag_weight_kg: 16, location: 'مستودع سامر الأحمد', inspection_at: 'الاستلام اليوم وغدًا', start_price: 62_00, duration_ms: 2 * DAY, urgent: true }, now - H); d.approveAuction(db, ops, id, now - H); }
+  fx(khaled, { title: 'زيت زيتون بكر ممتاز، موسم 2025/2026', category: 'oil', oil_grade: 'extra_virgin', oil_age: 'new', oil_season: '2025/2026', oil_acidity: 40, oil_press: 'معصرة منبج الحديثة', quantity_milli: 30_000, unit: 'تنكة', price_basis: 'bag', bag_weight_kg: 16, location: 'مزرعة أبو خالد', inspection_at: 'التذوق والفحص عند الاستلام في المركز', start_price: 98_00 }, 10);
+  mk(yusuf, { title: 'زيت زيتون بكر، عفرين', category: 'oil', oil_grade: 'virgin', oil_age: 'new', oil_season: '2025/2026', oil_acidity: 75, quantity_milli: 20_000, unit: 'تنكة', price_basis: 'bag', bag_weight_kg: 16, location: 'مزرعة أم يوسف', inspection_at: 'عيّنة في المركز قبل المزاد', start_price: 80_00, min_increment: 1_00 }, 20 * H);
+  { const id = d.createAuction(db, samer, { mode: 'fixed', currency: 'USD', title: 'زيت زيتون عادي، بيع مستعجل', category: 'oil', oil_grade: 'ordinary', oil_age: 'old', oil_season: '2024/2025', quantity_milli: 12_000, unit: 'تنكة', price_basis: 'bag', bag_weight_kg: 16, location: 'مستودع سامر الأحمد', inspection_at: 'الاستلام اليوم وغدًا', start_price: 62_00, duration_ms: 2 * DAY, urgent: true }, now - H); d.approveAuction(db, ops, id, now - H); }
 
   // ٤) اختبار القبول: قطيع ٧٬٢٠٠ على ٨٠ حصة، بيع بخسارة، بانتظار التوزيع (ليلى: ٥ حصص ← مستحق ٤٠٠ وخسارة ٥٠)
   const t2 = now - 12 * DAY;
@@ -188,7 +188,7 @@ export function seed(db, now) {
     const rows = [[mL, 'خروف عواس', 'livestock', 'كغ قائم', 52_000, 53_500], [mL, 'نعجة عواس', 'livestock', 'رأس', 2_900_000, 2_850_000], [mL, 'جدي ماعز شامي', 'livestock', 'رأس', 1_600_000, 1_600_000], [mL, 'عجل تسمين', 'livestock', 'كغ قائم', 48_000, 49_000],
       [mF, 'تبن', 'feed', 'طن', 1_800_000, 1_850_000], [mF, 'ذرة صفراء', 'grain', 'طن', 3_900_000, 3_800_000], [mF, 'سمسم', 'grain', 'طن', 14_500_000, 15_000_000], [mF, 'جلبان', 'grain', 'طن', 4_200_000, 4_200_000],
       [mF, 'علف كبسة', 'feed', 'طن', 3_600_000, 3_700_000], [mF, 'شعير', 'grain', 'طن', 3_300_000, 3_350_000], [mF, 'قمح', 'grain', 'طن', 4_000_000, 4_100_000],
-      [mO, 'زيت زيتون بكر ممتاز', 'oil', 'تنكة 16 كغ', 1_250_000, 1_300_000], [mO, 'زيت زيتون بكر', 'oil', 'تنكة 16 كغ', 1_150_000, 1_150_000], [mO, 'زيت زيتون عادي', 'oil', 'تنكة 16 كغ', 950_000, 920_000]];
+      [mO, 'زيت زيتون بكر ممتاز، جديد', 'oil', 'تنكة 16 كغ', 1_250_000, 1_300_000], [mO, 'زيت زيتون بكر، جديد', 'oil', 'تنكة 16 كغ', 1_150_000, 1_150_000], [mO, 'زيت زيتون بكر، قديم', 'oil', 'تنكة 16 كغ', 1_000_000, 980_000], [mO, 'زيت زيتون عادي، قديم', 'oil', 'تنكة 16 كغ', 950_000, 920_000]];
     const ids = rows.map(([market_id, name, category, unit, price]) => d.addBulletinItem(db, ops, { market_id, name, category, unit, price }, now - DAY - 6 * H).id);
     d.setBulletinPrices(db, ops, rows.map((r, i) => ({ id: ids[i], price: r[5] })), now - 2 * H);
     // سجل تجريبي لأسبوعين قبل نشرة أمس، ليظهر الرسم الصغير لحركة السعر (تذبذب ثابت محسوب، ليس من السوق)

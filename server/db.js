@@ -57,7 +57,8 @@ CREATE TABLE IF NOT EXISTS requests (
   filled_milli INTEGER NOT NULL DEFAULT 0,        -- ما قُبل من الكمية حتى الآن، من بائع أو أكثر
   repeat_weekly INTEGER NOT NULL DEFAULT 0, next_at INTEGER, -- طلب يتكرر كل أسبوع حتى يوقفه صاحبه
   expires_at INTEGER NOT NULL, created_at INTEGER NOT NULL,
-  oil_grade TEXT                                  -- درجة الزيت المطلوبة
+  oil_grade TEXT,                                 -- درجة الزيت المطلوبة
+  oil_age TEXT                                    -- زيت جديد (من موسم هذا العام) أو قديم
 );
 CREATE TABLE IF NOT EXISTS request_offers (
   id INTEGER PRIMARY KEY,
@@ -454,12 +455,13 @@ export function openDb(path = ':memory:') {
   widenChecks(db, 'requests', [["CHECK (category IN ('grain','feed','livestock','meat'))", "CHECK (category IN ('grain','feed','livestock','meat','oil'))"], ["CHECK (unit IN ('head','carcass','bag','ton'))", "CHECK (unit IN ('head','carcass','bag','ton','tin'))"]]);
   widenChecks(db, 'bulletin_items', [["CHECK (category IN ('livestock','feed','grain','other'))", "CHECK (category IN ('livestock','feed','grain','oil','other'))"]]);
   if (!db.prepare('PRAGMA table_info(requests)').all().some((c) => c.name === 'oil_grade')) db.exec('ALTER TABLE requests ADD COLUMN oil_grade TEXT');
+  if (!db.prepare('PRAGMA table_info(requests)').all().some((c) => c.name === 'oil_age')) db.exec('ALTER TABLE requests ADD COLUMN oil_age TEXT');
   // ترقية قاعدة أقدم: أعمدة المواشي
   const cols = db.prepare('PRAGMA table_info(auctions)').all().map((c) => c.name);
   for (const [c, t] of [['species', 'TEXT'], ['breed', 'TEXT'], ['sex', 'TEXT'], ['age_months', 'INTEGER'], ['avg_weight_kg', 'INTEGER'], ['health_note', 'TEXT']])
     if (!cols.includes(c)) db.exec(`ALTER TABLE auctions ADD COLUMN ${c} ${t}`);
   // زيت الزيتون: الدرجة، الموسم، الحموضة (بالمئة × 100)، المعصرة
-  for (const [c, t] of [['oil_grade', 'TEXT'], ['oil_season', 'TEXT'], ['oil_acidity', 'INTEGER'], ['oil_press', 'TEXT']])
+  for (const [c, t] of [['oil_grade', 'TEXT'], ['oil_season', 'TEXT'], ['oil_acidity', 'INTEGER'], ['oil_press', 'TEXT'], ['oil_age', 'TEXT']])
     if (!cols.includes(c)) db.exec(`ALTER TABLE auctions ADD COLUMN ${c} ${t}`);
   if (!cols.includes('center_id')) db.exec('ALTER TABLE auctions ADD COLUMN center_id INTEGER');
   if (!cols.includes('urgent')) db.exec('ALTER TABLE auctions ADD COLUMN urgent INTEGER NOT NULL DEFAULT 0');   // بيع مستعجل
