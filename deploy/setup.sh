@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# تنصيب حصاد البلد على خادم Ubuntu/Debian (مثل Hostinger VPS). يُشغَّل من مجلد deploy:
+# تنصيب البيزار على خادم Ubuntu/Debian (مثل Hostinger VPS). يُشغَّل من مجلد deploy:
 #   cd hasad/deploy && sudo ./setup.sh
 # يمكن إعادة تشغيله بأمان بعد كل تحديث للكود.
 set -euo pipefail
@@ -29,7 +29,7 @@ busy=$(ss -ltnp 2>/dev/null | grep -E ':(80|443)\s' | grep -v -E 'docker-proxy' 
 if [ -n "$busy" ] && ! docker compose ps --status running 2>/dev/null | grep -q caddy; then
   echo "المنفذان 80 أو 443 مستعملان من برنامج آخر على الخادم:"
   echo "$busy"
-  echo "أوقفه (مثل: systemctl disable --now apache2 nginx) أو أخبر المطوّر ليضم حصاد البلد إلى خادم الويب الموجود."
+  echo "أوقفه (مثل: systemctl disable --now apache2 nginx) أو أخبر المطوّر ليضم البيزار إلى خادم الويب الموجود."
   exit 1
 fi
 

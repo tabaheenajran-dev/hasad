@@ -1,4 +1,4 @@
-# حصاد البلد: صورة الخادم (بلا تبعيات npm، يكفي Node 22)
+# البيزار: صورة الخادم (بلا تبعيات npm، يكفي Node 22)
 FROM node:22-bookworm-slim
 # ffmpeg لضغط الفيديو بعد الرفع (اختياري: HASAD_FFMPEG=off لإيقافه)
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg && rm -rf /var/lib/apt/lists/*

@@ -1,9 +1,9 @@
 {
-  "name": "hasad-albalad",
+  "name": "albizar",
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "حصاد البلد — سوق مزادات وحصص وتوريد للحبوب والأغنام (وضع تجريبي)",
+  "description": "البيزار — سوق مزادات وحصص وتوريد للحبوب والأغنام (وضع تجريبي)",
   "engines": { "node": ">=22.13" },
   "scripts": {
     "start": "node --disable-warning=ExperimentalWarning server/server.js",
