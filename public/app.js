@@ -1505,9 +1505,9 @@ async function chatInit() {
   try { CHAT.on = (await api('GET', '/api/assistant')).enabled; } catch { CHAT.on = false; }
   if (!CHAT.on || $('#bzc-fab')) return;
   try { CHAT.msgs = JSON.parse(store.get('bz-msgs') || '[]'); } catch { CHAT.msgs = []; }
-  document.body.insertAdjacentHTML('beforeend', `<button type="button" id="bzc-fab" class="bzc-fab" aria-controls="bzc" aria-expanded="false">${ic('slip')}<span>اسأل البيزار</span></button>
+  document.body.insertAdjacentHTML('beforeend', `<button type="button" id="bzc-fab" class="bzc-fab" aria-controls="bzc" aria-expanded="false"><img class="bzc-av" src="/assets/assistant.webp" alt="" width="36" height="36"><span>اسأل البيزار</span></button>
   <section id="bzc" class="bzc" role="dialog" aria-label="مساعد البيزار" hidden>
-    <header class="bzc-h"><div><b>مساعد البيزار</b><small>يرد فورًا، ويحوّلك لموظف عند الحاجة</small></div>
+    <header class="bzc-h"><img class="bzc-av lg" src="/assets/assistant.webp" alt="" width="42" height="42"><div><b>مساعد البيزار</b><small>يرد فورًا، ويحوّلك لموظف عند الحاجة</small></div>
       ${TTS ? `<button type="button" id="bzc-spk" class="bzc-x ${VOICE.on ? 'on' : ''}" data-chat="voice" aria-pressed="${VOICE.on}" title="${VOICE.on ? 'إيقاف الرد بالصوت' : 'الرد بالصوت'}" aria-label="الرد بالصوت">${IC_SPK}</button>` : ''}<button type="button" class="bzc-x" data-chat="new" title="محادثة جديدة" aria-label="محادثة جديدة">+</button><button type="button" class="bzc-x" data-chat="close" aria-label="إغلاق">×</button></header>
     <div class="bzc-log" id="bzc-log" aria-live="polite"></div>
     <div class="bzc-sug" id="bzc-sug">${CHAT_SUG.map((q) => `<button type="button" class="chip" data-chat="ask">${esc(q)}</button>`).join('')}</div>

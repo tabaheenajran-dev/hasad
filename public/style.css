@@ -417,3 +417,7 @@ body.site .bzc-fab{bottom:24px}
 @media (prefers-reduced-motion: reduce){.bzc-mic.on{animation:none}}
 .bzc-play{display:inline-grid;place-items:center;width:28px;height:28px;margin-inline-start:6px;vertical-align:middle;border:1px solid var(--line);border-radius:50%;background:var(--bg);color:var(--green);cursor:pointer}
 .bzc-play .ic{width:15px;height:15px}.bzc-play:hover{background:var(--lime)}
+/* صورة المساعد */
+.bzc-av{width:36px;height:36px;border-radius:50%;object-fit:cover;border:2px solid var(--lime);flex:none;background:#2c4337}
+.bzc-av.lg{width:42px;height:42px}
+.bzc-fab{padding-inline-start:6px}
