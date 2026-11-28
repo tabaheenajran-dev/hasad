@@ -495,3 +495,4 @@ body.site .bzc-fab{bottom:24px}
 .pfsum{color:#fff;text-decoration:none}.pfsum:hover{filter:brightness(1.08)}.pfsum .chg{font-size:14px}
 .sum .chg{margin-top:4px;justify-self:start}
 .stkprice{margin-bottom:2px}
+.sheet td.neg,.sheet .neg{color:var(--bad)}

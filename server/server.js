@@ -10,7 +10,7 @@ import * as d from './domain.js';
 import { seed } from './seed.js';
 import { videoSeconds } from './video.js';
 import { makeCodeSender } from './otp.js';
-import { withValue, portfolioSummary, toggleWatch, isWatching } from './stake.js';
+import { withValue, portfolioSummary, toggleWatch, isWatching, reviewReservation, getShareReceipt, shareStatement } from './stake.js';
 import { SOON_SCHEMA, joinWaitlist, waitlist } from './soon.js';
 import { ASSISTANT_SCHEMA, assistantConfig, assistantReply, requestHuman, supportTickets, closeTicket } from './assistant.js';
 import { spawn, spawnSync } from 'node:child_process';
@@ -209,7 +209,10 @@ export function createApp(db, { clock = () => Date.now(), uploads = process.env.
     ['POST', /^\/api\/opportunities\/(\d+)\/publish$/, ({ user, m, now }) => d.publishOpportunity(db, user, +m[1], now)],
     ['POST', /^\/api\/opportunities\/(\d+)\/cancel$/, ({ user, m, now }) => { d.requireRole(user, 'manage'); return d.cancelOpportunity(db, user, +m[1], now); }],
     ['POST', /^\/api\/opportunities\/(\d+)\/reserve$/, ({ user, m, b, now }) => d.reserveShares(db, user, +m[1], b.shares, b.idem, now)],
-    ['POST', /^\/api\/reservations\/(\d+)\/confirm$/, ({ user, m, now }) => d.confirmReservation(db, user, +m[1], now)],
+    ['GET', /^\/api\/reservations\/(\d+)\/review$/, ({ user, m, now }) => reviewReservation(db, user, +m[1], now)],
+    ['GET', /^\/api\/share-receipts\/(\d+)$/, ({ user, m }) => getShareReceipt(db, user, +m[1])],
+    ['GET', /^\/api\/statement$/, ({ user, url, now }) => shareStatement(db, user, url.searchParams.get('month'), now)],
+    ['POST', /^\/api\/reservations\/(\d+)\/confirm$/, ({ user, m, now }) => { const r = d.confirmReservation(db, user, +m[1], now); return { ...r, receipt_id: db.prepare("SELECT id FROM share_receipts WHERE kind='join' AND ref_id=? AND user_id=?").get(+m[1], user.id)?.id ?? null }; }],
     ['POST', /^\/api\/opportunities\/(\d+)\/purchase$/, ({ user, m, b, now }) => d.purchaseAsset(db, user, +m[1], b, now)],
     ['POST', /^\/api\/opportunities\/(\d+)\/hold$/, ({ user, m, b, now }) => d.startHolding(db, user, +m[1], b.note, now)],
     ['POST', /^\/api\/opportunities\/(\d+)\/list$/, ({ user, m, b, now }) => ({ id: d.listOpportunityForSale(db, user, +m[1], b, now) })],

@@ -482,6 +482,9 @@ export function openDb(path = ':memory:') {
   const opc = db.prepare('PRAGMA table_info(opportunities)').all().map((c) => c.name);
   if (!opc.includes('bulletin_item_id')) db.exec('ALTER TABLE opportunities ADD COLUMN bulletin_item_id INTEGER');
   if (!opc.includes('value_units_milli')) db.exec('ALTER TABLE opportunities ADD COLUMN value_units_milli INTEGER'); // كمية الأصل بوحدة صنف النشرة × 1000
+  // إيصالات الحصص: عند المشاركة وعند التوزيع، كل رسم في سطر
+  db.exec(`CREATE TABLE IF NOT EXISTS share_receipts (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, opportunity_id INTEGER NOT NULL,
+    kind TEXT NOT NULL CHECK (kind IN ('join','payout')), ref_id INTEGER, lines TEXT NOT NULL, total INTEGER NOT NULL, currency TEXT NOT NULL, created_at INTEGER NOT NULL, UNIQUE (kind, opportunity_id, user_id, ref_id))`);
   db.exec('CREATE TABLE IF NOT EXISTS opp_watch (user_id INTEGER NOT NULL, opportunity_id INTEGER NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY (user_id, opportunity_id))');
   const fc = db.prepare('PRAGMA table_info(feed_centers)').all().map((c) => c.name);
   for (const [c, t] of [['open_24h', 'INTEGER NOT NULL DEFAULT 1'], ['open_from', 'TEXT'], ['open_to', 'TEXT']]) if (!fc.includes(c)) db.exec(`ALTER TABLE feed_centers ADD COLUMN ${c} ${t}`);

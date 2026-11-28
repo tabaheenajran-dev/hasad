@@ -624,7 +624,7 @@ V.mine = async () => {
       <div class="tk"><span>تكلفة الشراء</span><b>${money(p.cost, p.currency)}</b></div>
       ${(() => { const h = pf.holdings.find((x) => x.opportunity_id === p.opportunity_id && x.state === p.state); return h?.value_now != null && h.payout == null ? `<div class="tk"><span>قيمتها اليوم</span><b>${money(h.value_now, p.currency)} ${pnlChip(h.pnl_bps)}</b></div>` : ''; })()}
       <div class="tk"><span>الأصل</span><b><span class="num">${esc(p.asset.code)}</span>، ${O_ST[p.opportunity_status][0]}</b></div>
-      ${p.state === 'held' ? `<div class="confirm" style="margin-top:8px">حجز مؤقت ينتهي خلال <b>${countdown(p.hold_expires_at)}</b><button class="btn wide" data-act="confirmRes" data-id="${p.reservation_id}">أكّد المشاركة واخصم ${money(p.cost, p.currency)}</button></div>` : ''}
+      ${p.state === 'held' ? `<div class="confirm" style="margin-top:8px">حجز مؤقت ينتهي خلال <b>${countdown(p.hold_expires_at)}</b><a class="btn wide" href="#/review/${p.reservation_id}">راجع وأكّد المشاركة</a></div>` : ''}
       ${p.state === 'confirmed' ? `<div class="tk"><span>المصاريف والرسوم الفعلية</span><b>${money(spent, p.currency)}</b></div><div class="tk"><span>حصيلة البيع</span><b>${money(p.actuals.sale, p.currency)}</b></div>
         ${res(p)}
         <details class="small" style="margin-top:8px"><summary>سجل العمليات والمصاريف${p.auctions.length ? ' والبيع' : ''}</summary>
@@ -633,7 +633,7 @@ V.mine = async () => {
           ${p.auctions.map((x) => `<div class="tk small"><span>سجل البيع</span><b><a href="#/auctions/${x.id}">المزاد رقم ${x.id}</a></b></div>`).join('')}
           <div class="tk small"><span>تقدير المصاريف عند الطرح</span><b>${money(p.estimates.expenses, p.currency)}</b></div></details>` : ''}</div>`;
   };
-  return `<div class="head"><div><h1>حصصي</h1><p class="lead">ما دفعته، وما عاد إليك، ونتيجة كل حصة بعد البيع والمصاريف.</p></div><a class="btn ghost" href="#/opps">فرص الحصص</a></div>
+  return `<div class="head"><div><h1>حصصي</h1><p class="lead">ما دفعته، وما عاد إليك، ونتيجة كل حصة بعد البيع والمصاريف.</p></div><div class="row"><a class="btn ghost" href="#/print/statement">كشف الحساب الشهري</a><a class="btn ghost" href="#/opps">فرص الحصص</a></div></div>
     <div class="sum"><div><span>مشاركاتك المؤكدة</span><strong>${money(paid)}</strong></div><div><span>المستحق والمستلم</span><strong>${money(back)}</strong></div>
       <div><span>قيمة حصصك القائمة اليوم</span><strong>${money(T.value)}</strong>${T.invested ? pnlChip(T.pnl_bps, T.pnl) : ''}</div>
       <div><span>صافي ما بيع حتى الآن</span><strong class="${net >= 0 ? 'up' : 'down'}">${settled.length ? (net >= 0 ? 'ربح ' : 'خسارة ') + money(Math.abs(net)) : '—'}</strong></div></div>
@@ -726,9 +726,58 @@ V.make = async () => {
   <p class="small muted">الصرف الفعلي للمواد، الفاقد، وتكلفة الدفعة الناتجة: في المرحلة التالية.</p>`;
 };
 
-const sheet = (title, no, body) => `<div class="row between noprint"><a href="#/feed">العودة إلى المراكز</a><button class="btn" type="button" data-act="print">اطبع</button></div>
+const sheet = (title, no, body, back = ['#/feed', 'العودة إلى المراكز'], tools = '') => `<div class="row between noprint"><a href="${back[0]}">${back[1]}</a>${tools}<button class="btn" type="button" data-act="print">اطبع</button></div>
   <article class="sheet"><header><div><b class="sheet-brand">البيزار</b><span>مركز التجميع</span></div><div><h2>${title}</h2><span class="num">رقم ${no}</span></div></header>${body}
   <footer>وثيقة تجريبية من الوضع التجريبي، وليست مستندًا ماليًا معتمدًا.</footer></article>`;
+
+// ① مراجعة قبل تأكيد المشاركة، مثل شاشة مراجعة الأمر في تطبيقات الأسهم
+V.review = async (id) => {
+  if (!S.me) return needLogin();
+  const r = await api('GET', `/api/reservations/${id}/review`), o = r.opportunity, c = o.currency;
+  if (r.status === 'confirmed') return `<div class="card empty">هذه المشاركة مؤكدة. <a href="#/mine">حصصي</a></div>`;
+  if (r.status !== 'held') return `<div class="card empty">انتهت مهلة هذا الحجز. <a href="#/opps/${o.id}">احجز من جديد</a></div>`;
+  const line = (t, v, cls = '') => `<div class="tk ${cls}"><span>${t}</span><b>${v}</b></div>`;
+  return `<a href="#/opps/${o.id}">العودة إلى الفرصة</a>
+  <div class="split"><div class="grid"><div class="card"><h1 class="title" style="margin:0 0 4px">راجع مشاركتك</h1><p class="lead" style="margin:0 0 12px">${esc(o.title)}</p>
+    <h3>ما يُخصم الآن من محفظتك</h3>
+    ${line(`${r.shares} حصة × ${money(r.share_price, c)}`, money(r.cost, c))}
+    ${line('منها لشراء الأصل', money(r.to_asset, c), 'small')}${line('ومنها احتياط للمصاريف، يعود إليك ما لا يُصرف', money(r.to_reserve, c), 'small')}
+    ${line('رسوم المنصة الآن', money(0, c))}
+    ${line('المجموع الذي يُخصم الآن', money(r.cost, c), 'total')}
+    <h3 style="margin-top:16px">ما يُخصم لاحقًا من حصيلة البيع (تقديرات)</h3>
+    ${line(`نصيبك من المصاريف المقدّرة (${nf.format(r.ownership_bps / 100)}% من الفرصة)`, money(r.est_expenses, c))}
+    ${line(`رسوم المنصة ${nf.format(r.fee_bps / 100)}% من حصيلة البيع`, r.est_fee != null ? `نحو ${money(r.est_fee, c)}` : '<span class="muted small">تُحسب عند البيع</span>')}
+    ${r.est_sale != null ? line('نصيبك من سعر البيع المتوقع', money(r.est_sale, c)) + line('الصافي المتوقع لك إن بيع بالسعر المتوقع', money(r.est_net, c), 'total') : ''}
+    <p class="small muted" style="margin:8px 0 0">التقديرات ليست وعدًا بربح. النتيجة الفعلية صافي البيع بعد المصاريف الفعلية، وقد تكون خسارة.</p></div></div>
+  <div class="side"><div class="ticket"><h3>محفظتك</h3>
+    ${line('الرصيد الآن', money(r.balance, c))}${line('بعد التأكيد', money(r.balance_after, c), 'total')}
+    ${r.enough ? `<button class="btn wide" data-act="confirmRes" data-id="${r.reservation_id}">أكّد واخصم ${money(r.cost, c)}</button>` : `<p class="small" style="color:var(--bad)">رصيدك لا يكفي.</p><button class="btn ghost wide" data-act="topup">أضف 5,000 $ تجريبية</button>`}
+    <p class="small muted" style="margin:8px 0 0">الحجز ينتهي خلال <b>${countdown(r.expires_at)}</b>. بعد التأكيد يصلك إيصال فيه كل سطر.</p></div></div></div>`;
+};
+// ② إيصال المشاركة أو التوزيع
+V.printShare = async (id) => {
+  const r = await api('GET', `/api/share-receipts/${id}`), c = r.currency;
+  const pay = r.lines.filter((l) => !l.info), info = r.lines.filter((l) => l.info);
+  return sheet(r.kind === 'join' ? 'إيصال مشاركة في حصص' : 'إيصال توزيع صافي البيع', `S-${r.id}`, `<dl class="kv"><dt>المشارك</dt><dd>${esc(r.user_name)}</dd><dt>الفرصة</dt><dd><a href="#/opps/${r.opportunity_id}">${esc(r.title)}</a></dd><dt>التاريخ</dt><dd>${dt(r.created_at)}</dd></dl>
+    <table><tr><th>البيان</th><th>المبلغ</th></tr>${pay.map((l) => `<tr><td>${esc(l.label)}</td><td class="${l.amount < 0 ? 'neg' : ''}">${l.amount < 0 ? '−' : ''}${money(Math.abs(l.amount), c)}</td></tr>`).join('')}</table>
+    <div class="tk total"><span>${r.kind === 'join' ? 'خُصم من محفظتك' : 'أُضيف إلى محفظتك'}</span><b>${money(r.total, c)}</b></div>
+    ${info.map((l) => `<div class="tk small"><span>${esc(l.label)}</span><b>${l.amount < 0 ? '−' : ''}${money(Math.abs(l.amount), c)}</b></div>`).join('')}`, ['#/mine', 'العودة إلى حصصي']);
+};
+// ③ كشف الحساب الشهري للحصص
+V.printStatement = async (month) => {
+  if (!S.me) return needLogin();
+  const s = await api('GET', `/api/statement${month ? `?month=${month}` : ''}`);
+  const [y, mo] = s.month.split('-').map(Number), mName = new Date(Date.UTC(y, mo - 1, 15)).toLocaleDateString('ar', { month: 'long', year: 'numeric', numberingSystem: 'latn' });
+  const KIND = { join: 'مشاركة', expense: 'مصروف', fee: 'رسوم المنصة', payout: 'توزيع' };
+  const pick = `<select aria-label="الشهر" onchange="location.hash='#/print/statement/'+this.value" style="width:auto">${s.months.map((k) => `<option value="${k}" ${k === s.month ? 'selected' : ''}>${k}</option>`).join('')}</select>`;
+  return sheet(`كشف حساب الحصص لشهر ${mName}`, `ST-${s.month}`, `<dl class="kv"><dt>المشارك</dt><dd>${esc(s.name)}</dd><dt>الشهر</dt><dd>${mName}</dd></dl>
+    ${s.rows.length ? `<table><tr><th>التاريخ</th><th>الفرصة</th><th>النوع</th><th>البيان</th><th>المبلغ</th></tr>${s.rows.map((r) => `<tr><td class="small">${dt(r.at)}</td><td>${esc(r.title)}</td><td>${KIND[r.kind]}</td><td>${esc(r.label)}${r.note ? `<div class="small muted">${esc(r.note)}</div>` : ''}</td><td class="${r.amount < 0 ? 'neg' : ''}">${r.amount < 0 ? '−' : ''}${money(Math.abs(r.amount), r.currency)}</td></tr>`).join('')}</table>` : '<p class="muted">لا حركة على حصصك في هذا الشهر.</p>'}
+    <div class="tk"><span>دفعته في مشاركات</span><b>${money(s.totals.paid)}</b></div>
+    <div class="tk"><span>نصيبك من المصاريف</span><b>${money(s.totals.expenses)}</b></div>
+    <div class="tk"><span>نصيبك من رسوم المنصة</span><b>${money(s.totals.fees)}</b></div>
+    <div class="tk total"><span>التوزيعات المستلمة</span><b>${money(s.totals.payouts)}</b></div>
+    <p class="small muted">نصيبك من المصاريف والرسوم يُخصم من صافي البيع عند التوزيع، ولا يُخصم من محفظتك وقت قيده. لحفظه PDF: اطبع واختر «حفظ بصيغة PDF».</p>`, ['#/mine', 'العودة إلى حصصي'], pick);
+};
 V.printOrder = async (id) => {
   const o = await api('GET', `/api/feed/orders/${id}`);
   return sheet('إيصال استلام', `F-${o.id}`, `<dl class="kv"><dt>المستلم</dt><dd>${esc(o.buyer)}</dd><dt>تاريخ الاستلام</dt><dd>${o.picked_at ? dt(o.picked_at) : '<span class="tag warn">لم يُستلم بعد</span>'}</dd>
@@ -1311,6 +1360,9 @@ async function route() {
   else if (h === '/account/delete') view = V.accountDelete();
   else if ((x = m(/^\/print\/order\/(\d+)$/))) view = V.printOrder(x[1]);
   else if ((x = m(/^\/print\/payout\/(\d+)$/))) view = V.printPayout(x[1]);
+  else if ((x = m(/^\/print\/share\/(\d+)$/))) view = V.printShare(x[1]);
+  else if ((x = m(/^\/print\/statement(?:\/(\d{4}-\d{2}))?$/))) view = V.printStatement(x[1]);
+  else if ((x = m(/^\/review\/(\d+)$/))) view = V.review(x[1]);
   else if (h === '/ops') view = V.ops();
   else if (h === '/make') view = V.make();
   else if (h.startsWith('/pay/')) view = V.pay(+h.slice(5));
@@ -1432,7 +1484,7 @@ const FORMS = {
     return run(() => api('POST', `/api/auctions/${f.dataset.id}/bid`, { amount, idem: f.dataset.idem }), 'سُجّلت مزايدتك');
   },
   relist: (f) => run(() => api('POST', `/api/auctions/${f.dataset.id}/relist`, { duration_ms: hours(f) }), 'أُعيد الطرح وأُرسل للاعتماد', () => (location.hash = '#/auctions')),
-  reserve: (f) => { f.dataset.idem ||= uuid(); return run(() => api('POST', `/api/opportunities/${f.dataset.id}/reserve`, { shares: +f.shares.value, idem: f.dataset.idem }), 'حُجزت الحصص مؤقتًا — أكّد المشاركة من «حصصي»', () => (location.hash = '#/mine')); },
+  reserve: (f) => { f.dataset.idem ||= uuid(); return run(() => api('POST', `/api/opportunities/${f.dataset.id}/reserve`, { shares: +f.shares.value, idem: f.dataset.idem }), 'حُجزت الحصص مؤقتًا. راجع التفاصيل ثم أكّد.', (r) => (location.hash = `#/review/${r.id}`)); },
   shipNew: (f) => run(() => api('POST', '/api/shipments', { category: f.category.value, goal_milli: milli(f.qty.value), title: f.title.value.trim(), party: f.party.value.trim(), delivery_at: f.delivery_at.value.trim() || null, recurring: f.recurring.checked }), 'أضيف الطلب إلى قائمة العمليات.'),
   shipReserve: (f) => run(() => api('POST', `/api/shipments/${f.dataset.id}/reserve`, { qty_milli: milli(f.qty.value), source: f.source.value }), 'تم تحديث العملية.'),
   shipReceive: (f) => run(() => api('POST', `/api/shipments/${f.dataset.id}/receive`, { name: f.name.value.trim(), qty_milli: milli(f.qty.value), rejected_milli: f.rejected ? milli(f.rejected.value || '0') : 0 }), 'سُجّل الاستلام.'),
@@ -1488,7 +1540,7 @@ const ACTS = {
   payCash: (id) => run(() => api('POST', `/api/orders/${id}/cash`), 'سُجّل القبض النقدي وسُدِّد الأمر.'),
   deliver: (id) => run(() => api('POST', `/api/orders/${id}/deliver`), 'سُجّل التسليم'),
   voidOrder: (id) => run(() => api('POST', `/api/orders/${id}/void`), 'أُلغي الأمر'),
-  confirmRes: (id) => run(() => api('POST', `/api/reservations/${id}/confirm`), 'تأكدت مشاركتك'),
+  confirmRes: (id) => run(() => api('POST', `/api/reservations/${id}/confirm`), 'تأكدت مشاركتك، ووصلك الإيصال.', (r) => (location.hash = r?.receipt_id ? `#/print/share/${r.receipt_id}` : '#/mine')),
   approve: (id) => run(() => api('POST', `/api/auctions/${id}/approve`), 'فُتح المزاد'),
   publish: (id) => run(() => api('POST', `/api/opportunities/${id}/publish`), 'نُشرت الفرصة'),
   cancelOpp: (id) => run(() => api('POST', `/api/opportunities/${id}/cancel`), 'أُلغيت الفرصة وأُعيدت المبالغ'),

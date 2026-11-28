@@ -81,3 +81,59 @@ export function toggleWatch(db, user, oppId, now) {
   return { watching: !had };
 }
 export const isWatching = (db, user, oppId) => !!user && !!db.prepare('SELECT 1 FROM opp_watch WHERE user_id=? AND opportunity_id=?').get(user.id, oppId);
+
+// ① شاشة المراجعة قبل تأكيد المشاركة: ما يُخصم الآن، وما يذهب للأصل وللاحتياط، والرسوم والمصاريف المتوقعة
+export function reviewReservation(db, user, resId, now) {
+  if (!user) throw new d.AppError('UNAUTHENTICATED', 'سجّل الدخول أولًا', 401);
+  const r = db.prepare('SELECT * FROM reservations WHERE id=? AND user_id=?').get(resId, user.id);
+  if (!r) throw new d.AppError('NOT_FOUND', 'الحجز غير موجود', 404);
+  const o = db.prepare('SELECT * FROM opportunities WHERE id=?').get(r.opportunity_id);
+  const part = (x) => Math.round((x * r.shares) / o.shares_total);
+  const cost = r.shares * o.share_price, bal = d.balance(db, user.id, o.currency);
+  const estSale = o.est_sale != null ? part(o.est_sale) : null, estFee = o.est_sale != null ? part(Math.round((o.est_sale * o.fee_bps) / 10000)) : null, estExp = part(o.est_expenses);
+  return { reservation_id: r.id, status: r.status, expires_at: r.expires_at, opportunity: { id: o.id, title: o.title, currency: o.currency, shares_total: o.shares_total, fee_bps: o.fee_bps },
+    shares: r.shares, share_price: o.share_price, cost, to_asset: part(o.asset_cost), to_reserve: cost - part(o.asset_cost),
+    est_expenses: estExp, fee_bps: o.fee_bps, est_sale: estSale, est_fee: estFee, est_net: estSale != null ? estSale + (cost - part(o.asset_cost)) - estExp - estFee : null,
+    balance: bal, balance_after: bal - cost, enough: bal >= cost, ownership_bps: Math.round((r.shares / o.shares_total) * 10000) };
+}
+
+// ② الإيصال: لصاحبه وللموظفين
+export function getShareReceipt(db, user, id) {
+  if (!user) throw new d.AppError('UNAUTHENTICATED', 'سجّل الدخول أولًا', 401);
+  const r = db.prepare('SELECT s.*, o.title, u.name user_name FROM share_receipts s JOIN opportunities o ON o.id=s.opportunity_id JOIN users u ON u.id=s.user_id WHERE s.id=?').get(id);
+  if (!r || (r.user_id !== user.id && !['admin', 'ops', 'accountant'].includes(user.role))) throw new d.AppError('NOT_FOUND', 'الإيصال غير موجود', 404);
+  return { ...r, lines: JSON.parse(r.lines) };
+}
+
+// ③ كشف الحساب الشهري للحصص: المدفوع، نصيبك من كل مصروف ومن رسوم المنصة، والتوزيعات
+export function shareStatement(db, user, month, now) {
+  if (!user) throw new d.AppError('UNAUTHENTICATED', 'سجّل الدخول أولًا', 401);
+  const m = /^(\d{4})-(\d{2})$/.exec(String(month || ''));
+  const dt = m ? new Date(Date.UTC(+m[1], +m[2] - 1, 1)) : new Date(now);
+  const from = Date.UTC(dt.getUTCFullYear(), dt.getUTCMonth(), 1) - 3 * 3600_000;       // بتوقيت سوريا والسعودية (+3)
+  const to = Date.UTC(dt.getUTCFullYear(), dt.getUTCMonth() + 1, 1) - 3 * 3600_000;
+  const key = `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}`;
+  const rows = [];
+  // المشاركات المدفوعة
+  for (const l of db.prepare(`SELECT l.amount, l.created_at, r.shares, o.id oid, o.title, o.currency FROM ledger l JOIN reservations r ON r.id=l.ref_id JOIN opportunities o ON o.id=r.opportunity_id
+      WHERE l.user_id=? AND l.kind='share_purchase' AND l.ref_type='reservation' AND l.created_at>=? AND l.created_at<?`).all(user.id, from, to))
+    rows.push({ at: l.created_at, kind: 'join', opp: l.oid, title: l.title, label: `مشاركة بـ ${l.shares} حصة`, amount: l.amount, currency: l.currency });
+  // نصيبه من المصاريف ورسوم المنصة: على كل فرصة كان مشاركًا فيها وقت قيدها
+  const mine = db.prepare(`SELECT r.opportunity_id oid, SUM(r.shares) shares, MIN(l.created_at) since FROM reservations r JOIN ledger l ON l.ref_type='reservation' AND l.ref_id=r.id AND l.user_id=r.user_id
+      WHERE r.user_id=? AND r.status='confirmed' GROUP BY r.opportunity_id`).all(user.id);
+  for (const h of mine) {
+    const o = db.prepare('SELECT id, title, shares_total, currency FROM opportunities WHERE id=?').get(h.oid);
+    for (const e of db.prepare('SELECT kind, label, amount, created_at FROM expenses WHERE opportunity_id=? AND created_at>=? AND created_at<? AND created_at>=? ORDER BY id').all(o.id, from, to, h.since))
+      rows.push({ at: e.created_at, kind: e.kind === 'platform_fee' ? 'fee' : 'expense', opp: o.id, title: o.title, label: e.kind === 'platform_fee' ? 'نصيبك من رسوم المنصة' : `نصيبك من مصروف: ${e.label}`,
+        amount: -Math.round((e.amount * h.shares) / o.shares_total), currency: o.currency, note: `${h.shares} من ${o.shares_total} حصة من ${(e.amount / 100).toLocaleString('en-US')} $` });
+  }
+  // التوزيعات
+  for (const x of db.prepare('SELECT x.payout, x.cost, x.created_at, o.id oid, o.title, o.currency FROM distributions x JOIN opportunities o ON o.id=x.opportunity_id WHERE x.user_id=? AND x.created_at>=? AND x.created_at<?').all(user.id, from, to))
+    rows.push({ at: x.created_at, kind: 'payout', opp: x.oid, title: x.title, label: `توزيع صافي البيع (${x.payout >= x.cost ? 'ربح' : 'خسارة'} ${(Math.abs(x.payout - x.cost) / 100).toLocaleString('en-US')} $)`, amount: x.payout, currency: x.currency });
+  rows.sort((a, b) => a.at - b.at);
+  const sum = (k) => rows.filter((r) => r.kind === k).reduce((t, r) => t + r.amount, 0);
+  // الأشهر التي فيها حركة، لاختيار الكشف
+  const months = new Set(db.prepare("SELECT created_at FROM ledger WHERE user_id=? AND kind IN ('share_purchase','distribution')").all(user.id).map((r) => { const t = new Date(r.created_at + 3 * 3600_000); return `${t.getUTCFullYear()}-${String(t.getUTCMonth() + 1).padStart(2, '0')}`; }));
+  months.add(key);
+  return { month: key, name: user.name, rows, totals: { paid: -sum('join'), expenses: -sum('expense'), fees: -sum('fee'), payouts: sum('payout') }, months: [...months].sort().reverse(), currency: 'USD' };
+}

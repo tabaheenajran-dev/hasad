@@ -173,6 +173,21 @@ export function reserveShares(db, user, oppId, shares, idem, now) {
 }
 
 // تأكيد المشاركة: يخصم المبلغ مرة واحدة ويحوّله إلى حساب الأمانات
+// مبلغ بالدولار وبالليرة حسب سعر صرف اليوم، لنصوص الإشعارات
+export function moneyText(db, minor, cur = 'USD') {
+  const usd = `${(minor / 100).toLocaleString('en-US', { maximumFractionDigits: 2 })} ${cur === 'USD' ? '$' : cur}`;
+  const fx = fxRate(db);
+  return cur === 'USD' && fx.rate && fx.visible !== false ? `${Math.round((minor * fx.rate) / 10000).toLocaleString('en-US')} ل.س (${usd})` : usd;
+}
+// إيصال حصص: يُحفظ بسطوره، ويصل صاحبه إشعار برابط طباعته
+function shareReceipt(db, userId, o, kind, refId, lines, total, now) {
+  const r = run(db, 'INSERT OR IGNORE INTO share_receipts (user_id,opportunity_id,kind,ref_id,lines,total,currency,created_at) VALUES (?,?,?,?,?,?,?,?)', userId, o.id, kind, refId ?? null, JSON.stringify(lines), total, o.currency, now);
+  if (!r.changes) return null;
+  const id = Number(r.lastInsertRowid);
+  notify(db, userId, kind === 'join' ? `إيصال مشاركة: ${o.title}` : `إيصال توزيع: ${o.title}`, `${kind === 'join' ? 'خُصم' : 'أُضيف إلى محفظتك'} ${moneyText(db, total, o.currency)}. التفاصيل في الإيصال.`, `#/print/share/${id}`, now);
+  return id;
+}
+
 export function confirmReservation(db, user, resId, now) {
   requireUser(user);
   return tx(db, () => {
@@ -186,6 +201,12 @@ export function confirmReservation(db, user, resId, now) {
     move(db, { userId: user.id, currency: o.currency, amount: -cost, kind: 'share_purchase', refType: 'reservation', refId: r.id, idem: `res:${r.id}:pay`, now });
     move(db, { userId: ESCROW_ID, currency: o.currency, amount: cost, kind: 'share_purchase', refType: 'reservation', refId: r.id, idem: `res:${r.id}:escrow`, now });
     run(db, "UPDATE reservations SET status='confirmed' WHERE id=?", r.id);
+    shareReceipt(db, user.id, o, 'join', r.id, [
+      { label: `ثمن ${r.shares} حصة × ${(o.share_price / 100).toLocaleString('en-US')} $`, amount: cost },
+      { label: `منها لشراء الأصل (نصيبك ${r.shares} من ${o.shares_total})`, amount: Math.round((o.asset_cost * r.shares) / o.shares_total), info: true },
+      { label: 'ومنها احتياط للمصاريف، يعود إليك ما لا يُصرف', amount: cost - Math.round((o.asset_cost * r.shares) / o.shares_total), info: true },
+      { label: `رسوم المنصة الآن (تُخصم ${o.fee_bps / 100}% من حصيلة البيع لاحقًا)`, amount: 0 },
+    ], cost, now);
     if (confirmedShares(db, o.id) === o.shares_total) {
       run(db, "UPDATE opportunities SET status='funded' WHERE id=?", o.id);
       event(db, o.id, 'funded', 'اكتمل التمويل', now);
@@ -268,6 +289,9 @@ export function addExpense(db, actor, oppId, label, amount, idem, now) {
     // المصروف يُقيَّد عند وقوعه ويُخصم من صافي البيع؛ صرفه من حساب الأمانات يتم مرة واحدة عند التوزيع
     run(db, "INSERT INTO expenses (opportunity_id,kind,label,amount,idem_key,created_at) VALUES (?, 'expense', ?,?,?,?)", oppId, label, amount, idem, now);
     audit(db, actor, 'expense.add', 'opportunity', oppId, { label, amount }, now);
+    // كل مشارك يعرف المصروف ونصيب حصصه منه
+    for (const h of all(db, "SELECT user_id, SUM(shares) shares FROM reservations WHERE opportunity_id=? AND status='confirmed' GROUP BY user_id", oppId))
+      notify(db, h.user_id, `مصروف جديد على ${o.title}`, `${label}: ${moneyText(db, amount, o.currency)}. نصيب حصصك (${h.shares} من ${o.shares_total}): ${moneyText(db, Math.round((amount * h.shares) / o.shares_total), o.currency)}، يُخصم من صافي البيع.`, `#/opps/${oppId}`, now);
     return { duplicate: false };
   });
 }
@@ -296,6 +320,16 @@ export function distribute(db, actor, oppId, now) {
       move(db, { userId: ESCROW_ID, currency: o.currency, amount: -r.payout, kind: 'distribution', refType: 'opportunity', refId: oppId, idem: `opp:${oppId}:dist-out:${r.user_id}`, now });
       move(db, { userId: r.user_id, currency: o.currency, amount: r.payout, kind: 'distribution', refType: 'opportunity', refId: oppId, idem: `opp:${oppId}:dist-in:${r.user_id}`, now });
       run(db, 'INSERT INTO distributions (opportunity_id,user_id,shares,cost,payout,created_at) VALUES (?,?,?,?,?,?)', oppId, r.user_id, r.shares, cost, r.payout, now);
+      // إيصال التوزيع: نصيبه من البيع ومن بقية مال الاشتراك، ثم نصيبه من كل مصروف ومن رسوم المنصة
+      const part = (x) => Math.round((x * r.shares) / o.shares_total);
+      const lines = [{ label: `نصيبك من حصيلة البيع (${r.shares} من ${o.shares_total} حصة)`, amount: part(o.sale_amount ?? 0) },
+        { label: 'نصيبك مما بقي من مال الاشتراك بعد شراء الأصل', amount: part(confirmedShares(db, oppId) * o.share_price - o.asset_cost) },
+        ...all(db, "SELECT label, amount FROM expenses WHERE opportunity_id=? AND kind='expense' ORDER BY id", oppId).map((e) => ({ label: `نصيبك من مصروف: ${e.label}`, amount: -part(e.amount) })),
+        ...all(db, "SELECT amount FROM expenses WHERE opportunity_id=? AND kind='platform_fee'", oppId).map((e) => ({ label: `نصيبك من رسوم المنصة ${o.fee_bps / 100}%`, amount: -part(e.amount) }))];
+      const diff = r.payout - lines.reduce((t, l) => t + l.amount, 0);
+      if (diff) lines.push({ label: 'فرق التقريب (يُوزَّع بالباقي الأكبر حتى لا يضيع قرش)', amount: diff });
+      lines.push({ label: `ما دفعته عند المشاركة`, amount: cost, info: true }, { label: r.payout >= cost ? 'ربحك' : 'خسارتك', amount: r.payout - cost, info: true });
+      shareReceipt(db, r.user_id, o, 'payout', null, lines, r.payout, now);
     }
     run(db, "UPDATE opportunities SET status='distributed' WHERE id=?", oppId);
     event(db, oppId, 'distributed', 'وُزّع صافي الحصيلة على المشاركين', now);
