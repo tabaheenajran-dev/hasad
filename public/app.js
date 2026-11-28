@@ -323,14 +323,127 @@ V.site = async () => {
     ${list.length ? `<div class="sgrid">${list.map(card).join('')}</div>` : '<div class="card empty">لا عروض مفتوحة في هذا القسم الآن.</div>'}
     <p style="text-align:center;margin:14px 0 0"><a class="btn ghost" href="#/auctions">افتح السوق كاملًا</a></p></section>
   <section class="sec"><h2>كيف يتم البيع في البيزار</h2><ol class="ssteps">${steps.map(([t, d], i) => `<li><span class="sn"><span class="num">${i + 1}</span></span><b>${t}</b><span>${d}</span></li>`).join('')}</ol></section>
+  <section class="sec spromo"><h2>استثمر في محصول البلد وقطيعه</h2><div class="spromo-g">${[['/site/grow', 'كيف تنمو أموالك', 'حاسبة تريك أين يصل مبلغ شهري صغير.', 'barley'], ['/site/auto', 'الاستثمار التلقائي', 'أرباحك تُستثمر وحدها في فرص جديدة.', 'corn'], ['/site/pick', 'اختر رأسك قبل الحجز', 'رقم الأذن والوزن والصورة لكل رأس.', 'sheep'], ['/site/rewards', 'المكافآت', 'ادعُ صديقًا وتوقّع أسعار الفصل.', 'olive']].map(([h, t, d, img]) => `<a href="#${h}"><img src="/assets/cat/${img}.webp" alt="" loading="lazy"><b>${t}</b><span>${d}</span></a>`).join('')}</div></section>
   <section class="sfeat"><a href="#/oil" class="f-oil"><b>زيت الزيتون بالتنكة</b><span>كل عرض يحدد الزيت جديدًا أم قديمًا، ودرجته وحموضته وموسمه. بيع مباشر أو مزاد أو مستعجل، وطلب شراء يصل لمن يبيع الزيت.</span><em>تصفح الزيت</em></a>
     <a href="#/urgent" class="f-urg"><b>بيع مستعجل لأقرب المشترين</b><span>تحتاج أن تبيع اليوم؟ يصل عرضك أولًا إلى من في قريتك، ثم منطقة مركزك، ثم محافظتك.</span><em>شاهد العروض المستعجلة</em></a>
     <a href="#/feed" class="f-feed"><b>مراكز العلف والحبوب</b><span>احجز علفك من المركز وادفع عند الاستلام خلال ٤٨ ساعة. والتاجر يفتح مخزونه في المركز ويبيع منه.</span><em>اعرف أقرب مركز</em></a></section>
   <footer class="sfoot"><div><b class="sfb">البيزار</b><span>مركز حصاد البلد، منبج، ريف حلب، على الطريق الدولي.</span></div>
     <div><b>السوق</b><a href="#/auctions">السوق والمزادات</a><a href="#/livestock">المواشي</a><a href="#/oil">زيت الزيتون</a><a href="#/prices">نشرة الأسعار</a></div>
+    <div><b>اكتشف</b>${PROMO.map(([h, t]) => `<a href="#${h}">${t}</a>`).join('')}</div>
     <div><b>حسابك</b><a href="#/register">سجّل حسابًا</a><a href="#/requests">طلبات الشراء</a><a href="#/mine">حصصي وأوامر التسليم</a><a href="#/staff">دخول الموظفين</a></div>
     <div><b>قبل أن تشتري</b><span>النشرة للاستئناس، والسعر يتحدد بين البائع والمشتري. عاين البضاعة في المركز قبل الاستلام، واعترض خلال مدة الاعتراض إن وجدت فرقًا.</span></div></footer>`;
 };
+
+// ===== صفحات تعريفية لموقع الويب (للزوار، خارج المنصة وبلا تسجيل دخول) =====
+// أرقامها أمثلة توضيحية ثابتة، لا تقرأ حسابًا ولا تنفّذ شيئًا
+const PROMO = [['/site/grow', 'كيف تنمو أموالك'], ['/site/auto', 'الاستثمار التلقائي'], ['/site/pick', 'اختر رأسك قبل الحجز'], ['/site/rewards', 'المكافآت']];
+const promoHead = (cur) => `<header class="shead"><div class="shead-top"><a class="sbrand" href="#/site"><span class="brandmark" aria-hidden="true">${ic('grain')}</span><span><b>البيزار</b><small>سوق الأعلاف والحبوب والمواشي والزيت</small></span></a>
+    <div class="sacts"><a class="btn sm ghost" href="#/site">الصفحة الرئيسية</a><a class="btn sm" href="#/register">سجّل حسابًا</a></div></div>
+    <nav class="snav" aria-label="اكتشف البيزار"><div class="snav-in">${PROMO.map(([h, t]) => `<a href="#${h}" class="${h === cur ? 'on' : ''}" ${h === cur ? 'aria-current="page"' : ''}>${t}</a>`).join('')}</div></nav></header>`;
+const promoNext = (cur) => { const i = PROMO.findIndex(([h]) => h === cur), n = PROMO[(i + 1) % PROMO.length];
+  return `<section class="pnext"><a href="#${n[0]}"><span>التالي</span><b>${n[1]}</b></a></section>`; };
+const promoFoot = `<footer class="sfoot"><div><b class="sfb">البيزار</b><span>مركز حصاد البلد، منبج، ريف حلب، على الطريق الدولي.</span></div>
+    <div><b>اكتشف</b>${PROMO.map(([h, t]) => `<a href="#${h}">${t}</a>`).join('')}</div>
+    <div><b>ابدأ</b><a href="#/register">سجّل حسابًا</a><a href="#/site">السوق ونشرة الأسعار</a></div>
+    <div><b>تنبيه</b><span>الاستثمار في الحصص يحتمل الربح والخسارة. الأرقام في هذه الصفحات أمثلة للتوضيح، وليست وعدًا بعائد.</span></div></footer>`;
+const promoCta = (t, d) => `<section class="pcta"><div><h2>${t}</h2><p>${d}</p></div><a class="btn gold" href="#/register">سجّل حسابًا</a></section>`;
+const usdF = (c) => `${Math.round(c).toLocaleString('en-US')} $`;
+
+// ① كيف تنمو أموالك
+const PMODELS = {
+  steady: { name: 'هادئ', d: 'حبوب وزيت، أسعارها أبطأ حركة.', w: { grain: 70, oil: 30 }, r: [-3, 5, 9] },
+  balanced: { name: 'متوازن', d: 'الأقسام الثلاثة معًا، فلا يعتمد على سوق واحد.', w: { grain: 40, sheep: 40, oil: 20 }, r: [-6, 7, 13] },
+  growth: { name: 'نمو', d: 'وزن أكبر للمواشي: دورات أقصر وتقلّب أعلى.', w: { sheep: 60, grain: 30, oil: 10 }, r: [-12, 9, 18] },
+  livestock: { name: 'مواشٍ فقط', d: 'كل المبلغ في التسمين والقطعان.', w: { sheep: 100 }, r: [-18, 10, 22] },
+};
+const PG = { grain: 'الحبوب والأعلاف', sheep: 'المواشي', oil: 'زيت الزيتون' };
+const pBars = (w) => `<div class="gm-bar">${Object.keys(PG).filter((k) => w[k]).map((k) => `<i class="g-${k}" style="width:${w[k]}%"></i>`).join('')}</div>
+  <div class="gm-leg">${Object.keys(PG).filter((k) => w[k]).map((k) => `<span><i class="g-${k}"></i>${PG[k]} <b class="num">${w[k]}%</b></span>`).join('')}</div>`;
+function promoCalc(f) {
+  const init = Math.max(0, +f.init.value || 0), add = Math.max(0, +f.add.value || 0), years = +f.years.value, months = years * 12, M = PMODELS[f.model.value], re = f.reinvest.checked;
+  const sim = (annual) => { const m = Math.pow(1 + annual / 100, 1 / 12) - 1, out = [init]; let v = init, p = init, e = 0;
+    for (let i = 1; i <= months; i++) { if (re) v = v * (1 + m) + add; else { e += p * m; p += add; v = p + e; } out.push(v); } return out; };
+  const [worst, base, best] = M.r.map(sim), paid = Array.from({ length: months + 1 }, (_, i) => init + add * i);
+  const W = 640, H = 230, P = 6, max = Math.max(...best, 1), min = Math.min(0, ...worst);
+  const x = (i) => P + (i / months) * (W - 2 * P), y = (v) => H - P - ((v - min) / (max - min)) * (H - 2 * P);
+  const line = (a) => a.map((v, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)} ${y(v).toFixed(1)}`).join('');
+  const band = `${line(best)}${worst.map((v, i) => [i, v]).reverse().map(([i, v]) => `L${x(i).toFixed(1)} ${y(v).toFixed(1)}`).join('')}Z`;
+  const fin = base.at(-1), put = paid.at(-1);
+  $('#pcYears').textContent = years;
+  $('#pcOut').innerHTML = `<div class="pc-big"><span>بعد <span class="num">${years}</span> ${years > 2 && years < 11 ? 'سنوات' : 'سنة'}، في المثال المتوسط</span><b class="num">${usdF(fin)}</b>
+      <span>بين <b class="num">${usdF(worst.at(-1))}</b> في مثال سيئ و<b class="num">${usdF(best.at(-1))}</b> في مثال جيد</span></div>
+    <div class="pc-k"><div><span>ما تضعه</span><b class="num">${usdF(put)}</b></div><div><span>الفرق في المثال المتوسط</span><b class="num ${fin >= put ? 'up' : 'down'}">${fin >= put ? '+' : '−'}${usdF(Math.abs(fin - put))}</b></div></div>
+    <svg class="gc-chart" viewBox="0 0 ${W} ${H + 20}" role="img" aria-label="المثال على ${years} سنوات"><path d="${band}" fill="#dbefa9" opacity=".55"/><path d="${line(paid)}" fill="none" stroke="#b57a12" stroke-width="1.6" stroke-dasharray="5 4"/><path d="${line(base)}" fill="none" stroke="#142a21" stroke-width="2.8"/><circle cx="${x(months)}" cy="${y(fin)}" r="5" fill="#142a21"/>
+      ${Array.from({ length: years + 1 }, (_, i) => `<text x="${x(i * 12)}" y="${H + 15}" font-size="11" fill="#55675d" text-anchor="${i === 0 ? 'end' : i === years ? 'start' : 'middle'}">${i ? `${i} س` : 'اليوم'}</text>`).join('')}</svg>
+    <div class="gc-leg"><span><i class="l"></i>المثال المتوسط</span><span><i class="b" style="background:#dbefa9;opacity:1"></i>بين المثال السيئ والجيد</span><span><i class="d"></i>ما تضعه</span></div>`;
+}
+V.promoGrow = async () => `${promoHead('/site/grow')}
+  <section class="phero ph-grow"><img src="/assets/cat/barley.webp" alt=""><div class="phero-in"><span class="pkick">حاسبة النمو</span><h1>مئة دولار كل شهر.<br>أين تصل بعد خمس سنوات؟</h1>
+    <p>حين تُعاد أرباح كل دفعة شعير أو قطيع إلى دفعة جديدة، يكبر المبلغ مع كل دورة. جرّب الأرقام بنفسك.</p><button type="button" class="btn gold" data-act="oppTab" data-id="pcalc">جرّب الحاسبة</button></div></section>
+  <section class="psec" id="pcalc"><div class="pcalc"><form data-form="promoCalc" class="pc-in" onsubmit="return false">
+      <label>تبدأ بـ ($)<input name="init" type="number" min="0" step="50" value="1000"></label>
+      <label>وتضيف كل شهر ($)<input name="add" type="number" min="0" step="10" value="100"></label>
+      <label><span>المدة: <b id="pcYears">5</b> سنوات</span><input name="years" type="range" min="1" max="10" value="5"></label>
+      <fieldset><legend>النموذج</legend><div class="gc-models">${Object.entries(PMODELS).map(([k, m]) => `<label class="chip ${k === 'balanced' ? 'on' : ''}"><input type="radio" name="model" value="${k}" ${k === 'balanced' ? 'checked' : ''}>${m.name}</label>`).join('')}</div></fieldset>
+      <label class="gc-sw"><input type="checkbox" name="reinvest" checked><span>أعد استثمار الأرباح</span></label></form>
+    <div class="pc-out" id="pcOut" aria-live="polite"></div></div>
+    <p class="pnote">مثال توضيحي بعوائد سنوية افتراضية لكل نموذج (مثلًا المتوازن: ${PMODELS.balanced.r[0]}% في المثال السيئ، و${PMODELS.balanced.r[1]}% في المتوسط، و${PMODELS.balanced.r[2]}% في الجيد). ليست نتائج المنصة ولا وعدًا بعائد. قد تخسر جزءًا من مالك، والنتيجة الفعلية صافي بيع كل أصل.</p></section>
+  <section class="psec"><h2 class="ph2">لماذا يكبر المبلغ أسرع مع إعادة الاستثمار؟</h2><div class="pwhy">
+    <div><b>دورات قصيرة</b><span>دفعة الشعير أو قطيع التسمين تُشترى وتُباع خلال أسابيع أو أشهر، لا سنوات.</span></div>
+    <div><b>الربح يعمل أيضًا</b><span>بإعادة الاستثمار يدخل ربح الدورة الأولى في الثانية، فيكسب هو أيضًا.</span></div>
+    <div><b>مبلغ شهري صغير</b><span>الحصة تبدأ من عشرات الدولارات، فتضيف كل شهر ما يناسبك.</span></div></div></section>
+  ${promoCta('ابدأ بأول حصة', 'سجّل حسابك، وتصفّح فرص الحبوب والمواشي والزيت المفتوحة الآن.')}${promoNext('/site/grow')}${promoFoot}`;
+
+// ② الاستثمار التلقائي: إعادة الاستثمار، النماذج، الشهري، البداية السريعة
+V.promoAuto = async () => `${promoHead('/site/auto')}
+  <section class="phero ph-auto"><img src="/assets/cat/sheep.webp" alt=""><div class="phero-in"><span class="pkick">الاستثمار التلقائي</span><h1>اختر مرة واحدة،<br>ودَع أرباحك تعمل.</h1>
+    <p>حين تُوزَّع أرباح فرصة على محفظتك، تُستثمر تلقائيًا في فرصة جديدة حسب النموذج الذي اخترته.</p></div></section>
+  <section class="psec"><h2 class="ph2">إعادة استثمار الأرباح</h2><div class="ploop" aria-label="دورة إعادة الاستثمار">
+    ${[['grain', 'تشترك في دفعة شعير'], ['factory', 'تُباع الدفعة'], ['slip', 'يُوزَّع الصافي عليك'], ['grow', 'يُستثمر الربح في فرصة جديدة']].map(([i, t], n) => `<div class="pl-s"><span class="pl-i">${ic(i === 'grow' ? 'chart' : i)}</span><b>${t}</b>${n < 3 ? '<i class="pl-a" aria-hidden="true"></i>' : '<i class="pl-back" aria-hidden="true">↺</i>'}</div>`).join('')}</div>
+    <div class="pchoice">${[['الربح فقط', 'يعود رأس مالك إلى محفظتك، ويُستثمر الربح.'], ['كل المبلغ', 'رأس المال والربح معًا في فرصة جديدة.'], ['لا شيء', 'تبقى الأرباح في محفظتك، وتوقفها متى شئت.']].map(([t, d]) => `<div><b>${t}</b><span>${d}</span></div>`).join('')}</div></section>
+  <section class="psec pband"><h2 class="ph2">نماذج جاهزة</h2><p class="plead">النموذج يحدد كيف يُوزَّع المبلغ على الأقسام. إن لم تكن هناك فرصة مفتوحة في قسم، يذهب نصيبه إلى أقرب فرصة.</p>
+    <div class="gmodels">${Object.entries(PMODELS).map(([, m]) => `<article class="gmodel"><h3>${m.name}</h3><p>${m.d}</p>${pBars(m.w)}</article>`).join('')}</div></section>
+  <section class="psec"><div class="ptwo">
+    <div class="pcard"><span class="pkick dark">الاستثمار الشهري</span><h3>مبلغ ثابت في يوم تختاره</h3><p>في يومه يشتري التطبيق بالمبلغ حصصًا في أقرب فرص مفتوحة حسب نموذجك، ويصلك إيصال. إن لم يكفِ رصيدك يصلك إشعار ولا يُخصم شيء.</p>
+      <div class="pmonth">${['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو'].map((t, i) => `<span style="--h:${36 + i * 9}px"><i></i><small>${t}</small></span>`).join('')}</div></div>
+    <div class="pcard"><span class="pkick dark">محفظة البداية السريعة</span><h3>مبلغ واحد على عدة فرص الآن</h3><p>ضع مثلًا 600 $، فتراها موزّعة على الفرص قبل أن تؤكد:</p>
+      <ul class="psplit"><li><span>دفعة شعير</span><i style="width:40%" class="g-grain"></i><b class="num">240 $</b></li><li><span>قطيع عواس</span><i style="width:40%" class="g-sheep"></i><b class="num">240 $</b></li><li><span>زيت زيتون</span><i style="width:20%" class="g-oil"></i><b class="num">120 $</b></li></ul>
+      <small class="muted">مثال بالنموذج المتوازن.</small></div></div></section>
+  ${promoCta('اجعل استثمارك يعمل وحده', 'سجّل حسابك، واختر النموذج الذي يناسبك من صفحة حصصك.')}${promoNext('/site/auto')}${promoFoot}`;
+
+// ③ اختر رأسك قبل الحجز
+const PHEADS = [[201, 44, 'ذكر'], [202, 45], [203, 46], [204, 47], [205, 48, 'ذكر'], [206, 49], [207, 50], [208, 51], [209, 52, 'ذكر'], [210, 43], [211, 46], [212, 47]];
+V.promoPick = async () => `${promoHead('/site/pick')}
+  <section class="phero ph-pick"><img src="/assets/cat/sheep.webp" alt=""><div class="phero-in"><span class="pkick">سوق المواشي</span><h1>لا تشترِ «رأسًا».<br>اشترِ رأسك أنت.</h1>
+    <p>كل رأس معروض برقم أذنه ووزنه وصورته. تختار الرؤوس التي تريدها بأعينها، فتُحجز باسمك قبل أن تدفع.</p></div></section>
+  <section class="psec"><div class="ppick"><div><h2 class="ph2">جرّب: اضغط الرؤوس التي تعجبك</h2><p class="plead">مثال توضيحي لعرض خراف عواس بسعر <b class="num">165 $</b> للرأس.</p>
+      <div class="hgrid">${PHEADS.map(([t, w, n], i) => `<button type="button" class="hcard ${i === 10 ? 'sold' : ''}" data-act="promoHead" data-id="${t}" aria-pressed="false" ${i === 10 ? 'disabled' : ''}><span class="hph" aria-hidden="true">${ic('sheep')}</span><span class="htag">أذن <b class="num" dir="ltr">${t}</b></span><span class="hw"><span class="num">${w}</span> كغ${n ? `، ${n}` : ''}</span>${i === 10 ? '<span class="hs">محجوز</span>' : ''}</button>`).join('')}</div></div>
+    <aside class="ticket pp-t"><h3>قسيمة الشراء</h3><div class="tk"><span>الرؤوس المختارة</span><b id="ppN" class="num">0</b></div><div class="tk"><span>أرقام الأذن</span><b id="ppTags">—</b></div><div class="tk total"><span>الإجمالي</span><b id="ppSum" class="num">0 $</b></div>
+      <a class="btn wide" href="#/register">سجّل لتشتري</a><p class="small muted" style="margin:8px 0 0">مثال فقط، لا يُحجز شيء من هذه الصفحة.</p></aside></div></section>
+  <section class="psec pband"><h2 class="ph2">كيف يعمل</h2><ol class="ssteps">${[['يسجّل البائع رؤوسه', 'رقم الأذن والوزن والصورة لكل رأس، ويراجعها موظف المركز.'], ['تختار بعينك', 'تضغط الرؤوس التي تريدها، فتُحسب الكمية والإجمالي.'], ['تُحجز باسمك', 'لا يستطيع غيرك شراء الرؤوس نفسها بعد اختيارك.'], ['تستلم ما اخترته', 'يُطابق رقم الأذن عند التسليم في المركز مع الشهادة البيطرية.']].map(([t, d], i) => `<li><span class="sn"><span class="num">${i + 1}</span></span><b>${t}</b><span>${d}</span></li>`).join('')}</ol></section>
+  ${promoCta('اختر قطيعك بنفسك', 'سجّل حسابك، وتصفّح عروض المواشي في سوق البيزار.')}${promoNext('/site/pick')}${promoFoot}`;
+
+// ④ المكافآت
+V.promoRewards = async () => {
+  const b = await api('GET', '/api/bulletin').catch(() => null), items = b ? b.markets.flatMap((m) => m.items) : [];
+  const it = (n) => items.find((i) => i.name === n);
+  const contest = [['خروف عواس', 'sheep'], ['شعير', 'barley']].map(([n, img]) => { const i = it(n);
+    return `<div class="prc"><img src="/assets/cat/${img}.webp" alt=""><div><b>${n}</b>${i ? `<span>في نشرة اليوم <b class="num">${nf.format(i.price)}</b> ل.س / ${esc(i.unit)}</span>` : ''}<em>كم سيكون في آخر يوم من الفصل؟</em></div></div>`; }).join('');
+  return `${promoHead('/site/rewards')}
+  <section class="phero ph-rew"><img src="/assets/cat/olive.webp" alt=""><div class="phero-in"><span class="pkick">المكافآت</span><h1>ادعُ أصدقاءك،<br>وتوقّع السوق، واكسب.</h1>
+    <p>نقاط لكل صديق ينضم ويبدأ أول مشاركة، ومسابقة كل فصل لمن يقرأ أسعار الخراف والشعير أفضل من غيره.</p></div></section>
+  <section class="psec"><div class="ptwo">
+    <div class="pcard"><span class="pkick dark">ادعُ صديقًا</span><h3>نقاط لك ولصديقك</h3><p>تشارك رابط دعوتك. حين ينضم صديقك ويؤكد أول مشاركة في فرصة، تُضاف النقاط لكما.</p>
+      <div class="pref"><div><b class="num">500</b><span>نقطة لك</span></div><i aria-hidden="true">+</i><div><b class="num">250</b><span>نقطة لصديقك</span></div></div></div>
+    <div class="pcard"><span class="pkick dark">مسابقة كل فصل</span><h3>توقّع سعر الخروف والشعير</h3><p>سجّل توقعك قبل نهاية الفصل بأسبوعين. الأقرب إلى سعر النشرة في آخر يوم يفوز.</p>
+      <div class="ppod">${[[2, 500], [1, 1000], [3, 250]].map(([r, p]) => `<div class="pp-${r}"><b class="num">${p}</b><span>المركز ${r}</span></div>`).join('')}</div><small class="muted">ولكل مشارك 50 نقطة.</small></div></div></section>
+  <section class="psec pband"><h2 class="ph2">مسابقة هذا الفصل</h2><div class="prcs">${contest}</div></section>
+  ${promoCta('احصل على رابط دعوتك', 'سجّل حسابك، فيصلك رابط دعوتك ورمزك، وتدخل مسابقة الفصل.')}${promoNext('/site/rewards')}${promoFoot}`;
+};
+function promoPickSync() {
+  const on = [...document.querySelectorAll('.ppick .hcard.on')], tags = on.map((b) => b.dataset.id);
+  $('#ppN').textContent = on.length; $('#ppTags').innerHTML = tags.length ? tags.map((t) => `<span class="num">${t}</span>`).join('، ') : '—'; $('#ppSum').textContent = `${(on.length * 165).toLocaleString('en-US')} $`;
+}
 
 V.home = async () => {
   const [aucs, opps, centers] = await Promise.all([api('GET', '/api/auctions?status=open'), api('GET', '/api/opportunities'), api('GET', '/api/feed/centers')]);
@@ -1837,9 +1950,10 @@ async function route() {
   const h = (location.hash || '#/').slice(1);
   const m = (re) => re.exec(h);
   let view, x;
-  const site = h === '/site' || (h === '/' && !S.me && !phone.matches); // الزائر على الكمبيوتر يرى موقع المنصة أولًا
+  const site = h === '/site' || h.startsWith('/site/') || (h === '/' && !S.me && !phone.matches); // الزائر على الكمبيوتر يرى موقع المنصة أولًا
   document.body.classList.toggle('site', site);
-  if (site) view = V.site();
+  if (h.startsWith('/site/')) view = ({ '/site/grow': V.promoGrow, '/site/auto': V.promoAuto, '/site/pick': V.promoPick, '/site/rewards': V.promoRewards }[h] || V.site)();
+  else if (site) view = V.site();
   else if (h === '/') view = V.home();
   else if (h === '/auctions') view = V.auctions();
   else if (h === '/auctions/new') view = V.auctionNew();
@@ -1886,7 +2000,7 @@ async function route() {
   else if (h === '/account/profile') view = V.profile();
   else if (h === '/scenario') view = V.scenario();
   else view = Promise.resolve('<div class="card empty">الصفحة غير موجودة</div>');
-  try { app.innerHTML = await view; if (phone.matches) cardTables(); const sq = app.querySelector('[data-search]'); if (sq?.value) sq.dispatchEvent(new Event('input', { bubbles: true })); } catch (e) { app.innerHTML = `<div class="card empty">${esc(e.message)}</div>`; }
+  try { app.innerHTML = await view; { const pf = $('form[data-form="promoCalc"]'); if (pf) promoCalc(pf); } if (phone.matches) cardTables(); const sq = app.querySelector('[data-search]'); if (sq?.value) sq.dispatchEvent(new Event('input', { bubbles: true })); } catch (e) { app.innerHTML = `<div class="card empty">${esc(e.message)}</div>`; }
   chrome(); tick(); previewShares();
 }
 window.addEventListener('hashchange', () => { route(); window.scrollTo(0, 0); });
@@ -1901,6 +2015,7 @@ function previewShares() {
 }
 document.addEventListener('input', (e) => {
   if (e.target.closest('form[data-form="reserve"]')) previewShares();
+  { const pf = e.target.closest('form[data-form="promoCalc"]'); if (pf) { promoCalc(pf); pf.querySelectorAll('.gc-models .chip').forEach((c) => c.classList.toggle('on', c.querySelector('input').checked)); } }
   const bf = e.target.closest('form[data-form="buy"]'); if (bf && bf.dataset.basis !== 'lot') $('#buyTotal').innerHTML = money(Math.round(+bf.dataset.price * (parseFloat(bf.q.value) || 0)), bf.dataset.cur);
   const ff = e.target.closest('form[data-form="feedReserve"]'); if (ff) $('[data-feed-total]', ff).innerHTML = money((parseInt(ff.bags.value, 10) || 0) * +ff.dataset.price, ff.dataset.cur);
   if (e.target.id === 'opsSearch') { S.ops.q = e.target.value.trim(); $('#opsList').innerHTML = opsList(); }
@@ -2067,6 +2182,7 @@ document.addEventListener('submit', (e) => { const f = e.target.closest('form[da
 document.addEventListener('click', (e) => { document.querySelectorAll('details.smore[open]').forEach((d) => { if (!d.contains(e.target) || e.target.closest('.smenu a')) d.open = false; }); });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') document.querySelectorAll('details.smore[open]').forEach((d) => { d.open = false; d.querySelector('summary').focus(); }); });
 const ACTS = {
+  promoHead: (id, b) => { const on = !b.classList.contains('on'); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); promoPickSync(); },
   oppCat: (id) => { S.oppCat = id; route(); },
   oppTab: (id) => { const el = document.getElementById(id); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); document.querySelectorAll('.otabs button').forEach((b) => b.classList.toggle('on', b.dataset.id === id)); },
   stratPick: (id) => { document.querySelectorAll('.ostrat-b').forEach((b) => { const on = b.dataset.id === id; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }); document.querySelectorAll('.ostrat-p').forEach((p) => { p.hidden = p.dataset.id !== id; }); },
