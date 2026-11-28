@@ -1,4 +1,3 @@
-import * as HEADS from './heads.js';
 import { createHash, randomInt } from 'node:crypto';
 // منطق الأعمال. كل دالة تأخذ الوقت «now» من الخادم، ولا تثق بأي وقت أو مبلغ يحسبه العميل.
 import { tx } from './db.js';
@@ -27,7 +26,7 @@ export function requireRole(user, group) {
   need(user, 'UNAUTHENTICATED', 'سجّل الدخول أولًا', 401);
   need(ROLE[group].includes(user.role), 'FORBIDDEN', 'لا تملك صلاحية هذا الإجراء', 403);
 }
-export const requireUser = (user) => {
+const requireUser = (user) => {
   need(user, 'UNAUTHENTICATED', 'سجّل الدخول أولًا', 401);
   need(user.role !== 'system', 'FORBIDDEN', 'حساب نظام', 403);
 };
@@ -808,7 +807,7 @@ export function placeBid(db, user, auctionId, amount, idem, now) {
 }
 
 // البيع العادي بسعر ثابت: يشتري المشتري كمية من العرض مباشرة دون مزايدة
-export function buyFixed(db, user, auctionId, qtyMilli, idem, now, headIds) {
+export function buyFixed(db, user, auctionId, qtyMilli, idem, now) {
   requireUser(user);
   need(typeof idem === 'string' && idem.length >= 8, 'INVALID', 'مفتاح الطلب مفقود');
   return tx(db, () => {
@@ -822,8 +821,6 @@ export function buyFixed(db, user, auctionId, qtyMilli, idem, now, headIds) {
     if (a.price_basis === 'lot') qtyMilli = left; // الدفعة الكاملة لا تُجزَّأ
     need(isInt(qtyMilli) && qtyMilli > 0, 'INVALID', 'أدخل كمية صحيحة.');
     need(a.price_basis === 'ton' || qtyMilli % 1000 === 0, 'INVALID', 'أدخل عددًا صحيحًا لهذه الوحدة.');
-    const heads = a.category === 'livestock' && a.price_basis !== 'lot' ? HEADS.pickHeads(db, auctionId, headIds, qtyMilli) : null;
-    if (heads) qtyMilli = heads.length * 1000; // اختار المشتري رؤوسًا بأرقام أذنها
     need(qtyMilli <= left, 'SOLD_OUT', 'الكمية المتاحة لا تكفي.');
     const byKg = a.price_basis === 'kg'; // بالكيلو: الإجمالي بعد وزن التسليم
     const total = byKg ? 0 : totalFor(a.price_basis, a.start_price, qtyMilli);
@@ -831,8 +828,7 @@ export function buyFixed(db, user, auctionId, qtyMilli, idem, now, headIds) {
     const r = run(db, 'INSERT INTO orders (auction_id,buyer_id,seller_id,currency,total,quantity_milli,idem_key,commission_bps,transport_seller,status,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
       auctionId, user.id, a.seller_id, a.currency, total, qtyMilli, idem, orderBps(db, a), transportFee(db, a.origin_village_id, a, qtyMilli), byKg ? 'awaiting_weight' : 'awaiting_payment', now);
     run(db, 'UPDATE auctions SET sold_milli=sold_milli+?, status=? WHERE id=?', qtyMilli, qtyMilli === left ? 'sold' : 'open', auctionId);
-    if (heads) HEADS.assignHeads(db, heads, Number(r.lastInsertRowid));
-    audit(db, user, 'listing.buy', 'auction', auctionId, { quantity_milli: qtyMilli, total, heads: heads?.length }, now);
+    audit(db, user, 'listing.buy', 'auction', auctionId, { quantity_milli: qtyMilli, total }, now);
     return { order: one(db, 'SELECT * FROM orders WHERE id=?', Number(r.lastInsertRowid)), duplicate: false };
   });
 }
@@ -937,7 +933,6 @@ export function voidUnpaidOrder(db, actor, orderId, now) {
     need(o && ['awaiting_payment', 'awaiting_weight'].includes(o.status), 'BAD_STATE', 'الأمر ليس بانتظار السداد');
     const a = getAuction(db, o.auction_id);
     run(db, "UPDATE orders SET status='void' WHERE id=?", orderId);
-    HEADS.releaseHeads(db, orderId); // تعود الرؤوس المختارة متاحة
     const ro = one(db, "SELECT * FROM request_offers WHERE order_id=? AND status='accepted'", o.id);
     if (ro) { // أمر من طلب شراء: العرض الداخلي يُلغى ولا يُنشر، والكمية تعود إلى الطلب ليقبل المشتري عرضًا آخر
       run(db, "UPDATE auctions SET status='cancelled' WHERE id=?", a.id);
@@ -2258,7 +2253,7 @@ export function createPlan(db, user, d, now) {
   requireUser(user);
   need(isInt(d.amount) && d.amount >= 10_00, 'INVALID', 'أقل مبلغ شهري 10 $');
   need(isInt(d.day) && d.day >= 1 && d.day <= 28, 'INVALID', 'اختر يومًا من 1 إلى 28');
-  need(PLAN_KINDS[d.kind || 'any'] || /^m:(balanced|growth|steady|livestock)$/.test(d.kind), 'INVALID', 'نوع غير معروف');
+  need(PLAN_KINDS[d.kind || 'any'], 'INVALID', 'نوع غير معروف');
   need(one(db, "SELECT COUNT(*) n FROM invest_plans WHERE user_id=? AND status<>'deleted'", user.id).n < 3, 'INVALID', 'ثلاث خطط على الأكثر');
   const id = Number(run(db, 'INSERT INTO invest_plans (user_id,amount,day,kind,created_at) VALUES (?,?,?,?,?)', user.id, d.amount, d.day, d.kind || 'any', now).lastInsertRowid);
   audit(db, user, 'plan.create', 'invest_plan', id, d, now);
@@ -2273,11 +2268,10 @@ export function setPlanStatus(db, user, id, status, now) {
   audit(db, user, 'plan.' + status, 'invest_plan', id, null, now);
   return { ok: true };
 }
-const MODEL_NAMES = { balanced: 'نموذج متوازن', growth: 'نموذج نمو', steady: 'نموذج هادئ', livestock: 'نموذج مواشٍ فقط' };
-export const listPlans = (db, user) => (requireUser(user), all(db, "SELECT * FROM invest_plans WHERE user_id=? AND status<>'deleted' ORDER BY id", user.id).map((p) => ({ ...p, kind_name: PLAN_KINDS[p.kind] ?? MODEL_NAMES[p.kind.slice(2)] })));
+export const listPlans = (db, user) => (requireUser(user), all(db, "SELECT * FROM invest_plans WHERE user_id=? AND status<>'deleted' ORDER BY id", user.id).map((p) => ({ ...p, kind_name: PLAN_KINDS[p.kind] })));
 export function runInvestPlans(db, now) {
   const [month, day] = monthKey(now);
-  for (const p of all(db, "SELECT * FROM invest_plans WHERE status='active' AND kind NOT LIKE 'm:%' AND day<=? AND (last_month IS NULL OR last_month<>?)", day, month)) {
+  for (const p of all(db, "SELECT * FROM invest_plans WHERE status='active' AND day<=? AND (last_month IS NULL OR last_month<>?)", day, month)) {
     const user = one(db, 'SELECT * FROM users WHERE id=? AND deleted_at IS NULL', p.user_id);
     const done = (note) => { run(db, 'UPDATE invest_plans SET last_month=?, last_note=? WHERE id=?', month, note, p.id); if (user) notify(db, user.id, 'الاستثمار الشهري', note, '#/mine', now); };
     if (!user) { done('الحساب غير موجود'); continue; }

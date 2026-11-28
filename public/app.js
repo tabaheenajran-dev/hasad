@@ -121,7 +121,7 @@ setInterval(tick, 1000);
 const phone = matchMedia('(max-width: 860px)'); // صفحة الإدارة للكمبيوتر فقط
 phone.addEventListener('change', () => { if ((location.hash || '') === '#/admin') route(); });
 const NAV = [
-  ['السوق', [['#/', 'الرئيسية', 'home'], ['#/auctions', 'السوق والمزادات', 'gavel'], ['#/livestock', 'المواشي', 'sheep'], ['#/oil', 'زيت الزيتون', 'oil'], ['#/opps', 'فرص الحصص', 'shares'], ['#/record', 'سجل الأداء', 'chart'], ['#/mine', 'حصصي', 'slip'], ['#/grow', 'كيف تنمو أموالك', 'grow'], ['#/rewards', 'المكافآت', 'gift'], ['#/requests', 'طلبات الشراء', 'slip'], ['#/urgent', 'بيع مستعجل', 'truck'], ['#/feed', 'مراكز العلف والحبوب', 'feed'], ['#/prices', 'نشرة الأسعار', 'chart'], ]],
+  ['السوق', [['#/', 'الرئيسية', 'home'], ['#/auctions', 'السوق والمزادات', 'gavel'], ['#/livestock', 'المواشي', 'sheep'], ['#/oil', 'زيت الزيتون', 'oil'], ['#/opps', 'فرص الحصص', 'shares'], ['#/record', 'سجل الأداء', 'chart'], ['#/mine', 'حصصي', 'slip'], ['#/requests', 'طلبات الشراء', 'slip'], ['#/urgent', 'بيع مستعجل', 'truck'], ['#/feed', 'مراكز العلف والحبوب', 'feed'], ['#/prices', 'نشرة الأسعار', 'chart'], ]],
   ['التشغيل', [['#/supply', 'توريد المنصة', 'truck'], ['#/ops', 'أكمل الشحنة', 'board'], ['#/make', 'التصنيع والتعبئة', 'factory'], ['#/admin', 'الإدارة والتسويات', 'shield'], ['#/support', 'خدمة العملاء', 'slip']], true],
   ['قريبًا', [['#/veg', 'سوق الخضار', 'leaf'], ['#/fruits', 'سوق الفواكه والثمار', 'fruit'], ['#/export', 'التصدير', 'ship']]],
   ['تعرّف', [['#/site', 'موقع المنصة', 'home'], ['#/scenario', 'سيناريو التطبيق', 'route'], ['#/staff', 'دخول الموظفين', 'shield']]],
@@ -550,7 +550,6 @@ V.auction = async (id) => {
       <dt>البائع</dt><dd>${esc(a.seller_name)} ${starsOf(a.seller_rating)}</dd>${a.opportunity_id ? `<dt>أصل ممول</dt><dd><a href="#/opps/${a.opportunity_id}">الفرصة رقم ${a.opportunity_id}</a></dd>` : ''}
       ${a.reserve_price != null ? `<dt>الحد الأدنى للبيع</dt><dd>${money(a.reserve_price, a.currency)} <span class="muted small">يظهر لك فقط</span></dd>` : a.has_reserve ? '<dt>الحد الأدنى</dt><dd>محدد من البائع</dd>' : ''}</dl></div>
     ${nearCard}
-    ${fixed && open && !mine ? headsPicker(a) : ''}${headsAdmin(a)}
     ${docsCard}${gallery}
     ${fixed ? '' : `<div class="card"><h2 style="margin-bottom:8px">سجل العروض</h2>
       ${a.bids.length ? `<div class="scroll"><table><tr><th>المزايد</th><th>العرض</th><th>إجمالي الالتزام</th><th>وقت الخادم</th></tr>${a.bids.map((b) => `<tr><td>${b.mine ? '<b>أنت</b>' : esc(b.label)}</td><td>${money(b.amount, a.currency)}</td><td>${money(b.total, a.currency)}</td><td class="small">${dt(b.at)}</td></tr>`).join('')}</table></div>` : '<p class="muted">لا عروض بعد. كن أول من يزايد.</p>'}</div>`}
@@ -562,11 +561,11 @@ V.auction = async (id) => {
       ${open && !mine ? (S.me ? `<form data-form="buy" data-id="${a.id}" data-basis="${a.price_basis}" data-price="${a.price_basis === 'kg' ? a.start_price * a.avg_weight_kg : a.start_price}" data-cur="${esc(a.currency)}" style="margin-top:8px">
         ${a.price_basis === 'lot' ? '<p class="small muted">يُباع دفعة كاملة.</p><input type="hidden" name="q" value="1">' : `<label>الكمية (${esc(a.unit)})</label><div class="stepper"><button type="button" data-act="stepQ" data-id="-1" aria-label="أنقص">−</button><input name="q" type="number" min="${stepQ === '1' ? 1 : 0.001}" max="${leftQ}" step="${stepQ}" value="${Math.min(1, leftQ)}" required aria-label="الكمية"><button type="button" data-act="stepQ" data-id="1" aria-label="زد">+</button></div>`}
         <div class="tk total"><span>${a.price_basis === 'kg' ? 'الإجمالي التقريبي' : 'الإجمالي'}</span><b id="buyTotal">${money(a.price_basis === 'lot' ? a.start_price : Math.round((a.price_basis === 'kg' ? a.start_price * a.avg_weight_kg : a.start_price) * Math.min(1, leftQ)), a.currency)}</b></div>${a.price_basis === 'kg' ? `<p class="small muted" style="margin:6px 0 0">محسوب على متوسط <span class="num">${a.avg_weight_kg}</span> كغ للرأس. الإجمالي النهائي بعد الوزن القائم عند التسليم.</p>` : ''}
-        ${a.heads?.length ? '<p class="small hnote" id="headsNote"></p>' : ''}<button class="btn wide" style="margin-top:10px">اشترِ الآن</button><p class="small muted" style="margin:8px 0 0">يُنشأ أمر تسليم وتسوية. تسدّد من «حصصي»، وتستلم من مركز التجميع.</p></form>` : needLogin('سجّل الدخول لتشتري')) : ''}
+        <button class="btn wide" style="margin-top:10px">اشترِ الآن</button><p class="small muted" style="margin:8px 0 0">يُنشأ أمر تسليم وتسوية. تسدّد من «حصصي»، وتستلم من مركز التجميع.</p></form>` : needLogin('سجّل الدخول لتشتري')) : ''}
       ${open && mine ? '<p class="tag info" style="margin-top:10px">هذا عرضك</p>' : ''}
       ${a.status === 'unsold' && (mine || can('admin', 'ops')) ? `<form data-form="relist" data-id="${a.id}" class="row" style="margin-top:10px"><select name="hours" style="width:auto"><option value="72">٣ أيام</option><option value="168">أسبوع</option></select><button class="btn">أعد العرض</button></form>` : ''}
     </div>
-    ${a.orders.map((x) => `<div class="card"><div class="row between"><b>أمر التسليم والتسوية رقم ${x.id}</b>${tag(ORD[x.status])}</div><div class="tk"><span>الكمية</span><b>${qty(x.quantity_milli, a.unit)}</b></div>${x.heads?.length ? `<div class="tk"><span>أرقام الأذن</span><b>${x.heads.map((h) => `<span class="num" dir="ltr">${esc(h.tag)}</span>`).join('، ')}</b></div>` : ''}${x.weight_milli ? `<div class="tk"><span>الوزن القائم</span><b>${kgOf(x.weight_milli)}</b></div>` : ''}<div class="tk"><span>الإجمالي</span><b class="big">${x.status === 'awaiting_weight' ? 'بعد الوزن' : money(x.total, x.currency)}</b></div>${x.commission > 0 && (S.me?.id === x.seller_id || isStaff()) ? `<div class="tk"><span>نسبة المنصة، مخصومة من البائع</span><b>− ${money(x.commission, x.currency)}</b></div>` : ''}${trLines({ ...x, dest_village: destName(x) }, S.me?.id)}${S.me?.id === x.buyer_id && ['awaiting_payment', 'awaiting_weight'].includes(x.status) && (vils.length || far.length) ? `<form data-form="delivery" data-id="${x.id}" class="row"><select name="dest" style="width:auto;flex:1;min-width:0" aria-label="طريقة الاستلام">${dopts(x)}</select><button class="btn sm ghost">اعتمد</button></form>` : ''}${S.me?.id === x.buyer_id && x.status === 'awaiting_payment' && x.transport_buyer > 0 ? `<div class="tk total"><span>تدفعه الآن</span><b>${money(x.total + x.transport_buyer, x.currency)}</b></div>` : ''}${a.price_basis === 'kg' && ['awaiting_weight', 'awaiting_payment'].includes(x.status) && can('admin', 'ops', 'warehouse') ? weighForm(x) : ''}
+    ${a.orders.map((x) => `<div class="card"><div class="row between"><b>أمر التسليم والتسوية رقم ${x.id}</b>${tag(ORD[x.status])}</div><div class="tk"><span>الكمية</span><b>${qty(x.quantity_milli, a.unit)}</b></div>${x.weight_milli ? `<div class="tk"><span>الوزن القائم</span><b>${kgOf(x.weight_milli)}</b></div>` : ''}<div class="tk"><span>الإجمالي</span><b class="big">${x.status === 'awaiting_weight' ? 'بعد الوزن' : money(x.total, x.currency)}</b></div>${x.commission > 0 && (S.me?.id === x.seller_id || isStaff()) ? `<div class="tk"><span>نسبة المنصة، مخصومة من البائع</span><b>− ${money(x.commission, x.currency)}</b></div>` : ''}${trLines({ ...x, dest_village: destName(x) }, S.me?.id)}${S.me?.id === x.buyer_id && ['awaiting_payment', 'awaiting_weight'].includes(x.status) && (vils.length || far.length) ? `<form data-form="delivery" data-id="${x.id}" class="row"><select name="dest" style="width:auto;flex:1;min-width:0" aria-label="طريقة الاستلام">${dopts(x)}</select><button class="btn sm ghost">اعتمد</button></form>` : ''}${S.me?.id === x.buyer_id && x.status === 'awaiting_payment' && x.transport_buyer > 0 ? `<div class="tk total"><span>تدفعه الآن</span><b>${money(x.total + x.transport_buyer, x.currency)}</b></div>` : ''}${a.price_basis === 'kg' && ['awaiting_weight', 'awaiting_payment'].includes(x.status) && can('admin', 'ops', 'warehouse') ? weighForm(x) : ''}
         ${x.status === 'awaiting_payment' && S.me?.id === x.buyer_id ? `<button class="btn wide" data-act="pay" data-id="${x.id}">سدِّد من الرصيد التجريبي</button>` : ''}</div>`).join('')}` : `<div class="ticket"><h3>${open ? 'قسيمة المزايدة' : 'نتيجة المزاد'}</h3>
       <div class="tk"><span>${a.top_amount ? 'أعلى عرض' : 'سعر البداية'} ${basisOf(a)}</span><b class="big">${money(a.top_amount ?? a.start_price, a.currency)}</b></div>
       <div class="tk"><span>${open ? 'يُغلق خلال' : 'أُغلق'}</span><b>${open ? countdown(a.ends_at) : dt(a.ends_at)}</b></div>
@@ -1074,157 +1073,6 @@ V.printVet = async (id) => {
 // ───────── شهادة ملكية الحصص، ووثيقة ملكية الأصل، والتحقق العام ─────────
 const KIND_AR = { grain: 'حبوب', feed: 'أعلاف', sheep: 'مواشٍ', oil: 'زيت زيتون', other: 'أصل' };
 const longDate = (ms) => new Date(ms).toLocaleDateString('ar', { numberingSystem: 'latn', day: 'numeric', month: 'long', year: 'numeric' });
-// ===== كيف تنمو أموالك: الحاسبة، النماذج، البداية السريعة، الاستثمار الشهري، إعادة استثمار الأرباح =====
-Object.assign(IC, {
-  grow: '<path d="M12 21v-8"/><path d="M12 13c0-4 3-6.5 7-6.5 0 4-3 6.5-7 6.5z"/><path d="M12 15.5c0-3.2-2.4-5.2-5.6-5.2 0 3.2 2.4 5.2 5.6 5.2z"/><path d="M5 21h14"/>',
-  gift: '<rect x="3.5" y="9" width="17" height="11.5" rx="1.5"/><path d="M2.5 9h19v-3h-19zM12 6v14.5"/><path d="M12 6c-1.5-3-5.5-3.5-5.5-1S10 6 12 6zm0 0c1.5-3 5.5-3.5 5.5-1S14 6 12 6z"/>',
-});
-const GKEYS = ['grain', 'sheep', 'oil'];
-// معدل شهري مكافئ لعائد دورة مدتها days، مع 30 يومًا يبقى فيها المال منتظرًا بين الدورات (التمويل والتوزيع وإيجاد فرصة جديدة)
-const IDLE_DAYS = 30;
-const monthly = (bps, days) => Math.pow(1 + bps / 10000, 30 / (Math.max(days, 7) + IDLE_DAYS)) - 1;
-function modelRates(g, model) {
-  const w = model === 'any' ? null : g.models[model]?.w || { [model]: 100 };
-  const pick = (k) => g.groups[k] || g.overall;
-  if (!w || !g.overall) { const o = g.overall; return o ? { base: monthly(o.avg_bps, o.avg_days), best: monthly(o.best_bps, o.avg_days), worst: monthly(o.worst_bps, o.avg_days) } : { base: 0, best: 0, worst: 0 }; }
-  const tw = Object.values(w).reduce((t, x) => t + x, 0), out = { base: 0, best: 0, worst: 0 };
-  for (const [k, x] of Object.entries(w)) { const s = pick(k); out.base += (x / tw) * monthly(s.avg_bps, s.avg_days); out.best += (x / tw) * monthly(s.best_bps, s.avg_days); out.worst += (x / tw) * monthly(s.worst_bps, s.avg_days); }
-  return out;
-}
-function simulate(init, add, months, m, reinvest) {
-  const pts = [init]; let v = init, p = init, e = 0;
-  for (let i = 1; i <= months; i++) { if (reinvest) { v = v * (1 + m) + add; pts.push(v); } else { e += p * m; p += add; pts.push(p + e); } }
-  return pts;
-}
-function growResult(f) {
-  const g = S.grow.assumptions, init = Math.max(0, (parseFloat(f.init.value) || 0) * 100), add = Math.max(0, (parseFloat(f.add.value) || 0) * 100);
-  const years = +f.years.value, months = years * 12, model = f.model.value, re = f.reinvest.checked, r = modelRates(g, model);
-  const base = simulate(init, add, months, r.base, re), best = simulate(init, add, months, r.best, re), worst = simulate(init, add, months, r.worst, re);
-  const paid = Array.from({ length: months + 1 }, (_, i) => init + add * i);
-  const W = 640, Hh = 240, P = 8, max = Math.max(...best, ...paid, 1), min = Math.min(0, ...worst);
-  const x = (i) => P + (i / months) * (W - 2 * P), y = (v) => Hh - P - ((v - min) / (max - min)) * (Hh - 2 * P);
-  const line = (a) => a.map((v, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)} ${y(v).toFixed(1)}`).join('');
-  const band = `${line(best)}${worst.map((v, i) => [i, v]).reverse().map(([i, v]) => `L${x(i).toFixed(1)} ${y(v).toFixed(1)}`).join('')}Z`;
-  const ticks = [0, 0.5, 1].map((t) => min + t * (max - min));
-  const last = (a) => Math.round(a.at(-1)), fin = last(base), put = last(paid);
-  const chart = `<svg class="gc-chart" viewBox="0 0 ${W} ${Hh + 22}" role="img" aria-label="نمو المبلغ على ${years} سنوات">
-    ${ticks.map((t) => `<line x1="${P}" x2="${W - P}" y1="${y(t)}" y2="${y(t)}" stroke="#e3e9e1"/><text x="${W - P}" y="${y(t) - 4}" font-size="11" fill="#7c8a82" text-anchor="end" direction="ltr">${(t / 100).toLocaleString('en-US', { maximumFractionDigits: 0 })} $</text>`).join('')}
-    <path d="${band}" fill="#235641" opacity=".14"/><path d="${line(paid)}" fill="none" stroke="#b57a12" stroke-width="1.6" stroke-dasharray="5 4"/>
-    <path d="${line(base)}" fill="none" stroke="#142a21" stroke-width="2.6"/><circle cx="${x(months)}" cy="${y(fin)}" r="4.5" fill="#142a21"/>
-    ${Array.from({ length: years + 1 }, (_, i) => `<text x="${x(i * 12)}" y="${Hh + 16}" font-size="11" fill="#7c8a82" text-anchor="${i === 0 ? 'end' : i === years ? 'start' : 'middle'}">${i ? `${i} س` : 'اليوم'}</text>`).join('')}</svg>`;
-  return `<div class="gc-big"><span>بعد <span class="num">${years}</span> ${years > 2 && years < 11 ? 'سنوات' : 'سنة'}، في الحالة المتوسطة</span><b>${money(fin)}</b>
-      <span class="gc-range">بين <b>${money(last(worst))}</b> في أسوأ الحالات و<b>${money(last(best))}</b> في أفضلها</span></div>
-    <div class="gc-k"><div><span>ما تضعه</span><b>${money(put)}</b></div><div><span>الربح المتوقع</span><b class="${fin - put >= 0 ? 'up' : 'down'}">${fin - put >= 0 ? '+' : '−'}${money(Math.abs(fin - put))}</b></div><div><span>العائد الشهري المتوسط</span><b class="num" dir="ltr">${(r.base * 100).toFixed(2)}%</b></div></div>
-    ${chart}<div class="gc-leg"><span><i class="l"></i>الحالة المتوسطة</span><span><i class="b"></i>بين الأسوأ والأفضل</span><span><i class="d"></i>ما تضعه</span></div>`;
-}
-const MODEL_ORDER = ['balanced', 'growth', 'steady', 'livestock'];
-const modelBars = (w) => `<div class="gm-bar">${GKEYS.filter((k) => w[k]).map((k) => `<i class="g-${k}" style="width:${w[k]}%" title="${S.grow.assumptions.group_names[k]} ${w[k]}%"></i>`).join('')}</div>
-  <div class="gm-leg">${GKEYS.filter((k) => w[k]).map((k) => `<span><i class="g-${k}"></i>${S.grow.assumptions.group_names[k]} <b class="num">${w[k]}%</b></span>`).join('')}</div>`;
-
-V.grow = async () => {
-  const [g, plans, pf] = await Promise.all([api('GET', '/api/grow'), S.me ? api('GET', '/api/invest-plans') : [], S.me ? api('GET', '/api/portfolio/summary').catch(() => null) : null]);
-  S.grow = g; const A = g.assumptions, M = A.models, auto = g.auto, sel = S.growModel || 'balanced';
-  const o = A.overall;
-  const calc = `<section class="card gcalc" id="g-calc"><h2>كيف تنمو أموالك</h2><p class="muted" style="margin:2px 0 14px">غيّر الأرقام لترى أين قد يصل مبلغك، محسوبًا من نتائج الفرص التي اكتملت فعلًا على المنصة.</p>
-    <div class="gc-grid"><form data-form="growCalc" class="gc-in" onsubmit="return false">
-      <label>تبدأ بـ ($)<input name="init" type="number" min="0" step="10" value="1000"></label>
-      <label>وتضيف كل شهر ($)<input name="add" type="number" min="0" step="10" value="100"></label>
-      <label>المدة: <b id="gcYears">5</b> سنوات<input name="years" type="range" min="1" max="10" value="5"></label>
-      <fieldset><legend>النموذج</legend><div class="gc-models">${[...MODEL_ORDER, 'any'].map((k) => `<label class="chip ${k === sel ? 'on' : ''}"><input type="radio" name="model" value="${k}" ${k === sel ? 'checked' : ''}>${M[k]?.name || 'أي فرصة'}</label>`).join('')}</div></fieldset>
-      <label class="gc-sw"><input type="checkbox" name="reinvest" checked><span>أعد استثمار الأرباح تلقائيًا</span></label>
-      <p class="small muted" style="margin:0">بلا إعادة استثمار تبقى الأرباح في محفظتك ولا تنمو معها.</p></form>
-      <div class="gc-out" id="gcOut" aria-live="polite"></div></div>
-    <p class="gc-note">${o ? `مبنية على <b class="num">${o.n}</b> فرص مكتملة: متوسط عائد الدورة ${pctB(o.avg_bps)}، وأفضلها ${pctB(o.best_bps)}، وأسوؤها ${pctB(o.worst_bps)}، في نحو <span class="num">${o.avg_days}</span> يومًا، ونفترض ${IDLE_DAYS} يومًا ينتظر فيها المال بين دورة وأخرى. ${o.n < 20 ? 'عدد الفرص المكتملة قليل بعد، فقد تتغير هذه الأرقام كثيرًا. ' : ''}` : ''}النتائج السابقة لا تضمن المستقبل، وقد تخسر جزءًا من مالك. الحاسبة توضيح، وليست وعدًا بعائد.</p></section>`;
-  const models = `<section id="g-models"><div class="row between" style="margin:6px 0 10px"><h2 style="margin:0">نماذج الاستثمار التلقائي</h2><span class="small muted">تُستخدم في البداية السريعة والاستثمار الشهري وإعادة الاستثمار</span></div>
-    <div class="gmodels">${MODEL_ORDER.map((k) => { const r = modelRates(A, k); return `<article class="gmodel ${k === sel ? 'on' : ''}"><div class="row between"><h3>${M[k].name}</h3><span class="gm-r">نحو <b class="num" dir="ltr">${((Math.pow(1 + r.base, 12) - 1) * 100).toFixed(1)}%</b> سنويًا</span></div>
-      <p>${M[k].desc}</p>${modelBars(M[k].w)}<button type="button" class="btn sm ${k === sel ? '' : 'ghost'}" data-act="growPick" data-id="${k}">${k === sel ? 'النموذج المختار' : 'اختر هذا النموذج'}</button></article>`; }).join('')}</div>
-    <p class="small muted" style="margin:8px 0 0">النسبة السنوية تقدير من نتائج الأقسام السابقة بعد احتساب مدة كل دورة، وليست عائدًا مضمونًا. إن لم توجد فرصة مفتوحة في قسم، يذهب نصيبه إلى أقرب فرصة مفتوحة.</p></section>`;
-  if (!S.me) return `<div class="head"><div><h1>كيف تنمو أموالك</h1><p class="lead">حاسبة ونماذج جاهزة لتستثمر تلقائيًا في فرص الحبوب والمواشي والزيت.</p></div></div>${calc}${models}${needLogin('سجّل الدخول لتبدأ')}`;
-  const quick = `<section class="card" id="g-quick"><h2>محفظة البداية السريعة</h2><p class="muted" style="margin:2px 0 12px">ضع مبلغًا واحدًا، ونوزّعه الآن على عدة فرص مفتوحة حسب النموذج. راجع التوزيع قبل التأكيد.</p>
-    <form data-form="quickPrev" class="row gq-f"><label>المبلغ ($)<input name="amount" type="number" min="50" step="10" value="${S.quick?.amount ?? 500}" required></label>
-      <label>النموذج<select name="model">${MODEL_ORDER.map((k) => `<option value="${k}" ${k === (S.quick?.model ?? sel) ? 'selected' : ''}>${M[k].name}</option>`).join('')}</select></label><button class="btn ghost">اعرض التوزيع</button></form>
-    ${S.quick?.plan ? `<div class="gq-plan">${S.quick.plan.buys.length ? `<table class="doc-lines"><thead><tr><th>الفرصة</th><th class="dm">الحصص</th><th class="dm">المبلغ</th></tr></thead><tbody>${S.quick.plan.buys.map((b) => `<tr><td><a href="#/opps/${b.opportunity_id}">${esc(b.title)}</a><small>${A.group_names[b.group] || 'أقرب فرصة'}</small></td><td class="dm num">${b.shares}</td><td class="dm">${money(b.cost)}</td></tr>`).join('')}</tbody></table>
-      <div class="tk total"><span>يُخصم الآن</span><b>${money(S.quick.plan.invested)}</b></div>${S.quick.plan.unused > 0 ? `<p class="small muted">يبقى ${money(S.quick.plan.unused)} في محفظتك لأنه أقل من سعر حصة متاحة.${S.quick.plan.skipped.length ? ` لا فرص مفتوحة الآن في: ${S.quick.plan.skipped.join('، ')}.` : ''}</p>` : ''}
-      <button type="button" class="btn wide" data-act="quickGo">أكّد واشترِ هذه الحصص</button>` : '<p class="muted">لا فرص مفتوحة تناسب هذا المبلغ الآن.</p>'}</div>` : ''}</section>`;
-  const KINDS = [['any', 'أي فرصة'], ['grain', 'الحبوب والأعلاف'], ['sheep', 'المواشي'], ['oil', 'زيت الزيتون'], ...MODEL_ORDER.map((k) => [`m:${k}`, `نموذج ${M[k].name}`])];
-  const plan = `<section class="card plans" id="g-plan"><div class="row between"><h2>الاستثمار الشهري</h2><span class="small muted">مبلغ ثابت كل شهر، بنموذج أو في قسم واحد</span></div>
-    ${plans.map((p) => `<div class="plan ${p.status}"><div><b>${money(p.amount)}</b> <span class="muted">كل شهر يوم <span class="num">${p.day}</span>، ${esc(p.kind_name || '')}</span>${p.status === 'paused' ? ' <span class="tag warn">موقوفة</span>' : ' <span class="tag ok">فعّالة</span>'}
-        ${p.last_note ? `<div class="small muted">آخر تنفيذ (${esc(p.last_month || '')}): ${esc(p.last_note)}</div>` : '<div class="small muted">تُنفَّذ أول مرة في يومها.</div>'}</div>
-      <span class="row">${p.status === 'active' ? `<button type="button" class="btn sm ghost" data-act="planSet" data-id="${p.id}" data-to="paused">أوقف</button>` : `<button type="button" class="btn sm" data-act="planSet" data-id="${p.id}" data-to="active">استأنف</button>`}<button type="button" class="btn sm danger" data-act="planSet" data-id="${p.id}" data-to="deleted">احذف</button></span></div>`).join('')}
-    ${plans.length < 3 ? `<form data-form="planNew" class="plan-new"><label>المبلغ الشهري $<input name="amount" type="number" min="10" step="1" value="100" required></label>
-      <label>يوم التنفيذ<select name="day">${Array.from({ length: 28 }, (_, i) => `<option value="${i + 1}">${i + 1}</option>`).join('')}</select></label>
-      <label>في<select name="kind">${KINDS.map(([k, t]) => `<option value="${k}" ${k === `m:${sel}` ? 'selected' : ''}>${t}</option>`).join('')}</select></label><button class="btn">ابدأ الخطة</button></form>` : ''}</section>`;
-  const R = auto || { reinvest: 'off', model: 'any', runs: [] };
-  const reinv = `<section class="card" id="g-re"><h2>إعادة استثمار الأرباح تلقائيًا</h2><p class="muted" style="margin:2px 0 12px">حين تُوزَّع أرباح فرصة على محفظتك، نستثمرها فورًا في فرص جديدة مفتوحة، فتنمو أرباحك مع رأس مالك.</p>
-    <form data-form="autoSet" class="gre"><fieldset><legend class="sr-only">ما يُعاد استثماره</legend>
-      ${[['off', 'لا تُعد الاستثمار', 'تبقى الأرباح في محفظتك'], ['profit', 'الربح فقط', 'يعود رأس المال إلى محفظتك ويُستثمر الربح'], ['all', 'كل المبلغ الموزَّع', 'رأس المال والربح معًا']].map(([k, t, d]) => `<label class="gre-o ${R.reinvest === k ? 'on' : ''}"><input type="radio" name="reinvest" value="${k}" ${R.reinvest === k ? 'checked' : ''}><b>${t}</b><span>${d}</span></label>`).join('')}</fieldset>
-      <label>في<select name="model"><option value="any">أقرب فرصة مفتوحة</option>${MODEL_ORDER.map((k) => `<option value="${k}" ${R.model === k ? 'selected' : ''}>نموذج ${M[k].name}</option>`).join('')}${GKEYS.map((k) => `<option value="${k}" ${R.model === k ? 'selected' : ''}>${A.group_names[k]} فقط</option>`).join('')}</select></label>
-      <button class="btn">احفظ</button></form>
-    <p class="small muted" style="margin:8px 0 0">لا تُعاد استثمار توزيعات سبقت التفعيل. يصلك إشعار بكل إعادة استثمار وما اشتُري بها، وتستطيع إيقافها متى شئت.</p>
-    ${R.runs?.length ? `<h3 style="margin:14px 0 6px;font-size:15px">آخر العمليات</h3><ul class="gre-log">${R.runs.map((x) => `<li><span class="small muted">${dt(x.created_at)}</span> ${esc(x.note || '')}</li>`).join('')}</ul>` : ''}</section>`;
-  const T = pf?.totals;
-  return `<div class="head"><div><h1>كيف تنمو أموالك</h1><p class="lead">حاسبة، ونماذج جاهزة، واستثمار تلقائي: شهري، وسريع، وإعادة استثمار للأرباح.</p></div>${T?.invested ? `<div class="gh-sum"><span>قيمة حصصك اليوم</span><b>${money(T.value)}</b>${pnlChip(T.pnl_bps, T.pnl)}</div>` : ''}</div>
-    <nav class="otabs" aria-label="أقسام الصفحة">${[['g-calc', 'الحاسبة'], ['g-models', 'النماذج'], ['g-quick', 'البداية السريعة'], ['g-plan', 'الاستثمار الشهري'], ['g-re', 'إعادة الاستثمار']].map(([k, t], i) => `<button type="button" class="${i ? '' : 'on'}" data-act="oppTab" data-id="${k}">${t}</button>`).join('')}</nav>
-    <div class="grid gpage">${calc}${models}<div class="grid g2">${quick}${reinv}</div>${plan}</div>`;
-};
-function growCalcRefresh() { const f = $('form[data-form="growCalc"]'); if (!f || !S.grow) return; $('#gcYears').textContent = f.years.value; f.querySelectorAll('.gc-models .chip').forEach((c) => c.classList.toggle('on', c.querySelector('input').checked)); $('#gcOut').innerHTML = growResult(f); }
-
-// ===== المكافآت =====
-V.rewards = async () => {
-  if (!S.me) return needLogin('سجّل الدخول لترى مكافآتك');
-  const r = await api('GET', '/api/rewards'), link = `${location.origin}/#/r/${r.code}`;
-  const open = r.contests.filter((c) => !c.settled), done = r.contests.filter((c) => c.settled);
-  const contest = (c) => { const closed = Date.now() >= c.closes_at, diff = c.mine ? Math.round(((c.mine.price - c.now_price) / c.now_price) * 1000) / 10 : null;
-    return `<article class="rc-card"><div class="row between"><h3>${esc(c.name)}</h3><span class="tag">${esc(c.quarter.replace('-Q', ' الربع '))}</span></div>
-      <div class="rc-now"><span>سعر النشرة اليوم</span><b class="num">${nf.format(c.now_price)}</b><small>ل.س / ${esc(c.unit)}</small></div>
-      <p class="small muted" style="margin:0">توقّع سعره في نشرة آخر يوم من الفصل (${longDate(c.settles_at - 1)}). يُغلق التوقع ${closed ? 'وقد أُغلق' : `خلال ${countdown(c.closes_at)}`}. <span class="num">${c.entries}</span> مشاركًا.</p>
-      ${closed ? (c.mine ? `<p class="rc-mine">توقعك <b class="num">${nf.format(c.mine.price)}</b> ل.س</p>` : '<p class="muted small">لم تشارك في هذا الفصل.</p>')
-        : `<form data-form="predict" data-id="${c.id}" class="row rc-f"><label class="sr-only" for="pr${c.id}">توقعك بالليرة</label><input id="pr${c.id}" name="price" type="number" min="1" step="100" value="${c.mine?.price ?? c.now_price}" required dir="ltr"><button class="btn">${c.mine ? 'عدّل توقعي' : 'سجّل توقعي'}</button></form>
-          ${c.mine ? `<p class="small muted" style="margin:0">توقعك الحالي <b class="num">${nf.format(c.mine.price)}</b> ل.س، أي <span class="num" dir="ltr">${diff > 0 ? '+' : ''}${diff}%</span> عن اليوم.</p>` : ''}`}</article>`; };
-  return `<div class="head"><div><h1>المكافآت</h1><p class="lead">ادعُ أصدقاءك، وتوقّع أسعار السوق كل فصل، واجمع النقاط.</p></div></div>
-  <section class="rw-hero"><div><span>رصيد نقاطك</span><b class="num">${nf.format(r.points)}</b><small>نقطة</small></div>
-    <p>النقاط سجلّ لمكافآتك، ولا تُصرف نقدًا حتى تُعلن الإدارة قيمة استبدالها.</p></section>
-  <div class="grid g2">
-    <section class="card rw-ref"><h2>ادعُ صديقًا</h2><p class="muted" style="margin:2px 0 12px">حين ينضم صديقك برابطك ويؤكد أول مشاركة في فرصة، تحصل على <b class="num">${r.rules.referrer}</b> نقطة، ويحصل هو على <b class="num">${r.rules.referee}</b>.</p>
-      <div class="rw-code"><span>رمز دعوتك</span><b class="num" dir="ltr">${esc(r.code)}</b></div>
-      <div class="row rw-link"><input readonly value="${esc(link)}" dir="ltr" aria-label="رابط الدعوة"><button type="button" class="btn" data-act="copyRef" data-id="${esc(link)}">انسخ الرابط</button><a class="btn ghost" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(`انضم إلى البيزار واستثمر في حصص الحبوب والمواشي: ${link}`)}">واتساب</a></div>
-      <h3 style="margin:16px 0 6px;font-size:15px">من دعوتهم</h3>
-      ${r.referrals.length ? `<ul class="rw-list">${r.referrals.map((x) => `<li><b>${esc(x.name)}</b><span class="small muted">انضم ${longDate(x.created_at)}</span>${x.rewarded_at ? `<span class="tag ok">+${r.rules.referrer}</span>` : '<span class="tag">بانتظار أول مشاركة</span>'}</li>`).join('')}</ul>` : '<p class="muted small">لم ينضم أحد برابطك بعد.</p>'}</section>
-    <section class="card"><h2>سجل النقاط</h2>${r.history.length ? `<ul class="rw-list">${r.history.map((h) => `<li><span>${esc(h.reason)}</span><span class="small muted">${longDate(h.created_at)}</span><b class="num up">+${h.points}</b></li>`).join('')}</ul>` : '<p class="muted">لا نقاط بعد. ابدأ بدعوة صديق أو بتوقع في المسابقة.</p>'}</section>
-  </div>
-  <section class="card rw-contest"><div class="row between" style="flex-wrap:wrap;gap:8px"><h2>مسابقة توقع الأسعار: ${esc(r.quarter)}</h2><span class="small muted">الأقرب للسعر الفعلي يفوز</span></div>
-    <p class="muted" style="margin:2px 0 12px">توقّع سعر خروف العواس والشعير في نشرة الأسعار يوم آخر الفصل. المركز الأول <b class="num">${r.rules.contest[0]}</b> نقطة، والثاني <b class="num">${r.rules.contest[1]}</b>، والثالث <b class="num">${r.rules.contest[2]}</b>، ولكل مشارك <b class="num">${r.rules.join}</b>. يُغلق التوقع قبل نهاية الفصل بأسبوعين.</p>
-    <div class="grid g2">${open.map(contest).join('') || '<p class="muted">لا مسابقة مفتوحة الآن.</p>'}</div>
-    ${done.length ? `<h3 style="margin:18px 0 8px;font-size:15px">نتائج الفصول السابقة</h3><div class="scroll"><table><tr><th>الصنف</th><th>الفصل</th><th>السعر الفعلي</th><th>الفائزون</th><th>توقعك</th></tr>${done.map((c) => `<tr><td>${esc(c.name)}</td><td class="num">${esc(c.quarter)}</td><td class="num">${nf.format(c.actual)}</td><td>${c.top.map((t) => `${t.rank}. ${esc(t.name)} (<span class="num">${nf.format(t.price)}</span>)`).join('، ') || '—'}</td><td>${c.mine ? `<span class="num">${nf.format(c.mine.price)}</span>، المركز <span class="num">${c.mine.rank}</span>، +${c.mine.points}` : '—'}</td></tr>`).join('')}</table></div>` : ''}</section>`;
-};
-
-// ===== اختيار الرؤوس برقم الأذن قبل الشراء =====
-function headsPicker(a) {
-  const hs = a.heads || [];
-  if (!hs.length) return '';
-  const free = hs.filter((h) => !h.sold).length;
-  return `<section class="card hpick" id="hpick"><div class="row between" style="flex-wrap:wrap;gap:8px"><h2 style="margin:0">اختر رؤوسك برقم الأذن</h2><span class="small muted"><span class="num">${free}</span> متاح من <span class="num">${hs.length}</span></span></div>
-    <p class="muted small" style="margin:4px 0 10px">اضغط الرؤوس التي تريدها، فتُحسب الكمية والإجمالي في قسيمة الشراء. إن لم تختر، نسلّمك أول المتاح بالترتيب.</p>
-    <div class="hgrid">${hs.map((h) => `<button type="button" class="hcard ${h.sold ? 'sold' : ''}" data-act="headPick" data-id="${h.id}" aria-pressed="false" ${h.sold ? 'disabled' : ''}>
-      ${h.photo ? `<img src="${h.photo}" alt="الرأس ${esc(h.tag)}" loading="lazy">` : `<span class="hph" aria-hidden="true">${ic('sheep')}</span>`}
-      <span class="htag">أذن <b class="num" dir="ltr">${esc(h.tag)}</b></span><span class="hw">${h.weight_kg != null ? `<span class="num">${nf.format(h.weight_kg)}</span> كغ` : '—'}${h.note ? `، ${esc(h.note)}` : ''}</span>${h.sold ? '<span class="hs">بيع</span>' : ''}</button>`).join('')}</div></section>`;
-}
-function headsAdmin(a) {
-  if (!(S.me?.id === a.seller_id || can('admin', 'ops')) || a.category !== 'livestock' || a.mode !== 'fixed' || a.price_basis === 'lot' || !['pending', 'open'].includes(a.status)) return '';
-  const hs = a.heads || [], cap = a.quantity_milli / 1000;
-  return `<details class="card admlink"><summary>سجّل الرؤوس بأرقام أذنها (<span class="num">${hs.length}</span> من <span class="num">${cap}</span>)</summary>
-    ${hs.length < cap ? `<form data-form="headNew" data-id="${a.id}" class="row" style="gap:8px;align-items:end;flex-wrap:wrap;margin-top:10px"><label style="flex:1">رقم الأذن<input name="tag" required maxlength="20" dir="ltr"></label><label style="flex:1">الوزن كغ<input name="weight" type="number" step="0.5" min="1"></label><label style="flex:2">ملاحظة<input name="note" maxlength="120" placeholder="ذكر، أنثى، لون..."></label><button class="btn sm">أضف الرأس</button></form>` : ''}
-    ${hs.length ? `<div class="scroll" style="margin-top:10px"><table><tr><th>الأذن</th><th>الوزن</th><th>الصورة</th><th></th></tr>${hs.map((h) => `<tr><td class="num">${esc(h.tag)}</td><td>${h.weight_kg ?? '—'}</td><td>${h.photo ? `<a href="${h.photo}" target="_blank" rel="noopener">صورة</a>` : ''} ${h.sold ? '' : `<label class="btn sm ghost">${h.photo ? 'غيّر' : 'ارفع'} الصورة<input type="file" accept="image/jpeg,image/png,image/webp" data-headphoto="${h.id}" hidden></label>`}</td><td>${h.sold ? '<span class="tag">بيع</span>' : `<button type="button" class="btn sm danger" data-act="headDel" data-id="${h.id}">احذف</button>`}</td></tr>`).join('')}</table></div>` : ''}</details>`;
-}
-function headsSync() {
-  const f = $('form[data-form="buy"]'), picked = [...document.querySelectorAll('.hcard.on')].map((b) => +b.dataset.id);
-  if (!f) return;
-  f.dataset.heads = picked.join(',');
-  if (picked.length && f.q) { f.q.value = picked.length; f.q.readOnly = true; f.q.dispatchEvent(new Event('input', { bubbles: true })); }
-  else if (f.q) f.q.readOnly = false;
-  const n = $('#headsNote'); if (n) n.innerHTML = picked.length ? `اخترت <b class="num">${picked.length}</b> رأسًا: ${[...document.querySelectorAll('.hcard.on .htag b')].map((b) => `<span class="num">${b.textContent}</span>`).join('، ')}` : '';
-}
-
 // ===== مستندات الفرصة: هوية واحدة للشهادة والسند والنشرة والتوقعات =====
 // رمز QR يُرسم محليًا (مكتبة qrcode-generator، رخصة MIT) فلا تخرج بيانات الشهادة إلى أي خدمة خارجية
 const qrSvg = (text, px = 112, dark = '#142a21') => {
@@ -2008,9 +1856,6 @@ async function route() {
   else if (h === '/admin') view = V.admin();
   else if (h === '/feed') view = V.feed();
   else if (h === '/register') view = V.register();
-  else if (h === '/grow') view = V.grow();
-  else if (h === '/rewards') view = V.rewards();
-  else if ((x = m(/^\/r\/([A-Za-z0-9]{6})$/))) { try { localStorage.setItem('bzRef', x[1].toUpperCase()); } catch {} toast('رابط دعوة: أنشئ حسابك لتحصل على مكافأة الانضمام.'); location.hash = S.me ? '#/rewards' : '#/register'; return; }
   else if (h === '/staff') view = V.staff();
   else if (h === '/urgent') view = V.urgent();
   else if (h === '/requests') view = V.requests();
@@ -2041,7 +1886,7 @@ async function route() {
   else if (h === '/account/profile') view = V.profile();
   else if (h === '/scenario') view = V.scenario();
   else view = Promise.resolve('<div class="card empty">الصفحة غير موجودة</div>');
-  try { app.innerHTML = await view; growCalcRefresh(); if (phone.matches) cardTables(); const sq = app.querySelector('[data-search]'); if (sq?.value) sq.dispatchEvent(new Event('input', { bubbles: true })); } catch (e) { app.innerHTML = `<div class="card empty">${esc(e.message)}</div>`; }
+  try { app.innerHTML = await view; if (phone.matches) cardTables(); const sq = app.querySelector('[data-search]'); if (sq?.value) sq.dispatchEvent(new Event('input', { bubbles: true })); } catch (e) { app.innerHTML = `<div class="card empty">${esc(e.message)}</div>`; }
   chrome(); tick(); previewShares();
 }
 window.addEventListener('hashchange', () => { route(); window.scrollTo(0, 0); });
@@ -2056,15 +1901,12 @@ function previewShares() {
 }
 document.addEventListener('input', (e) => {
   if (e.target.closest('form[data-form="reserve"]')) previewShares();
-  if (e.target.closest('form[data-form="growCalc"]')) growCalcRefresh();
   const bf = e.target.closest('form[data-form="buy"]'); if (bf && bf.dataset.basis !== 'lot') $('#buyTotal').innerHTML = money(Math.round(+bf.dataset.price * (parseFloat(bf.q.value) || 0)), bf.dataset.cur);
   const ff = e.target.closest('form[data-form="feedReserve"]'); if (ff) $('[data-feed-total]', ff).innerHTML = money((parseInt(ff.bags.value, 10) || 0) * +ff.dataset.price, ff.dataset.cur);
   if (e.target.id === 'opsSearch') { S.ops.q = e.target.value.trim(); $('#opsList').innerHTML = opsList(); }
   const bid = e.target.closest('form[data-form="bid"]'); if (bid) { $('.confirm', bid).hidden = true; delete bid.dataset.reviewed; $('button', bid).textContent = 'راجع المزايدة'; }
 });
 document.addEventListener('change', async (e) => {
-  if (e.target.matches('[data-headphoto]')) { const file = e.target.files[0]; if (!file) return;
-    return run(async () => { const r = await fetch(`/api/listing-heads/${e.target.dataset.headphoto}/photo`, { method: 'POST', headers: { 'Content-Type': file.type }, body: file }); const j = await r.json(); if (!j.ok) throw new Error(j.message); }, 'رُفعت صورة الرأس.'); }
   if (e.target.matches('[data-sell]')) { S.sellMode = e.target.value; route(); return; }
   if (e.target.matches('[data-live]')) { S.liveMode = e.target.value; route(); return; }
   if (e.target.matches('[data-oilmode]')) { S.oilMode = e.target.value; route(); return; }
@@ -2173,12 +2015,7 @@ const FORMS = {
     bag_weight_kg: f.bag_weight_kg.value ? +f.bag_weight_kg.value : null, currency: f.currency.value, start_price: toMinor(f.start_price.value), min_increment: f.min_increment ? toMinor(f.min_increment.value) : 1,
     reserve_price: f.reserve_price?.value ? toMinor(f.reserve_price.value) : null, duration_ms: hours(f), location: f.location.value.trim(), inspection_at: f.inspection_at.value.trim(), center_id: +f.center_id.value, origin_village_id: f.origin_village_id?.value ? +f.origin_village_id.value : null, urgent: !!f.urgent?.checked,
   }), 'أُرسل العرض للاعتماد', () => (location.hash = '#/auctions')),
-  buy: (f) => { f.dataset.idem ||= uuid(); const heads = (f.dataset.heads || '').split(',').filter(Boolean).map(Number);
-    return run(() => api('POST', `/api/auctions/${f.dataset.id}/buy`, { quantity_milli: milli(f.q.value), idem: f.dataset.idem, ...(heads.length ? { heads } : {}) }), heads.length ? `اشتريت ${heads.length} رأسًا بأرقام أذنها. سدِّد من أمر التسليم والتسوية.` : 'تم الشراء. سدِّد من أمر التسليم والتسوية.'); },
-  quickPrev: (f) => run(async () => { S.quick = { amount: +f.amount.value, model: f.model.value }; S.quick.plan = await api('POST', '/api/grow/quick', { amount: toMinor(f.amount.value), model: f.model.value, preview: true }); route(); }, null, () => {}),
-  autoSet: (f) => run(() => api('POST', '/api/grow/auto', { reinvest: f.reinvest.value, model: f.model.value }), f.reinvest.value === 'off' ? 'أوقفت إعادة استثمار الأرباح.' : 'فعّلت إعادة استثمار الأرباح.'),
-  predict: (f) => run(() => api('POST', `/api/contests/${f.dataset.id}/predict`, { price: Math.round(+f.price.value) }), 'سُجّل توقعك. النتيجة في نهاية الفصل.'),
-  headNew: (f) => run(() => api('POST', `/api/auctions/${f.dataset.id}/heads`, { tag: f.tag.value.trim(), weight_kg: f.weight.value, note: f.note.value }), 'أُضيف الرأس.'),
+  buy: (f) => { f.dataset.idem ||= uuid(); return run(() => api('POST', `/api/auctions/${f.dataset.id}/buy`, { quantity_milli: milli(f.q.value), idem: f.dataset.idem }), 'تم الشراء. سدِّد من أمر التسليم والتسوية.'); },
   bid: (f) => {
     const amount = toMinor(f.amount.value), basis = f.dataset.basis;
     const total = basis === 'lot' ? amount : Math.round((amount * +f.dataset.qty) / 1000);
@@ -2200,8 +2037,7 @@ const FORMS = {
   authVerify: async (f) => {
     const a = S.auth, signup = a.needs ? { name: f.name.value.trim(), account_type: f.account_type.value } : a.signup;
     try {
-      let ref = null; try { ref = localStorage.getItem('bzRef'); } catch {}
-      const r = await api('POST', '/api/auth/verify', { phone: a.phone, code: f.code.value.trim(), ...(signup || {}), ...(signup && ref ? { ref } : {}) });
+      const r = await api('POST', '/api/auth/verify', { phone: a.phone, code: f.code.value.trim(), ...(signup || {}) });
       if (r.needs_signup) { a.needs = true; toast('رقمك غير مسجّل. أكمل بياناتك.'); return route(); }
       S.auth = null; S.users = await api('GET', '/api/demo-users'); await refreshMe();
       toast(r.created ? 'أُنشئ حسابك. أهلًا بك في البيزار.' : 'أهلًا بعودتك.'); location.hash = '#/';
@@ -2231,11 +2067,6 @@ document.addEventListener('submit', (e) => { const f = e.target.closest('form[da
 document.addEventListener('click', (e) => { document.querySelectorAll('details.smore[open]').forEach((d) => { if (!d.contains(e.target) || e.target.closest('.smenu a')) d.open = false; }); });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') document.querySelectorAll('details.smore[open]').forEach((d) => { d.open = false; d.querySelector('summary').focus(); }); });
 const ACTS = {
-  growPick: (id) => { S.growModel = id; route(); },
-  quickGo: () => { S.quick.idem ||= uuid(); return run(async () => { const r = await api('POST', '/api/grow/quick', { amount: toMinor(String(S.quick.amount)), model: S.quick.model, idem: S.quick.idem }); S.quick = null; toast(r.duplicate ? 'نُفّذ هذا الطلب من قبل.' : `اشتريت حصصًا بـ ${(r.invested / 100).toLocaleString('en-US')} $ في ${r.buys.length} فرص. الإيصالات في الإشعارات.`); route(); }, null, () => {}); },
-  copyRef: async (id) => { try { await navigator.clipboard.writeText(id); toast('نُسخ رابط الدعوة.'); } catch { toast('انسخ الرابط من الخانة.', true); } },
-  headPick: (id, b) => { const on = !b.classList.contains('on'); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); headsSync(); },
-  headDel: (id) => confirm('حذف هذا الرأس من العرض؟') && run(() => api('POST', `/api/listing-heads/${id}/delete`), 'حُذف الرأس.'),
   oppCat: (id) => { S.oppCat = id; route(); },
   oppTab: (id) => { const el = document.getElementById(id); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); document.querySelectorAll('.otabs button').forEach((b) => b.classList.toggle('on', b.dataset.id === id)); },
   stratPick: (id) => { document.querySelectorAll('.ostrat-b').forEach((b) => { const on = b.dataset.id === id; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }); document.querySelectorAll('.ostrat-p').forEach((p) => { p.hidden = p.dataset.id !== id; }); },

@@ -12,8 +12,6 @@ import { videoSeconds } from './video.js';
 import { makeCodeSender } from './otp.js';
 import { withValue, portfolioSummary, toggleWatch, isWatching, reviewReservation, getShareReceipt, shareStatement } from './stake.js';
 import { SOON_SCHEMA, joinWaitlist, waitlist } from './soon.js';
-import * as G from './grow.js';
-import * as H from './heads.js';
 import { OPPX_SCHEMA, listExtras, pageExtras, addStrategy, removeStrategy } from './oppx.js';
 import { CERT_SCHEMA, shareCertificate, verifyCertificate, assetDocument } from './certs.js';
 import { PROOF_SCHEMA, addProof, proofSlot, proofSlotFor, proofMagicOk, addProofFile, proofByFile, removeProof, listProofs, trackRecord } from './proof.js';
@@ -35,7 +33,7 @@ const PUBLIC = path.join(ROOT, '..', 'public');
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.json': 'application/json', '.ttf': 'font/ttf', '.woff2': 'font/woff2', '.webp': 'image/webp', '.png': 'image/png', '.webmanifest': 'application/manifest+json; charset=utf-8' };
 
 export function createApp(db, { clock = () => Date.now(), uploads = process.env.HASAD_UPLOADS || path.join(ROOT, '..', 'uploads'), codes = makeCodeSender(), assistant = assistantConfig(), aiFetch = (...a) => fetch(...a) } = {}) {
-  db.exec(ASSISTANT_SCHEMA); db.exec(SOON_SCHEMA); db.exec(PROOF_SCHEMA); db.exec(CERT_SCHEMA); db.exec(OPPX_SCHEMA); db.exec(G.GROW_SCHEMA); db.exec(H.HEADS_SCHEMA);
+  db.exec(ASSISTANT_SCHEMA); db.exec(SOON_SCHEMA); db.exec(PROOF_SCHEMA); db.exec(CERT_SCHEMA); db.exec(OPPX_SCHEMA);
   // عنوان الزائر: من Caddy أمام التطبيق، وإلا من الاتصال نفسه
   const clientIp = (req) => String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket.remoteAddress || '';
   const q = (sql, ...p) => db.prepare(sql).all(...p);
@@ -50,10 +48,6 @@ export function createApp(db, { clock = () => Date.now(), uploads = process.env.
     d.expireRequests(db, now);
     d.accrueStorage(db, now);
     d.runInvestPlans(db, now);  // الاستثمار الشهري التلقائي في يومه
-    G.runModelPlans(db, now);   // الخطط الشهرية بنموذج محفظة
-    G.runReinvest(db, now);     // إعادة استثمار الأرباح بعد التوزيع
-    G.runReferrals(db, now);    // مكافأة الدعوة بعد أول مشاركة للصديق
-    G.settleContests(db, now);  // نتائج مسابقة التوقع في نهاية الفصل
     d.releaseDue(db, now);      // ثمن ما سُلِّم ومرّت مهلة اعتراضه يُحوَّل للبائع
   }
   const isStaff = (u) => !!u && ['admin', 'ops', 'warehouse', 'accountant'].includes(u.role);
@@ -188,7 +182,6 @@ export function createApp(db, { clock = () => Date.now(), uploads = process.env.
       const r = d.verifyUserCode(db, b.phone, b.code, signup, now, { demo: DEMO });
       if (r.needs_signup) return { needs_signup: true };
       startSession(res, r.user.id);
-      if (signup && b.ref) G.linkReferral(db, r.user.id, b.ref, now); // دعوة من صديق
       return { ok: true, created: !!signup };
     }],
     // دخول الموظفين برقم الجوال ورمز. في الوضع التجريبي لا رسائل نصية، فيُعاد الرمز في الرد ليُعرض على الشاشة
@@ -218,16 +211,7 @@ export function createApp(db, { clock = () => Date.now(), uploads = process.env.
       const a = d.viewAuction(db, +m[1], user);
       // غير المعتمد أو الملغى يراه البائع والموظفون فقط
       if (['pending', 'cancelled'].includes(a.status) && !isStaff(user) && user?.id !== a.seller_id) throw new d.AppError('NOT_FOUND', 'العرض غير موجود', 404);
-      if (a.urgent) d.markUrgentOpened(db, user, a.id, now);
-      a.heads = H.listHeads(db, a.id); for (const o of a.orders || []) o.heads = H.orderHeads(db, o.id);
-      return a; }],
-    ['POST', /^\/api\/auctions\/(\d+)\/heads$/, ({ user, m, b, now }) => H.addHead(db, user, +m[1], b, now)],
-    ['POST', /^\/api\/listing-heads\/(\d+)\/delete$/, ({ user, m, now }) => H.removeHead(db, user, +m[1], now)],
-    ['GET', /^\/api\/grow$/, ({ user, now }) => ({ assumptions: G.growAssumptions(db, now), auto: user ? G.getAuto(db, user) : null })],
-    ['POST', /^\/api\/grow\/auto$/, ({ user, b, now }) => G.setAuto(db, user, b, now)],
-    ['POST', /^\/api\/grow\/quick$/, ({ user, b, now }) => G.quickStart(db, user, b, now)],
-    ['GET', /^\/api\/rewards$/, ({ user, now }) => G.rewards(db, user, now)],
-    ['POST', /^\/api\/contests\/(\d+)\/predict$/, ({ user, m, b, now }) => G.predict(db, user, +m[1], b, now)],
+      if (a.urgent) d.markUrgentOpened(db, user, a.id, now); return a; }],
     ['POST', /^\/api\/auctions$/, ({ user, b, now }) => { // كل بيع يُسلَّم من مركز تجميع
       if (user && !Number.isInteger(b.center_id)) throw new d.AppError('INVALID', 'اختر مركز التجميع الذي يُسلَّم منه.', 400);
       return { id: d.createAuction(db, user, b, now) };
@@ -239,7 +223,7 @@ export function createApp(db, { clock = () => Date.now(), uploads = process.env.
     ['POST', /^\/api\/me\/location$/, ({ user, b, now }) => d.setMyLocation(db, user, b, now)],
     ['POST', /^\/api\/auctions\/(\d+)\/approve$/, ({ user, m, now }) => d.approveAuction(db, user, +m[1], now)],
     ['POST', /^\/api\/auctions\/(\d+)\/bid$/, ({ user, m, b, now }) => d.placeBid(db, user, +m[1], b.amount, b.idem, now)],
-    ['POST', /^\/api\/auctions\/(\d+)\/buy$/, ({ user, m, b, now }) => d.buyFixed(db, user, +m[1], b.quantity_milli, b.idem, now, b.heads)],
+    ['POST', /^\/api\/auctions\/(\d+)\/buy$/, ({ user, m, b, now }) => d.buyFixed(db, user, +m[1], b.quantity_milli, b.idem, now)],
     ['POST', /^\/api\/auctions\/(\d+)\/relist$/, ({ user, m, b, now }) => ({ id: d.relistAuction(db, user, +m[1], b, now) })],
 
     ['GET', /^\/api\/opportunities$/, ({ user, now }) => d.listOpportunities(db, now, { includeDrafts: !!user && ['admin', 'ops', 'accountant'].includes(user.role) }).map((o) => ({ ...withValue(db, o, now), ...listExtras(db, o), watching: isWatching(db, user, o.id) }))],
@@ -458,21 +442,6 @@ export function createApp(db, { clock = () => Date.now(), uploads = process.env.
         const slot = proofSlotFor(req.headers['content-type']);
         const tag = refType === 'handover' && url.searchParams.get('tag') === 'vet' ? 'vet' : null;
         const data = await receiveFile(req, slot, proofMagicOk, (saved) => d.addOrderFile(db, user, refType, refId, { kind: slot.kind, ...saved }, now, tag));
-        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
-        return res.end(JSON.stringify({ ok: true, now, data }));
-      }
-      if (req.method === 'GET' && url.pathname.startsWith('/hphoto/')) {
-        const name = url.pathname.slice(8), f = /^[a-f0-9-]{36}\.(jpg|png|webp)$/.test(name) ? H.headByPhoto(db, name) : null;
-        if (!f || !existsSync(path.join(uploads, f.file))) { res.writeHead(404); return res.end('غير موجود'); }
-        res.writeHead(200, { 'Content-Type': f.mime, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'public, max-age=86400', 'Content-Length': statSync(path.join(uploads, f.file)).size });
-        return createReadStream(path.join(uploads, f.file)).pipe(res);
-      }
-      const hu = req.method === 'POST' && /^\/api\/listing-heads\/(\d+)\/photo$/.exec(url.pathname);
-      if (hu) { // صورة الرأس: الملف في جسم الطلب
-        const user = currentUser(req); H.headPhotoSlot(db, user, +hu[1]);
-        const slot = proofSlotFor(req.headers['content-type']);
-        if (slot.kind !== 'image') throw new d.AppError('INVALID', 'صورة الرأس JPG أو PNG أو WEBP');
-        const data = await receiveFile(req, slot, proofMagicOk, (saved) => H.setHeadPhoto(db, +hu[1], { ...saved }));
         res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
         return res.end(JSON.stringify({ ok: true, now, data }));
       }
