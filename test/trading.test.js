@@ -17,7 +17,8 @@ const login = async (id) => (await fetch(`${base}/api/login`, { method: 'POST', 
 const handOver = async (orderId) => {
   const wh = await login(10), o = db.prepare('SELECT o.*, a.category FROM orders o JOIN auctions a ON a.id=o.auction_id WHERE o.id=?').get(orderId);
   if (o.category === 'livestock' && !o.arrived_at) await api(wh, 'POST', `/api/orders/${orderId}/arrived`);
-  const r = await api(wh, 'POST', `/api/orders/${orderId}/deliver`, { code: o.handover_code });
+  const r = await api(wh, 'POST', `/api/orders/${orderId}/deliver`, { code: o.handover_code, vet_cert_no: 'VT-9', vet_name: 'د. اختبار', vet_date: new Date(T.now).toISOString().slice(0, 10) });
+  if (r.ok && o.category === 'livestock') await fetch(`${base}/api/handovers/${r.data.handover_id}/file?tag=vet`, { method: 'POST', headers: { cookie: wh, 'Content-Type': 'application/pdf' }, body: Buffer.from('%PDF-1.4\n%%EOF\n', 'latin1') });
   if (!r.ok) throw new Error(JSON.stringify(r));
   T.now += 25 * 3600_000; await api(null, 'GET', '/api/bulletin');
 };

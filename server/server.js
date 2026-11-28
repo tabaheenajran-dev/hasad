@@ -326,6 +326,7 @@ export function createApp(db, { clock = () => Date.now(), uploads = process.env.
     ['POST', /^\/api\/orders\/(\d+)\/cash$/, ({ user, m, now }) => d.payOrderCash(db, user, +m[1], now)],
     ['POST', /^\/api\/orders\/(\d+)\/pay$/, ({ user, m, now }) => d.payOrder(db, user, +m[1], now)],
     ['POST', /^\/api\/orders\/(\d+)\/deliver$/, ({ user, m, b, now }) => d.markDelivered(db, user, +m[1], now, b)],
+    ['POST', /^\/api\/handovers\/(\d+)\/confirm$/, ({ user, m, now }) => d.confirmHandover(db, user, +m[1], now)],
     ['POST', /^\/api\/orders\/(\d+)\/dispute$/, ({ user, m, b, now }) => d.openDispute(db, user, +m[1], b, now)],
     ['POST', /^\/api\/disputes\/(\d+)\/resolve$/, ({ user, m, b, now }) => d.resolveDispute(db, user, +m[1], b, now)],
     ['GET', /^\/api\/disputes$/, ({ user }) => { if (!user || !['admin', 'ops'].includes(user.role)) throw new d.AppError('FORBIDDEN', 'للإدارة', 403);
@@ -413,7 +414,8 @@ export function createApp(db, { clock = () => Date.now(), uploads = process.env.
         const user = currentUser(req), refType = ou[1] === 'handovers' ? 'handover' : 'dispute', refId = +ou[2];
         d.orderFileSlot(db, user, refType, refId);
         const slot = proofSlotFor(req.headers['content-type']);
-        const data = await receiveFile(req, slot, proofMagicOk, (saved) => d.addOrderFile(db, user, refType, refId, { kind: slot.kind, ...saved }, now));
+        const tag = refType === 'handover' && url.searchParams.get('tag') === 'vet' ? 'vet' : null;
+        const data = await receiveFile(req, slot, proofMagicOk, (saved) => d.addOrderFile(db, user, refType, refId, { kind: slot.kind, ...saved }, now, tag));
         res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
         return res.end(JSON.stringify({ ok: true, now, data }));
       }

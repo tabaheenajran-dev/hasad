@@ -15,24 +15,77 @@ const server = createApp(db, { clock: () => T.now, assistant: { key: '' }, uploa
 await new Promise((r) => server.listen(0, r));
 after(() => { server.close(); rmSync(UP, { recursive: true, force: true }); });
 const base = `http://127.0.0.1:${server.address().port}`;
-const api = async (cookie, method, p, body) => { const r = await fetch(base + p, { method, headers: cookie ? { cookie } : {}, body: body ? JSON.stringify(body) : undefined }); return { status: r.status, ...(await r.json()) }; };
+const raw = async (cookie, method, p, body) => { const r = await fetch(base + p, { method, headers: cookie ? { cookie } : {}, body: body ? JSON.stringify(body) : undefined }); return { status: r.status, ...(await r.json()) }; };
+const PDF = Buffer.from('%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n', 'latin1');
+const VET = () => ({ vet_cert_no: 'VT-77', vet_name: 'د. سامي البيطري', vet_date: new Date(T.now).toISOString().slice(0, 10) });
+const vetUp = (cookie, hid) => fetch(`${base}/api/handovers/${hid}/file?tag=vet`, { method: 'POST', headers: { cookie, 'Content-Type': 'application/pdf' }, body: PDF }).then((r) => r.json());
+// التسليم في الاختبارات: مع بيانات الشهادة البيطرية وصورتها، ما لم يُطلب غير ذلك بـ novet
+const api = async (cookie, method, p, body) => {
+  const dm = method === 'POST' && /\/deliver$/.test(p);
+  if (dm && !body?.novet) body = { ...VET(), ...body };
+  const j = await raw(cookie, method, p, body);
+  if (dm && j.ok && !body?.novet) assert.ok((await vetUp(cookie, j.data.handover_id)).ok);
+  return j;
+};
 const login = async (id) => (await fetch(`${base}/api/login`, { method: 'POST', body: JSON.stringify({ user_id: id }) })).headers.get('set-cookie').split(';')[0];
 const bal = (u) => db.prepare("SELECT balance FROM wallets WHERE user_id=? AND currency='USD'").get(u)?.balance ?? 0;
 const got = (orderId, user, kind) => db.prepare('SELECT COALESCE(SUM(amount),0) n FROM ledger WHERE user_id=? AND ref_type=\'order\' AND ref_id=? AND kind=?').get(user, orderId, kind).n;
 const ord = (id) => db.prepare('SELECT * FROM orders WHERE id=?').get(id);
 let n = 0; const key = () => `settle-${++n}-00000000`;
-const H = 3600_000, tick = async (h) => { T.now += h * H; await api(null, 'GET', '/api/bulletin'); };
-const [seller, buyer, other, ops, wh] = await Promise.all([login(22), login(25), login(26), login(11), login(12)]);
+const H = 3600_000, tick = async (h) => { T.now += h * H; await raw(null, 'GET', '/api/bulletin'); await relog(); };
+let seller, buyer, other, ops, wh;
+const relog = async () => { [seller, buyer, other, ops, wh] = await Promise.all([login(22), login(25), login(26), login(11), login(12)]); };
+await relog();
 const buy = async (heads, who = buyer) => {
-  const o = (await api(who, 'POST', '/api/auctions/9/buy', { quantity_milli: heads * 1000, idem: key() })).data.order;
+  const bb = await api(who, 'POST', '/api/auctions/9/buy', { quantity_milli: heads * 1000, idem: key() }); assert.ok(bb.ok, JSON.stringify(bb)); const o = bb.data.order;
   assert.ok((await api(who, 'POST', `/api/orders/${o.id}/pay`)).ok);
   assert.ok((await api(ops, 'POST', `/api/orders/${o.id}/arrived`)).ok);
   return ord(o.id);
 };
 
+test('الشهادة البيطرية: المواشي لا تُسلَّم بلا شهادة، ولا يُحوَّل ثمنها قبل رفع صورتها، والمشتري يؤكد الاستلام فيُحوَّل فورًا', async () => {
+  await relog();
+  const o = await buy(1), got0 = () => got(o.id, 22, 'auction_proceeds');
+  assert.equal((await api(wh, 'POST', `/api/orders/${o.id}/deliver`, { code: o.handover_code, novet: true })).code, 'VET_REQUIRED');
+  assert.equal((await api(wh, 'POST', `/api/orders/${o.id}/deliver`, { code: o.handover_code, novet: true, ...VET(), vet_date: '2020-01-01' })).code, 'VET_REQUIRED', 'شهادة قديمة');
+  const r = await api(wh, 'POST', `/api/orders/${o.id}/deliver`, { code: o.handover_code, novet: true, ...VET() });
+  assert.ok(r.ok, JSON.stringify(r));
+  const hid = r.data.handover_id;
+  // قبل رفع صورة الشهادة: المشتري لا يؤكد، والمهلة لا تحوّل
+  assert.equal((await api(buyer, 'POST', `/api/handovers/${hid}/confirm`)).code, 'VET_REQUIRED');
+  assert.ok((await vetUp(wh, hid)).ok);
+  const mine = (await raw(buyer, 'GET', '/api/orders')).data.find((x) => x.id === o.id);
+  assert.equal(mine.handovers[0].vet_cert_no, 'VT-77'); assert.equal(mine.handovers[0].files[0].tag, 'vet');
+  assert.equal((await api(other, 'POST', `/api/handovers/${hid}/confirm`)).status, 404, 'غير المشتري لا يؤكد');
+  { const cf = await api(buyer, 'POST', `/api/handovers/${hid}/confirm`); assert.ok(cf.ok, JSON.stringify(cf)); }
+  assert.equal(got0(), o.total - o.commission - o.transport_seller, 'يُحوَّل فور التأكيد');
+  assert.equal(d.handoversOf(db, o.id)[0].confirm_kind, 'buyer');
+  assert.equal((await api(buyer, 'POST', `/api/handovers/${hid}/confirm`)).code, 'BAD_STATE');
+  // دفعة مواشٍ بلا صورة شهادة: لا يُحوَّل ثمنها حتى بعد المهلة
+  const o2 = await buy(1);
+  const r2 = await api(wh, 'POST', `/api/orders/${o2.id}/deliver`, { code: o2.handover_code, novet: true, ...VET() });
+  await tick(25);
+  assert.equal(got(o2.id, 22, 'auction_proceeds'), 0);
+  assert.ok((await vetUp(wh, r2.data.handover_id)).ok);
+  await tick(1);
+  assert.equal(d.handoversOf(db, o2.id)[0].confirm_kind, 'auto');
+});
+
+test('تأكيد المشتري قبل انتهاء المهلة يحوّل الثمن دون انتظار، وبلا تأكيد ولا اعتراض يُعتبر مؤكدًا بعد 24 ساعة', async () => {
+  await relog();
+  const o = await buy(2), wh2 = await login(12);
+  const r = await api(wh2, 'POST', `/api/orders/${o.id}/deliver`, { code: o.handover_code, qty_milli: 1000 });
+  assert.ok((await api(buyer, 'POST', `/api/handovers/${r.data.handover_id}/confirm`)).ok);
+  const r2 = await api(wh2, 'POST', `/api/orders/${o.id}/deliver`, { code: o.handover_code });
+  await tick(25);
+  const hs = d.handoversOf(db, o.id);
+  assert.deepEqual(hs.map((h) => [h.status, h.confirm_kind]), [['released', 'buyer'], ['released', 'auto']]);
+  assert.equal(r2.data.handover_id, hs[1].id);
+});
+
 test('السداد يحجز الثمن، والرمز يراه المشتري وحده، والرمز الخاطئ يُقفل بعد 5 محاولات', async () => {
   const s0 = bal(22), H0 = bal(d.holdId(db));
-  const o = await buy(5);
+  const o = await buy(3);
   assert.equal(bal(22), s0, 'البائع لا يقبض قبل الاستلام');
   assert.equal(bal(d.holdId(db)), H0 + o.hold_amount);
   assert.match(o.handover_code, /^\d{6}$/);
@@ -49,9 +102,9 @@ test('السداد يحجز الثمن، والرمز يراه المشتري و
   assert.ok(r.ok, JSON.stringify(r));
   assert.equal(ord(o.id).status, 'delivered');
   // قبل 24 ساعة لا يصل شيء، وبعدها يصل الصافي
-  await tick(23); assert.equal(bal(22), s0);
+  await tick(23); assert.equal(got(o.id, 22, 'auction_proceeds'), 0);
   await tick(2);
-  assert.equal(bal(22), s0 + o.total - o.commission - o.transport_seller);
+  assert.equal(got(o.id, 22, 'auction_proceeds'), o.total - o.commission - o.transport_seller);
   assert.equal(ord(o.id).released, o.hold_amount);
 });
 

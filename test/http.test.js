@@ -22,11 +22,13 @@ before(async () => {
 });
 after(() => { server.close(); rmSync(UP, { recursive: true, force: true }); });
 
+const vetFile = (hid) => { if (db.prepare('SELECT vet_cert_no FROM order_handovers WHERE id=?').get(hid)?.vet_cert_no) db.prepare("INSERT INTO order_files (ref_type,ref_id,kind,mime,size,file,created_at,tag) VALUES ('handover',?,'pdf','application/pdf',10,?,?,'vet')").run(hid, `${crypto.randomUUID()}.pdf`, now); };
 // الاستلام برمز المشتري ثم مرور مهلة الاعتراض: يصل الثمن للبائع
 function settle(orderId) {
   const o = db.prepare('SELECT o.*, a.category FROM orders o JOIN auctions a ON a.id=o.auction_id WHERE o.id=?').get(orderId), admin = db.prepare('SELECT * FROM users WHERE id=10').get();
   if (o.category === 'livestock' && !o.arrived_at) d.recordArrival(db, admin, orderId, now);
-  d.markDelivered(db, admin, orderId, now, { code: o.handover_code });
+  const r = d.markDelivered(db, admin, orderId, now, { code: o.handover_code, vet_cert_no: 'VT-T-1', vet_name: 'د. اختبار', vet_date: new Date(now).toISOString().slice(0, 10) });
+  vetFile(r.handover_id);
   d.releaseDue(db, now + 25 * H, orderId);
 }
 async function login(id) {
@@ -37,10 +39,13 @@ async function api(cookie, method, path, body) {
   // التسليم يحتاج رمز المشتري: الاختبارات تقرؤه من قاعدة البيانات ما لم تمرّر غيره
   const dm = method === 'POST' && /^\/api\/orders\/(\d+)\/deliver$/.exec(path);
   if (dm && !(body && ('code' in body || 'no_code_reason' in body))) body = { ...(body || {}), code: db.prepare('SELECT handover_code c FROM orders WHERE id=?').get(+dm[1])?.c };
+  if (dm) body = { vet_cert_no: 'VT-T-1', vet_name: 'د. اختبار', vet_date: new Date(now).toISOString().slice(0, 10), ...body };
   // عروض الاختبار تُسلَّم من المركز الرئيسي ما لم يحدَّد غيره (center_id: null يختبر الغياب)
   if (method === 'POST' && path === '/api/auctions' && body && !('center_id' in body)) body = { ...body, center_id: 1 };
   const r = await fetch(base + path, { method, headers: cookie ? { cookie } : {}, body: body ? JSON.stringify(body) : undefined });
-  return { status: r.status, ...(await r.json()) };
+  const j = { status: r.status, ...(await r.json()) };
+  if (dm && j.ok) vetFile(j.data.handover_id);   // صورة الشهادة البيطرية للمواشي
+  return j;
 }
 const key = () => `t-${Math.random().toString(36).slice(2)}-${Date.now()}`;
 

@@ -28,7 +28,8 @@ function settle(s, orderId, at, payer = s.buyer) {
   d.payOrder(s.db, payer, orderId, at);
   const o = s.db.prepare('SELECT o.*, a.category FROM orders o JOIN auctions a ON a.id=o.auction_id WHERE o.id=?').get(orderId);
   if (o.category === 'livestock' && !o.arrived_at) d.recordArrival(s.db, s.admin, orderId, at);
-  d.markDelivered(s.db, s.admin, orderId, at, { code: o.handover_code });
+  d.markDelivered(s.db, s.admin, orderId, at, { code: o.handover_code, vet_cert_no: 'VT-1', vet_name: 'د. اختبار', vet_date: new Date(at).toISOString().slice(0, 10) });
+  s.db.prepare("INSERT INTO order_files (ref_type,ref_id,kind,mime,size,file,created_at,tag) SELECT 'handover', id, 'pdf', 'application/pdf', 10, 'f-' || id, ?, 'vet' FROM order_handovers WHERE order_id=? AND vet_cert_no IS NOT NULL").run(at, orderId);
   d.releaseDue(s.db, at + 25 * H);
 }
 

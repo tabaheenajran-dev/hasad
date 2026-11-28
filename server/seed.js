@@ -1,7 +1,8 @@
 // بيانات تجريبية عربية. كل الأسعار والأرصدة هنا افتراضية للتجربة، وليست أسعار سوق.
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
-import { existsSync, rmSync } from 'node:fs';
+import { existsSync, rmSync, mkdirSync, writeFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import { openDb } from './db.js';
 import * as d from './domain.js';
 import { PROOF_SCHEMA, addProof } from './proof.js';
@@ -9,7 +10,18 @@ import { PROOF_SCHEMA, addProof } from './proof.js';
 const H = 3600 * 1000, DAY = 24 * H;
 const k = (s) => `seed-${s}-000000`;
 
-export function seed(db, now) {
+// شهادة بيطرية تجريبية: PDF صغير يُكتب في مجلد الرفع إن وُجد
+function demoVetPdf(no, vet, date) {
+  const text = `BT /F1 20 Tf 60 760 Td (Albizar - DEMO veterinary certificate) Tj 0 -40 Td /F1 14 Tf (No: ${no}) Tj 0 -24 Td (Vet: ${vet}) Tj 0 -24 Td (Date: ${date}) Tj 0 -24 Td (Demo data only, not a real certificate.) Tj ET`;
+  const objs = ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R] /Count 1 >>', '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>',
+    `<< /Length ${text.length} >>\nstream\n${text}\nendstream`, '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>'];
+  let out = '%PDF-1.4\n'; const off = [];
+  objs.forEach((o, i) => { off.push(out.length); out += `${i + 1} 0 obj\n${o}\nendobj\n`; });
+  const x = out.length;
+  out += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n${off.map((n) => `${String(n).padStart(10, '0')} 00000 n \n`).join('')}trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${x}\n%%EOF\n`;
+  return Buffer.from(out, 'latin1');
+}
+export function seed(db, now, opts = {}) {
   const u = db.prepare('INSERT INTO users (id,name,phone,role,kind) VALUES (?,?,?,?,?)');
   u.run(1, 'حساب أمانات الفرص', null, 'system', null);
   u.run(2, 'إيرادات المنصة', null, 'system', null);
@@ -32,10 +44,20 @@ export function seed(db, now) {
   d.setFxRate(db, acc, 13_200_00, now - 3 * H);
   const [khaled, yusuf, samer, firas, layla, maher] = [21, 22, 23, 24, 25, 26].map(get);
   for (const x of [khaled, yusuf, samer, firas, layla, maher]) d.topUpDemo(db, x.id, 'USD', 15_000_00, 'seed', now - 30 * DAY);
+  // المواشي تُسلَّم بشهادة بيطرية: رقم وطبيب وتاريخ، وصورة الشهادة
+  let vetN = 0;
+  const vetOf = (o, at) => (o.category === 'livestock' ? { vet_cert_no: `VT-${String(++vetN).padStart(4, '0')}`, vet_name: 'د. أحمد الخلف، الطبيب البيطري لمركز منبج', vet_date: new Date(at).toISOString().slice(0, 10) } : {});
+  const vetFile = (handoverId, o, at) => {
+    const h = db.prepare('SELECT * FROM order_handovers WHERE id=?').get(handoverId);
+    if (!h?.vet_cert_no) return;
+    const pdf = demoVetPdf(h.vet_cert_no, 'Dr. Ahmad Al-Khalaf', h.vet_date), name = `${randomUUID()}.pdf`;
+    if (opts.uploads) { mkdirSync(opts.uploads, { recursive: true }); writeFileSync(path.join(opts.uploads, name), pdf); }
+    db.prepare("INSERT INTO order_files (ref_type,ref_id,kind,mime,size,file,by_id,created_at,tag) VALUES ('handover',?,'pdf','application/pdf',?,?,?,?,'vet')").run(handoverId, pdf.length, name, wh.id, at);
+  };
   // الاستلام برمز المشتري، ثم يُحوَّل الثمن بعد مهلة الاعتراض
   const handOver = (auctionId, at) => { const o = db.prepare('SELECT o.*, a.category FROM orders o JOIN auctions a ON a.id=o.auction_id WHERE o.auction_id=?').get(auctionId);
     if (o.category === 'livestock' && !o.arrived_at) d.recordArrival(db, wh, o.id, at);
-    d.markDelivered(db, wh, o.id, at, { code: o.handover_code }); d.releaseDue(db, at + 25 * H); };
+    const r = d.markDelivered(db, wh, o.id, at, { code: o.handover_code, ...vetOf(o, at) }); vetFile(r.handover_id, o, at); d.releaseDue(db, at + 25 * H); };
   db.exec(PROOF_SCHEMA);
   const proof = (oppId, kind, title, note, at, r = {}) => addProof(db, kind === 'purchase' || kind === 'weigh' ? wh : ops, oppId, { kind, title, note, ...r }, at);
 
@@ -291,7 +313,8 @@ export function seed(db, now) {
       d.payOrder(db, layla, o.id, now - 5 * H);
       d.recordArrival(db, ops, o.id, now - 4 * H);
       const code = db.prepare('SELECT handover_code c FROM orders WHERE id=?').get(o.id).c;
-      d.markDelivered(db, ops, o.id, now - 3 * H, { code, qty_milli: 2000, weight_milli: 88_000, note: 'رأسان بحالة جيدة، والباقي غدًا' });
+      const r = d.markDelivered(db, ops, o.id, now - 3 * H, { code, qty_milli: 2000, weight_milli: 88_000, note: 'رأسان بحالة جيدة، والباقي غدًا', ...vetOf({ category: 'livestock' }, now - 3 * H) });
+      vetFile(r.handover_id, o, now - 3 * H);
     }
   }
 
@@ -320,6 +343,6 @@ export function seed(db, now) {
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const p = process.env.HASAD_DB || path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'hasad-demo.sqlite');
   if (existsSync(p)) rmSync(p);
-  seed(openDb(p), Date.now());
+  seed(openDb(p), Date.now(), { uploads: process.env.HASAD_UPLOADS || path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'uploads') });
   console.log('أُعيدت تهيئة البيانات التجريبية:', p);
 }

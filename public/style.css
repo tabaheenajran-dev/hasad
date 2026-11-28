@@ -659,3 +659,7 @@ body.site .bzc-fab{bottom:24px}
 .dlv form{background:#fff;border:1px solid var(--line);border-radius:10px;padding:12px;min-width:min(520px,80vw)}
 @media (max-width:600px){.hcode{grid-template-columns:1fr}.hcode b{font-size:24px}}
 @media (max-width:860px){table.tcards tr.setrow{margin-top:-14px;border-top:0;border-radius:0 0 16px 16px;background:#f8faf6}table.tcards tr.setrow td{display:block;text-align:start;border:0}table.tcards tr.setrow td::before{content:none}.dlv form{min-width:0}}
+.vetc{display:grid;gap:6px;background:#f2f7f9;border:1px solid #d4e3ea;border-radius:10px;padding:8px 10px}
+fieldset.vetf{border:1px solid #d4e3ea;border-radius:10px;padding:10px 12px;display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));background:#f7fbfc}
+fieldset.vetf legend{font-weight:700;color:var(--green);padding:0 6px}
+.vetc>.tag{justify-self:start}

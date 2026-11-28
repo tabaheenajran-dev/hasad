@@ -778,6 +778,10 @@ function deliverForm(o) {
     <label>رمز الاستلام من المشتري<input name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="off" placeholder="6 أرقام"></label>
     ${whole ? '' : `<label>الكمية المسلَّمة الآن (${esc(o.unit || '')})<input name="qty" type="number" min="0" step="any" max="${left / 1000}" value="${left / 1000}" required></label>`}
     <label>الوزن عند التسليم كغ (اختياري)<input name="kg" type="number" min="0" step="0.1"></label><label class="full">ملاحظة<input name="note" maxlength="500" placeholder="حالة البضاعة عند التسليم"></label>
+    ${o.category === 'livestock' ? `<fieldset class="full vetf"><legend>الشهادة البيطرية (إلزامية للمواشي)</legend>
+      <label>رقم الشهادة<input name="vno" required maxlength="60"></label><label>الطبيب البيطري<input name="vname" required maxlength="120" placeholder="د. ..."></label>
+      <label>تاريخ الشهادة<input name="vdate" type="date" required value="${new Date().toISOString().slice(0, 10)}"></label>
+      <label>صورة الشهادة<input name="vfile" type="file" required accept="image/jpeg,image/png,image/webp,application/pdf"></label></fieldset>` : ''}
     <label class="full">صورة البضاعة ووصل الميزان<input name="files" type="file" multiple accept="image/jpeg,image/png,image/webp,video/mp4,video/quicktime,video/webm,application/pdf"></label>
     ${can('admin', 'ops') ? '<label class="full">بلا رمز؟ اكتب السبب (للمدير فقط)<input name="nocode" maxlength="300" placeholder="مثل: المشتري حاضر بهويته وضاع جواله"></label>' : ''}
     <div class="full"><button class="btn sm">سجّل التسليم</button></div></form></details>`;
@@ -787,9 +791,16 @@ function settleRow(o) {
   const code = o.handover_code ? `<div class="hcode"><span>رمز الاستلام</span><b class="num" dir="ltr">${o.handover_code}</b><small>أعطه لموظف المركز عند الاستلام فقط. المبلغ محجوز لدى البيزار حتى تستلم.</small></div>` : '';
   if (!code && !hs.length && !ds.length) return '';
   const part = o.qty_all && hs.length && o.delivered_milli < o.qty_all ? `<div class="small"><b>سُلّم ${qtyTxt(o, o.delivered_milli)} من ${qtyTxt(o, o.qty_all)}</b></div>` : '';
-  const hline = (h) => `<li><div><b>سُلّم ${qtyTxt(o, h.qty_milli)}</b> <span class="muted small">${dt(h.at)}${h.by_name ? `، ${esc(h.by_name)}` : ''}${h.weight_milli ? `، الوزن ${kgOf(h.weight_milli)}` : ''}</span>
-    ${h.status === 'pending' ? `<span class="tag warn">${open ? 'موقوف: اعتراض مفتوح' : `محجوز حتى ${dt(h.release_at)}`}</span>` : h.status === 'released' ? '<span class="tag ok">حُوّل الثمن</span>' : '<span class="tag bad">أُعيد للمشتري</span>'}</div>
-    ${h.note ? `<div class="small">${esc(h.note)}</div>` : ''}${h.no_code ? `<div class="small warn-t">سُلّم بلا رمز: ${esc(h.no_code)}</div>` : ''}${h.files?.length ? `<div class="pf-files">${h.files.map(ofile).join('')}</div>` : ''}</li>`;
+  const CONF = { buyer: 'أكّده المشتري', auto: 'تأكيد تلقائي بعد المهلة', admin: 'بقرار الإدارة' };
+  const hline = (h) => { const vf = (h.files || []).filter((f) => f.tag === 'vet'), other = (h.files || []).filter((f) => f.tag !== 'vet'), vetMissing = h.vet_cert_no && !vf.length;
+    const mine = S.me?.id === o.buyer_id && h.status === 'pending' && !open;
+    return `<li><div><b>سُلّم ${qtyTxt(o, h.qty_milli)}</b> <span class="muted small">${dt(h.at)}${h.by_name ? `، ${esc(h.by_name)}` : ''}${h.weight_milli ? `، الوزن ${kgOf(h.weight_milli)}` : ''}</span>
+    ${h.status === 'pending' ? `<span class="tag warn">${open ? 'موقوف: اعتراض مفتوح' : vetMissing ? 'موقوف: بانتظار صورة الشهادة البيطرية' : `محجوز حتى يؤكد المشتري أو حتى ${dt(h.release_at)}`}</span>` : h.status === 'released' ? `<span class="tag ok">حُوّل الثمن، ${CONF[h.confirm_kind] || ''}</span>` : '<span class="tag bad">أُعيد للمشتري</span>'}</div>
+    ${h.note ? `<div class="small">${esc(h.note)}</div>` : ''}${h.no_code ? `<div class="small warn-t">سُلّم بلا رمز: ${esc(h.no_code)}</div>` : ''}
+    ${h.vet_cert_no ? `<div class="vetc"><span class="tag info">الشهادة البيطرية</span> <span class="small">رقم <b class="num" dir="ltr">${esc(h.vet_cert_no)}</b>، ${esc(h.vet_name)}، بتاريخ <span class="num">${esc(h.vet_date)}</span></span>${vf.length ? `<div class="pf-files">${vf.map(ofile).join('')}</div>` : '<span class="small warn-t">لم تُرفع صورتها بعد</span>'}
+      ${vetMissing && can('admin', 'ops', 'warehouse') ? `<form class="row" data-form="vetUp" data-id="${h.id}" style="gap:6px"><input name="files" type="file" required accept="image/jpeg,image/png,image/webp,application/pdf"><button class="btn sm ghost">ارفع صورة الشهادة</button></form>` : ''}</div>` : ''}
+    ${other.length ? `<div class="pf-files">${other.map(ofile).join('')}</div>` : ''}
+    ${mine && !vetMissing ? `<div class="row" style="gap:8px"><button class="btn sm" data-act="confirmHo" data-id="${h.id}">أؤكد الاستلام</button><span class="muted small">استلمت البضاعة سليمة وكاملة؟ يصل الثمن للبائع فورًا.</span></div>` : ''}</li>`; };
   const dline = (x) => `<li class="dsp ${x.status}"><div><b>${x.status === 'open' ? 'اعتراض مفتوح' : `اعتراض حُسم: ${DECIDE[x.decision]}${x.refund ? ` (${money(x.refund, o.currency)})` : ''}`}</b> <span class="muted small">${dt(x.created_at)}</span></div><div class="small">${esc(x.reason)}</div>${x.note ? `<div class="small muted">قرار الإدارة: ${esc(x.note)}</div>` : ''}${x.files?.length ? `<div class="pf-files">${x.files.map(ofile).join('')}</div>` : ''}
     ${x.status === 'open' && S.me?.id === o.buyer_id ? `<form class="row" data-form="disputeFiles" data-id="${x.id}" style="gap:6px;margin-top:6px"><input name="files" type="file" multiple accept="image/jpeg,image/png,image/webp,video/mp4,video/quicktime,application/pdf" required><button class="btn sm ghost">أضف صورًا</button></form>` : ''}</li>`;
   const canDispute = S.me?.id === o.buyer_id && !open && hs.some((h) => h.status === 'pending' && h.release_at > Date.now());
@@ -1600,11 +1611,14 @@ const milli = (v) => Math.round(parseFloat(v) * 1000);
 
 const upFiles = async (url, files, btn, label) => { let i = 0; for (const file of files) { btn.textContent = `يرفع ${++i} من ${files.length}`; let r; try { r = await fetch(url, { method: 'POST', headers: { 'Content-Type': file.type || 'application/octet-stream' }, body: file }); } catch { throw new Error('انقطع الاتصال أثناء الرفع. أعد المحاولة.'); } const j = await r.json(); if (!j.ok) throw new Error(`${file.name}: ${j.message}`); } btn.textContent = label; };
 const FORMS = {
+  vetUp: (f) => { const btn = $('button', f); btn.disabled = true; return run(() => upFiles(`/api/handovers/${f.dataset.id}/file?tag=vet`, [...f.files.files], btn, 'ارفع صورة الشهادة'), 'رُفعت صورة الشهادة البيطرية.').finally(() => { btn.disabled = false; btn.textContent = 'ارفع صورة الشهادة'; }); },
   deliverOrder: (f) => { const files = [...f.files.files], btn = $('button', f); btn.disabled = true;
     return run(async () => {
-      const r = await api('POST', `/api/orders/${f.dataset.id}/deliver`, { code: f.code.value.trim(), qty_milli: f.qty ? Math.round(parseFloat(f.qty.value) * 1000) : undefined, weight_milli: f.kg.value ? Math.round(parseFloat(f.kg.value) * 1000) : undefined, note: f.note.value.trim(), no_code_reason: f.nocode?.value.trim() || undefined });
+      const r = await api('POST', `/api/orders/${f.dataset.id}/deliver`, { code: f.code.value.trim(), qty_milli: f.qty ? Math.round(parseFloat(f.qty.value) * 1000) : undefined, weight_milli: f.kg.value ? Math.round(parseFloat(f.kg.value) * 1000) : undefined, note: f.note.value.trim(), no_code_reason: f.nocode?.value.trim() || undefined,
+        vet_cert_no: f.vno?.value.trim(), vet_name: f.vname?.value.trim(), vet_date: f.vdate?.value });
+      if (f.vfile) await upFiles(`/api/handovers/${r.handover_id}/file?tag=vet`, [...f.vfile.files], btn, 'سجّل التسليم');
       await upFiles(`/api/handovers/${r.handover_id}/file`, files, btn, 'سجّل التسليم');
-    }, 'سُجّل التسليم. يُحوَّل الثمن للبائع بعد 24 ساعة إن لم يعترض المشتري.').finally(() => { btn.disabled = false; btn.textContent = 'سجّل التسليم'; }); },
+    }, 'سُجّل التسليم. يُحوَّل الثمن للبائع حين يؤكد المشتري، أو بعد 24 ساعة إن لم يعترض.').finally(() => { btn.disabled = false; btn.textContent = 'سجّل التسليم'; }); },
   disputeNew: (f) => { const files = [...f.files.files], btn = $('button', f); btn.disabled = true;
     return run(async () => { const r = await api('POST', `/api/orders/${f.dataset.id}/dispute`, { reason: f.reason.value.trim() }); await upFiles(`/api/disputes/${r.id}/file`, files, btn, 'أرسل الاعتراض'); },
       'وصل اعتراضك للإدارة، وأُوقف تحويل المبلغ.').finally(() => { btn.disabled = false; btn.textContent = 'أرسل الاعتراض'; }); },
@@ -1726,6 +1740,7 @@ document.addEventListener('submit', (e) => { const f = e.target.closest('form[da
 document.addEventListener('click', (e) => { document.querySelectorAll('details.smore[open]').forEach((d) => { if (!d.contains(e.target) || e.target.closest('.smenu a')) d.open = false; }); });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') document.querySelectorAll('details.smore[open]').forEach((d) => { d.open = false; d.querySelector('summary').focus(); }); });
 const ACTS = {
+  confirmHo: (id) => confirm('هل استلمت البضاعة سليمة وكاملة؟ تأكيد الاستلام يحوّل الثمن للبائع فورًا، ولا يمكن الاعتراض بعده.') && run(() => api('POST', `/api/handovers/${id}/confirm`), 'أكّدت الاستلام، وحُوّل الثمن للبائع.'),
   proofDel: (id) => confirm('حذف هذا التحديث وملفاته؟') && run(() => api('POST', `/api/proofs/${id}/delete`), 'حُذف التحديث.'),
   tradeTab: (k, b) => { const box = b.closest('.trade'); box.querySelectorAll('[data-act=tradeTab]').forEach((x) => { const on = x === b; x.classList.toggle('on', on); x.setAttribute('aria-selected', on); }); box.querySelectorAll('.tpanel').forEach((p) => (p.hidden = p.dataset.tab !== k)); },
   cancelListing: (id) => run(() => api('POST', `/api/share-listings/${id}/cancel`), 'أُلغي العرض.'),

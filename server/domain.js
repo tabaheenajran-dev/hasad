@@ -965,6 +965,12 @@ export function markDelivered(db, actor, orderId, now, b = {}) {
     need(isInt(qty) && qty > 0 && qty <= left, 'INVALID', 'الكمية المسلَّمة غير صحيحة');
     need(!whole || qty === left, 'INVALID', 'هذا الأمر يُسلَّم دفعة واحدة كاملة');
     const weight = b.weight_milli == null || b.weight_milli === '' ? null : Number(b.weight_milli);
+    // المواشي لا تُسلَّم بلا شهادة بيطرية: رقمها والطبيب وتاريخها، وصورتها تُرفع مع التسليم
+    const vet = { no: String(b.vet_cert_no ?? '').trim(), name: String(b.vet_name ?? '').trim(), date: String(b.vet_date ?? '').trim() };
+    if (a.category === 'livestock') {
+      need(vet.no && vet.name && /^\d{4}-\d{2}-\d{2}$/.test(vet.date), 'VET_REQUIRED', 'المواشي تُسلَّم بشهادة بيطرية: اكتب رقمها واسم الطبيب البيطري وتاريخها، وارفع صورتها.');
+      need(Date.parse(vet.date) <= now + 86_400_000 && Date.parse(vet.date) >= now - 30 * 86_400_000, 'VET_REQUIRED', 'تاريخ الشهادة البيطرية يجب أن يكون خلال آخر 30 يومًا.');
+    }
     need(weight == null || (isInt(weight) && weight > 0), 'INVALID', 'الوزن غير صحيح');
     const last = qty === left, prev = one(db, 'SELECT COALESCE(SUM(seller_amount),0) s, COALESCE(SUM(commission_part),0) c, COALESCE(SUM(transport_part),0) t, COALESCE(SUM(buyer_part),0) b FROM order_handovers WHERE order_id=?', o.id);
     const sellerNet = o.total - o.commission - o.transport_seller, trAll = o.transport_seller + o.transport_buyer;
@@ -972,8 +978,9 @@ export function markDelivered(db, actor, orderId, now, b = {}) {
     const h = { seller: part(sellerNet, prev.s), com: part(o.commission, prev.c), tr: part(trAll, prev.t) };
     h.buyer = h.seller + h.com + h.tr;
     const releaseAt = now + disputeHours(db) * 3600_000;
-    const id = Number(run(db, `INSERT INTO order_handovers (order_id,qty_milli,weight_milli,note,no_code,seller_amount,commission_part,transport_part,buyer_part,by_id,at,release_at)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`, o.id, qty, weight, String(b.note ?? '').trim().slice(0, 1000) || null, noCode || null, h.seller, h.com, h.tr, h.buyer, actor.id, now, releaseAt).lastInsertRowid);
+    const id = Number(run(db, `INSERT INTO order_handovers (order_id,qty_milli,weight_milli,note,no_code,seller_amount,commission_part,transport_part,buyer_part,by_id,at,release_at,vet_cert_no,vet_name,vet_date)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, o.id, qty, weight, String(b.note ?? '').trim().slice(0, 1000) || null, noCode || null, h.seller, h.com, h.tr, h.buyer, actor.id, now, releaseAt,
+      a.category === 'livestock' ? vet.no.slice(0, 60) : null, a.category === 'livestock' ? vet.name.slice(0, 120) : null, a.category === 'livestock' ? vet.date : null).lastInsertRowid);
     run(db, 'UPDATE orders SET delivered_milli=delivered_milli+? WHERE id=?', qty, o.id);
     if (last) {
       const bd = boardingFor(db, o, a, now);
@@ -982,8 +989,8 @@ export function markDelivered(db, actor, orderId, now, b = {}) {
       run(db, "UPDATE orders SET status='delivered', delivered_at=?, boarding_days=?, boarding_fee=? WHERE id=?", now, bd.days, bd.fee, orderId);
     }
     const hrs = disputeHours(db), unit = a.unit || '';
-    notify(db, o.buyer_id, last ? `استلمت أمرك رقم ${o.id}` : `استلمت دفعة من أمرك رقم ${o.id}`, `${nfm(qty)} ${unit}. إن وجدت عيبًا أو نقصًا اعترض خلال ${hrs} ساعة من صفحة «حصصي» أو «طلباتي»، وإلا يُحوَّل الثمن للبائع.`, '#/mine', now);
-    notify(db, o.seller_id, `سُلِّمت بضاعتك للمشتري (أمر ${o.id})`, `${nfm(qty)} ${unit}. يصلك ${moneyText(db, h.seller, o.currency)} بعد ${hrs} ساعة إن لم يعترض المشتري.`, '#/mine', now);
+    notify(db, o.buyer_id, last ? `استلمت أمرك رقم ${o.id}` : `استلمت دفعة من أمرك رقم ${o.id}`, `${nfm(qty)} ${unit}. أكّد الاستلام من «حصصي» ← متابعة التسليم، أو اعترض خلال ${hrs} ساعة إن وجدت عيبًا أو نقصًا. إن لم تفعل أيًّا منهما يُعتبر الاستلام مؤكدًا بعد ${hrs} ساعة.`, '#/mine', now);
+    notify(db, o.seller_id, `سُلِّمت بضاعتك للمشتري (أمر ${o.id})`, `${nfm(qty)} ${unit}. يصلك ${moneyText(db, h.seller, o.currency)} حين يؤكد المشتري الاستلام، أو بعد ${hrs} ساعة إن لم يعترض.`, '#/mine', now);
     audit(db, actor, 'order.deliver', 'order', orderId, { handover: id, qty, no_code: noCode || undefined }, now);
     return { ...one(db, 'SELECT * FROM orders WHERE id=?', orderId), handover_id: id, release_at: releaseAt };
   });
@@ -999,16 +1006,33 @@ function releaseHandover(db, h, now, cut = 0) {
   mv(o.seller_id, seller, 'auction_proceeds', 'seller');
   mv(REVENUE_ID, h.commission_part, 'market_commission', 'commission');
   mv(REVENUE_ID, h.transport_part, 'transport_fee', 'transport');
-  run(db, "UPDATE order_handovers SET status='released', released_at=? WHERE id=?", now, h.id);
+  run(db, "UPDATE order_handovers SET status='released', released_at=?, confirmed_at=COALESCE(confirmed_at, ?), confirm_kind=COALESCE(confirm_kind, ?) WHERE id=?", now, now, cut ? 'admin' : 'auto', h.id);
   run(db, 'UPDATE orders SET released=released+?, refunded=refunded+? WHERE id=?', h.buyer_part - cut, cut, o.id);
   if (o.seller_id !== ESCROW_ID) notify(db, o.seller_id, `وصلك ثمن بضاعتك (أمر ${o.id})`, `${moneyText(db, seller, o.currency)} في محفظتك.`, '#/wallet', now);
 }
 // كل ساعة تقريبًا: ما انتهت مهلة اعتراضه ولا خلاف عليه يُحوَّل
 export function releaseDue(db, now, orderId = null) {
   for (const h of all(db, `SELECT * FROM order_handovers WHERE status='pending' AND release_at<=? ${orderId ? 'AND order_id=?' : ''} ORDER BY id`, now, ...(orderId ? [orderId] : []))) {
-    if (hasOpenDispute(db, h.order_id)) continue;
+    if (hasOpenDispute(db, h.order_id) || !vetOk(db, h)) continue;      // المواشي بلا صورة شهادة بيطرية لا يُحوَّل ثمنها
     tx(db, () => releaseHandover(db, h, now));
   }
+}
+const vetOk = (db, h) => !h.vet_cert_no || !!one(db, "SELECT id FROM order_files WHERE ref_type='handover' AND ref_id=? AND tag='vet'", h.id);
+// المشتري يؤكد الاستلام من جهته: يُحوَّل ثمن الدفعة فورًا دون انتظار المهلة
+export function confirmHandover(db, user, handoverId, now) {
+  requireUser(user);
+  return tx(db, () => {
+    const h = one(db, 'SELECT * FROM order_handovers WHERE id=?', handoverId), o = h && one(db, 'SELECT * FROM orders WHERE id=?', h.order_id);
+    need(o && o.buyer_id === user.id, 'NOT_FOUND', 'التسليم غير موجود', 404);
+    need(h.status === 'pending', 'BAD_STATE', h.status === 'released' ? 'أُكّد هذا الاستلام من قبل' : 'أُعيد المبلغ في هذا التسليم');
+    need(!hasOpenDispute(db, o.id), 'BAD_STATE', 'لديك اعتراض مفتوح. تقرر الإدارة فيه أولًا.');
+    need(vetOk(db, h), 'VET_REQUIRED', 'لم تُرفع صورة الشهادة البيطرية بعد. لا تؤكد الاستلام قبل أن تراها.');
+    run(db, "UPDATE order_handovers SET confirmed_at=?, confirm_kind='buyer' WHERE id=?", now, h.id);
+    releaseHandover(db, { ...h, confirmed_at: now }, now);
+    notify(db, o.seller_id, `أكّد المشتري الاستلام (أمر ${o.id})`, 'حُوّل ثمن الدفعة إلى محفظتك.', '#/mine', now);
+    audit(db, user, 'order.confirm', 'order', o.id, { handover: h.id }, now);
+    return { ok: true };
+  });
 }
 export function openDispute(db, user, orderId, b, now) {
   requireUser(user);
@@ -1084,8 +1108,8 @@ export function orderFileSlot(db, user, refType, refId) {
   }
   need(one(db, 'SELECT COUNT(*) n FROM order_files WHERE ref_type=? AND ref_id=?', refType, refId).n < 8, 'LIMIT', 'أقصى عدد للملفات 8');
 }
-export const addOrderFile = (db, user, refType, refId, f, now) => ({ id: Number(run(db, 'INSERT INTO order_files (ref_type,ref_id,kind,mime,size,file,by_id,created_at) VALUES (?,?,?,?,?,?,?,?)', refType, refId, f.kind, f.mime, f.size, f.file, user.id, now).lastInsertRowid), url: `/ofile/${f.file}` });
-export const orderFiles = (db, refType, refId) => all(db, 'SELECT id, kind, size, file FROM order_files WHERE ref_type=? AND ref_id=? ORDER BY id', refType, refId).map((f) => ({ id: f.id, kind: f.kind, url: `/ofile/${f.file}` }));
+export const addOrderFile = (db, user, refType, refId, f, now, tag = null) => ({ id: Number(run(db, 'INSERT INTO order_files (ref_type,ref_id,kind,mime,size,file,by_id,created_at,tag) VALUES (?,?,?,?,?,?,?,?,?)', refType, refId, f.kind, f.mime, f.size, f.file, user.id, now, tag).lastInsertRowid), url: `/ofile/${f.file}` });
+export const orderFiles = (db, refType, refId) => all(db, 'SELECT id, kind, size, file, tag FROM order_files WHERE ref_type=? AND ref_id=? ORDER BY id', refType, refId).map((f) => ({ id: f.id, kind: f.kind, tag: f.tag, url: `/ofile/${f.file}` }));
 // من يرى ملفات الأمر: المشتري والبائع والموظفون
 export function orderFileAccess(db, user, file) {
   const f = one(db, 'SELECT * FROM order_files WHERE file=?', file);

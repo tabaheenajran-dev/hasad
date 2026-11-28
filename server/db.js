@@ -511,6 +511,12 @@ CREATE TABLE IF NOT EXISTS order_files (
   id INTEGER PRIMARY KEY, ref_type TEXT NOT NULL CHECK (ref_type IN ('handover','dispute')), ref_id INTEGER NOT NULL,
   kind TEXT NOT NULL CHECK (kind IN ('image','video','pdf')), mime TEXT NOT NULL, size INTEGER NOT NULL, file TEXT NOT NULL UNIQUE,
   by_id INTEGER, created_at INTEGER NOT NULL);`);
+  { // الشهادة البيطرية وتأكيد المشتري للاستلام
+    const hc = db.prepare('PRAGMA table_info(order_handovers)').all().map((c) => c.name);
+    for (const [c, t] of [['vet_cert_no', 'TEXT'], ['vet_name', 'TEXT'], ['vet_date', 'TEXT'], ['confirmed_at', 'INTEGER'], ['confirm_kind', 'TEXT']])
+      if (!hc.includes(c)) db.exec(`ALTER TABLE order_handovers ADD COLUMN ${c} ${t}`);
+    if (!db.prepare('PRAGMA table_info(order_files)').all().some((c) => c.name === 'tag')) db.exec('ALTER TABLE order_files ADD COLUMN tag TEXT');
+  }
   widenChecks(db, 'share_receipts', [["CHECK (kind IN ('join','payout'))", "CHECK (kind IN ('join','payout','buy','sell'))"]]);
   // سوق الحصص بين المشاركين، وتكلفة الحصة لكل مالك (من اشترى من مشارك آخر دفع سعرًا غير سعر الاشتراك)
   if (!db.prepare('PRAGMA table_info(reservations)').all().some((c) => c.name === 'unit_cost')) db.exec('ALTER TABLE reservations ADD COLUMN unit_cost INTEGER');
