@@ -2007,7 +2007,8 @@ export function buyListing(db, user, listingId, shares, idem, now) {
 }
 
 // ───────── الاستثمار الشهري التلقائي: مبلغ ثابت كل شهر في أقرب فرصة مفتوحة من النوع المختار ─────────
-export const PLAN_KINDS = { any: 'أي فرصة', grain: 'الحبوب والأعلاف', sheep: 'المواشي' };
+export const PLAN_KINDS = { any: 'أي فرصة', grain: 'الحبوب والأعلاف', sheep: 'المواشي', oil: 'زيت الزيتون' };
+const PLAN_ASSET = { grain: ['grain', 'feed'], sheep: ['sheep', 'livestock'], oil: ['oil'] };
 const monthKey = (ms) => { const t = new Date(ms + 3 * 3600_000); return [`${t.getUTCFullYear()}-${String(t.getUTCMonth() + 1).padStart(2, '0')}`, t.getUTCDate()]; };
 export function createPlan(db, user, d, now) {
   requireUser(user);
@@ -2036,7 +2037,7 @@ export function runInvestPlans(db, now) {
     const done = (note) => { run(db, 'UPDATE invest_plans SET last_month=?, last_note=? WHERE id=?', month, note, p.id); if (user) notify(db, user.id, 'الاستثمار الشهري', note, '#/mine', now); };
     if (!user) { done('الحساب غير موجود'); continue; }
     try {
-      const opps = all(db, `SELECT o.* FROM opportunities o JOIN assets a ON a.id=o.asset_id WHERE o.status='open' AND o.funding_deadline>? ${p.kind === 'any' ? '' : p.kind === 'grain' ? "AND a.kind IN ('grain','feed')" : "AND a.kind IN ('sheep','livestock')"} ORDER BY o.funding_deadline`, now)
+      const opps = all(db, `SELECT o.* FROM opportunities o JOIN assets a ON a.id=o.asset_id WHERE o.status='open' AND o.funding_deadline>? ${p.kind === 'any' ? '' : `AND a.kind IN (${PLAN_ASSET[p.kind].map((k) => `'${k}'`).join(',')})`} ORDER BY o.funding_deadline`, now)
         .filter((o) => availableShares(db, o.id, now) > 0 && o.share_price <= p.amount);
       if (!opps.length) { done(`لا فرصة مفتوحة من نوع «${PLAN_KINDS[p.kind]}» بسعر حصة ضمن ${moneyText(db, p.amount)} هذا الشهر. لم يُخصم شيء.`); continue; }
       const o = opps[0], bal = balance(db, user.id, o.currency);

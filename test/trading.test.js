@@ -91,3 +91,13 @@ test('الاستثمار الشهري: خطة تشتري في يومها مرة 
   assert.match((await api(u, 'GET', '/api/invest-plans')).data.find((x) => x.id === p.id).last_note, /رصيدك لا يكفي/);
   assert.equal((await api(await login(25), 'POST', `/api/invest-plans/${p.id}/paused`)).status, 404);
 });
+
+test('الاستثمار الشهري: خطة زيت الزيتون تشتري في فرصة الزيت وحدها', async () => {
+  const u = await login(27);
+  const o = oppId('OL-2611-07'), before = owned(27, o), grain = owned(27, oppId('SH-2611-03'));
+  const p = (await api(u, 'POST', '/api/invest-plans', { amount: 100_00, day: 1, kind: 'oil' })).data;
+  await api(u, 'GET', '/api/invest-plans');
+  assert.equal(owned(27, o), before + 2, 'حصتان بسعر 50$');
+  assert.equal(owned(27, oppId('SH-2611-03')), grain, 'لا يشتري في غير الزيت');
+  assert.equal((await api(u, 'GET', '/api/invest-plans')).data.find((x) => x.id === p.id).kind_name, 'زيت الزيتون');
+});

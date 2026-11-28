@@ -126,7 +126,7 @@ CREATE TABLE IF NOT EXISTS ledger (
 CREATE TABLE IF NOT EXISTS assets (
   id INTEGER PRIMARY KEY,
   code TEXT NOT NULL UNIQUE,
-  kind TEXT NOT NULL CHECK (kind IN ('grain','sheep','feed','other')),
+  kind TEXT NOT NULL CHECK (kind IN ('grain','sheep','feed','oil','other')),
   title TEXT NOT NULL,
   quantity_milli INTEGER NOT NULL,
   unit TEXT NOT NULL,
@@ -486,6 +486,7 @@ export function openDb(path = ':memory:') {
   db.exec(`CREATE TABLE IF NOT EXISTS share_receipts (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, opportunity_id INTEGER NOT NULL,
     kind TEXT NOT NULL CHECK (kind IN ('join','payout','buy','sell')), ref_id INTEGER, lines TEXT NOT NULL, total INTEGER NOT NULL, currency TEXT NOT NULL, created_at INTEGER NOT NULL, UNIQUE (kind, opportunity_id, user_id, ref_id))`);
   widenChecks(db, 'reservations', [["CHECK (status IN ('held','confirmed','expired','refunded'))", "CHECK (status IN ('held','confirmed','expired','refunded','sold'))"]]);
+  widenChecks(db, 'assets', [["CHECK (kind IN ('grain','sheep','feed','other'))", "CHECK (kind IN ('grain','sheep','feed','oil','other'))"]]);
   widenChecks(db, 'share_receipts', [["CHECK (kind IN ('join','payout'))", "CHECK (kind IN ('join','payout','buy','sell'))"]]);
   // سوق الحصص بين المشاركين، وتكلفة الحصة لكل مالك (من اشترى من مشارك آخر دفع سعرًا غير سعر الاشتراك)
   if (!db.prepare('PRAGMA table_info(reservations)').all().some((c) => c.name === 'unit_cost')) db.exec('ALTER TABLE reservations ADD COLUMN unit_cost INTEGER');

@@ -70,6 +70,11 @@ export function seed(db, now) {
     asset_cost: 6_000_00, est_expenses: 200_00, shares_total: 100, share_price: 60_00,
     manager: 'مركز تشغيل البيزار', sale_method: 'مزاد بالطن أو بيع بالجملة عبر سوق المنصة', funding_deadline: now + 3 * DAY }, now - 6 * H);
   for (const [x, n] of [[khaled, 40], [yusuf, 30], [firas, 20]]) d.confirmReservation(db, x, d.reserveShares(db, x, barley, n, k(`s${x.id}`), now - 5 * H).id, now - 5 * H);
+  const oil = mkOpp({ asset_code: 'OL-2611-07', kind: 'oil', title: 'دفعة زيت زيتون بكر — ١٢٠ تنكة', asset_title: 'زيت زيتون بكر ممتاز، موسم هذا العام، دفعة OL-2611-07',
+    description: 'شراء الزيت من المعصرة بالتنكة بعد فحص الحموضة، وتخزينه في مستودع المركز، ثم بيعه بالتنكة أو بالجملة.', quantity_milli: 120_000, unit: 'تنكة', location: 'معصرة عفرين — مستودع المركز',
+    asset_cost: 2_700_00, est_expenses: 150_00, shares_total: 60, share_price: 50_00,
+    manager: 'مركز تشغيل البيزار', sale_method: 'بيع بالتنكة أو مزاد بالجملة عبر سوق المنصة', funding_deadline: now + 7 * DAY }, now - 3 * H);
+  for (const [x, n] of [[samer, 12], [yusuf, 8]]) d.confirmReservation(db, x, d.reserveShares(db, x, oil, n, k(`o${x.id}`), now - 2 * H).id, now - 2 * H);
 
   // مزادات مفتوحة: عيّنات النموذج السابق الثلاث ومعها مزادان إضافيان
   const mk = (seller, data, dur, bids = []) => {

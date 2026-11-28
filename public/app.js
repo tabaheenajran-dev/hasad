@@ -654,7 +654,7 @@ function marketPanels(o, mk) {
 V.mine = async () => {
   if (!S.me) return needLogin();
   const [list, orders, pf, plans] = await Promise.all([api('GET', '/api/portfolio'), api('GET', '/api/orders'), api('GET', '/api/portfolio/summary'), api('GET', '/api/invest-plans')]);
-  const KINDS = [['any', 'أي فرصة'], ['grain', 'الحبوب والأعلاف'], ['sheep', 'المواشي']];
+  const KINDS = [['any', 'أي فرصة'], ['grain', 'الحبوب والأعلاف'], ['sheep', 'المواشي'], ['oil', 'زيت الزيتون']];
   const planCard = `<section class="card plans"><div class="row between"><h2>الاستثمار الشهري</h2><span class="small muted">مبلغ ثابت كل شهر في أقرب فرصة مفتوحة</span></div>
     ${plans.map((p) => `<div class="plan ${p.status}"><div><b>${money(p.amount)}</b> <span class="muted">كل شهر يوم <span class="num">${p.day}</span>، في ${esc(p.kind_name)}</span>${p.status === 'paused' ? ' <span class="tag warn">موقوفة</span>' : ' <span class="tag ok">فعّالة</span>'}
         ${p.last_note ? `<div class="small muted">آخر تنفيذ (${esc(p.last_month || '')}): ${esc(p.last_note)}</div>` : '<div class="small muted">تُنفَّذ أول مرة في يومها.</div>'}</div>
@@ -1223,7 +1223,7 @@ V.admin = async () => {
     body = `<div class="card scroll"><h2>الفرص ودفعات الأصول</h2><table><tr><th>رقم</th><th>الفرصة</th><th>الحالة</th><th>الإجراء التالي</th></tr>${d.opportunities.map(oppRow).join('')}</table></div>
   ${can('admin', 'ops') ? `<details class="card"><summary><b>أنشئ فرصة جديدة</b></summary><form class="f" data-form="oppNew" style="margin-top:12px">
     <label class="full">عنوان الفرصة<input name="title" required></label><label>رقم الأصل (فريد)<input name="asset_code" required placeholder="SH-2612-01"></label>
-    <label>النوع<select name="kind"><option value="grain">حبوب</option><option value="sheep">أغنام</option></select></label>
+    <label>النوع<select name="kind"><option value="grain">حبوب</option><option value="feed">أعلاف</option><option value="sheep">أغنام</option><option value="oil">زيت زيتون</option></select></label>
     <label>الكمية<input name="quantity" type="number" step="0.001" required></label><label>الوحدة<input name="unit" required placeholder="طن / رأس"></label>
     <label>الموقع<input name="location" required></label><label>تكلفة شراء الأصل<input name="asset_cost" type="number" step="0.01" required></label>
     <label>المصاريف المقدرة<input name="est_expenses" type="number" step="0.01" required></label><label>عدد الحصص<input name="shares_total" type="number" min="1" required></label>
