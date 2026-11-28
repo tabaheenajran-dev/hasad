@@ -478,6 +478,11 @@ export function openDb(path = ':memory:') {
   const oc = db.prepare('PRAGMA table_info(orders)').all().map((c) => c.name);
   for (const [c, t] of [['arrived_at', 'INTEGER'], ['delivered_at', 'INTEGER'], ['boarding_days', 'INTEGER NOT NULL DEFAULT 0'], ['boarding_fee', 'INTEGER NOT NULL DEFAULT 0'], ['transport_seller', 'INTEGER NOT NULL DEFAULT 0'], ['dest_village_id', 'INTEGER'], ['dest_center_id', 'INTEGER'], ['transport_route', 'INTEGER NOT NULL DEFAULT 0'], ['transport_buyer', 'INTEGER NOT NULL DEFAULT 0']])
     if (!oc.includes(c)) db.exec(`ALTER TABLE orders ADD COLUMN ${c} ${t}`);
+  // الحصص مثل الأسهم: ربط الفرصة بصنف من نشرة الأسعار لتُحسب قيمتها اليومية، وقائمة متابعة
+  const opc = db.prepare('PRAGMA table_info(opportunities)').all().map((c) => c.name);
+  if (!opc.includes('bulletin_item_id')) db.exec('ALTER TABLE opportunities ADD COLUMN bulletin_item_id INTEGER');
+  if (!opc.includes('value_units_milli')) db.exec('ALTER TABLE opportunities ADD COLUMN value_units_milli INTEGER'); // كمية الأصل بوحدة صنف النشرة × 1000
+  db.exec('CREATE TABLE IF NOT EXISTS opp_watch (user_id INTEGER NOT NULL, opportunity_id INTEGER NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY (user_id, opportunity_id))');
   const fc = db.prepare('PRAGMA table_info(feed_centers)').all().map((c) => c.name);
   for (const [c, t] of [['open_24h', 'INTEGER NOT NULL DEFAULT 1'], ['open_from', 'TEXT'], ['open_to', 'TEXT']]) if (!fc.includes(c)) db.exec(`ALTER TABLE feed_centers ADD COLUMN ${c} ${t}`);
   if (!db.prepare('PRAGMA table_info(users)').all().some((c) => c.name === 'deleted_at')) db.exec('ALTER TABLE users ADD COLUMN deleted_at INTEGER');

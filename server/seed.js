@@ -200,6 +200,37 @@ export function seed(db, now) {
     rows.forEach((r, i) => { for (let k = 12; k >= 1; k--) hist.run(ids[i], Math.round(r[4] * (1 + (Math.sin(k * 0.55 + i) * 0.025) - k * 0.002) / 500) * 500, ops.id, now - DAY - 6 * H - k * DAY); });
   }
 
+  // ٥) الحصص مثل الأسهم: فرصتان مرتبطتان بنشرة الأسعار، اشتُري أصلهما قبل أسبوعين، فتتحرك قيمة الحصة مع النشرة
+  {
+    const item = (name, gov = 'حلب') => db.prepare('SELECT i.id, i.price FROM bulletin_items i JOIN bulletin_markets m ON m.id=i.market_id WHERE i.name=? AND m.governorate=?').get(name, gov);
+    const firstPrice = (id, from) => db.prepare('SELECT price FROM bulletin_prices WHERE item_id=? AND at>=? ORDER BY at LIMIT 1').get(id, from)?.price;
+    const rate = 13_200_00, tB = now - 13 * DAY;
+    const stakeOpp = (code, kind, title, assetTitle, qtyMilli, unit, it, unitsMilli, buyers, extra) => {
+      const p0 = firstPrice(it.id, tB) ?? it.price;
+      const cost = Math.round((unitsMilli / 1000) * p0 * 10000 / rate);            // تكلفة الأصل = قيمته بسعر النشرة يوم الشراء
+      const shares = 50, price = Math.ceil((cost + 150_00) / shares / 100) * 100;     // وهامش للمصاريف
+      const id = d.createOpportunity(db, admin, { asset_code: code, kind, title, asset_title: assetTitle, quantity_milli: qtyMilli, unit, location: 'مركز حصاد البلد، منبج',
+        currency: 'USD', asset_cost: cost, est_expenses: 150_00, est_sale: null, shares_total: shares, share_price: price, fee_bps: 100,
+        manager: 'مركز تشغيل البيزار', sale_method: 'مزاد في سوق المنصة حين يناسب السعر', distribution_rule: 'يوزَّع صافي البيع بعد المصاريف الفعلية ورسوم المنصة ١٪ بنسبة عدد الحصص.',
+        if_not_funded: 'إذا لم يكتمل التمويل قبل الموعد تُعاد المبالغ كاملة.', funding_deadline: tB + 3 * DAY, bulletin_item_id: it.id, value_units_milli: unitsMilli, ...extra }, tB - DAY);
+      d.publishOpportunity(db, admin, id, tB - DAY);
+      buyers.forEach(([x, n]) => d.confirmReservation(db, x, d.reserveShares(db, x, id, n, k(`st${id}-${x.id}`), tB - 12 * H).id, tB - 12 * H));
+      d.purchaseAsset(db, wh, id, { inspection: extra?.inspection ?? 'موزون ومفحوص في المركز' }, tB);
+      d.startHolding(db, ops, id, 'في مستودع المركز حتى البيع', tB);
+      return id;
+    };
+    const corn = stakeOpp('CR-2611-05', 'grain', 'دفعة ذرة صفراء — ١٥ طن', 'ذرة صفراء دفعة CR-2611-05', 15_000, 'طن', item('ذرة صفراء'), 15_000, [[layla, 20], [khaled, 15], [yusuf, 15]],
+      { description: 'دفعة ذرة صفراء علفية مخزّنة في المركز. قيمة الحصة تتحرك يوميًا مع سعر الذرة في نشرة حلب.', inspection: 'رطوبة ١٣٪، شوائب ١٪، مقبول' });
+    d.addExpense(db, acc, corn, 'تحميل ونقل إلى المستودع', 60_00, k('cr-e1'), tB + DAY);
+    const lambs = stakeOpp('GN-2611-06', 'sheep', 'قطيع عواس للتسمين — ٣٠ رأسًا', 'خراف عواس قطيع GN-2611-06', 30_000, 'رأس', item('خروف عواس'), 1_260_000, [[samer, 20], [firas, 15], [maher, 15]],
+      { description: 'ثلاثون خروف عواس بمتوسط ٤٢ كغ قائم، في حظيرة المركز. قيمة الحصة = الوزن القائم × سعر الكيلو في نشرة حلب.', inspection: '٣٠ رأسًا، متوسط الوزن ٤٢ كغ، بطاقة بيطرية' });
+    d.addExpense(db, acc, lambs, 'علف تسمين أسبوعين', 120_00, k('lb-e1'), tB + 7 * DAY);
+    // الفرصتان المفتوحتان للاشتراك مرتبطتان أيضًا: الشعير بالطن، والقطيع بالكيلو القائم
+    d.linkOpportunityPrice(db, admin, barley, { bulletin_item_id: item('شعير').id, value_units_milli: 20_000 }, now);
+    d.linkOpportunityPrice(db, admin, flock, { bulletin_item_id: item('خروف عواس').id, value_units_milli: 24 * 45 * 1000 }, now);
+    db.prepare('INSERT INTO opp_watch (user_id, opportunity_id, created_at) VALUES (?,?,?)').run(layla.id, lambs, now - DAY);
+  }
+
   // أمر تعبئة العلف من النموذج السابق: ١٬٠٠٠ كغ في أكياس ٢٠ كغ، أُنتج منها ٤٠٠ كغ
   db.prepare('INSERT INTO production_orders (id,title,bom,planned_kg,bag_kg,made_kg) VALUES (1,?,?,1000,20,400)').run('أمر تعبئة العلف', '١٬٠٠٠ كغ علف و٥٠ عبوة فارغة');
 }

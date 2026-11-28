@@ -35,8 +35,14 @@ export function audit(db, actor, action, entity, entityId, detail, now) {
   run(db, 'INSERT INTO audit_log (actor_id, action, entity, entity_id, detail, at) VALUES (?,?,?,?,?,?)',
     actor?.id ?? null, action, entity, entityId ?? null, detail ? JSON.stringify(detail) : null, now);
 }
+const WATCH_NOTE = { open: 'فُتح الاشتراك', funded: 'اكتمل التمويل', asset_purchased: 'اشتُري الأصل', listed: 'عُرض الأصل للبيع', sold: 'بيع الأصل', distributed: 'وُزّعت الأرباح', cancelled: 'أُلغيت الفرصة' };
 function event(db, oppId, status, note, now) {
   run(db, 'INSERT INTO opportunity_events (opportunity_id, status, note, at) VALUES (?,?,?,?)', oppId, status, note ?? null, now);
+  // من يتابع الفرصة يصله إشعار بكل مرحلة مهمة، مثل متابعة سهم
+  if (WATCH_NOTE[status]) {
+    const title = one(db, 'SELECT title FROM opportunities WHERE id=?', oppId)?.title;
+    for (const w of all(db, 'SELECT user_id FROM opp_watch WHERE opportunity_id=?', oppId)) notify(db, w.user_id, `${WATCH_NOTE[status]}: ${title}`, note, `#/opps/${oppId}`, now);
+  }
 }
 
 // ───────── التسجيل وأنواع الحسابات ─────────
@@ -114,10 +120,26 @@ export function createOpportunity(db, actor, d, now) {
       d.est_sale ?? null, d.fee_bps, d.manager ?? null, d.sale_method ?? null, d.distribution_rule ?? null, d.if_not_funded ?? null,
       d.funding_deadline, now);
     const id = Number(r.lastInsertRowid);
+    if (d.bulletin_item_id) linkOpportunityPrice(db, actor, id, d, now);
     event(db, id, 'draft', 'أُنشئت الفرصة', now);
     audit(db, actor, 'opportunity.create', 'opportunity', id, { asset_code: d.asset_code }, now);
     return id;
   });
+}
+
+// ربط الفرصة بصنف في نشرة الأسعار: قيمة الحصة اليومية = كمية الأصل × سعر النشرة، كما يتحرك سعر السهم
+export function linkOpportunityPrice(db, actor, oppId, d, now) {
+  requireRole(actor, 'manage');
+  const o = getOpp(db, oppId);
+  if (d.bulletin_item_id == null || d.bulletin_item_id === '') {
+    run(db, 'UPDATE opportunities SET bulletin_item_id=NULL, value_units_milli=NULL WHERE id=?', oppId);
+  } else {
+    need(one(db, 'SELECT id FROM bulletin_items WHERE id=?', +d.bulletin_item_id), 'INVALID', 'الصنف غير موجود في النشرة');
+    need(isInt(d.value_units_milli) && d.value_units_milli > 0, 'INVALID', 'اكتب كمية الأصل بوحدة صنف النشرة');
+    run(db, 'UPDATE opportunities SET bulletin_item_id=?, value_units_milli=? WHERE id=?', +d.bulletin_item_id, d.value_units_milli, oppId);
+  }
+  audit(db, actor, 'opportunity.price_link', 'opportunity', o.id, { bulletin_item_id: d.bulletin_item_id ?? null, value_units_milli: d.value_units_milli ?? null }, now);
+  return { ok: true };
 }
 
 export function publishOpportunity(db, actor, oppId, now) {

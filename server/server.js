@@ -10,6 +10,7 @@ import * as d from './domain.js';
 import { seed } from './seed.js';
 import { videoSeconds } from './video.js';
 import { makeCodeSender } from './otp.js';
+import { withValue, portfolioSummary, toggleWatch, isWatching } from './stake.js';
 import { SOON_SCHEMA, joinWaitlist, waitlist } from './soon.js';
 import { ASSISTANT_SCHEMA, assistantConfig, assistantReply, requestHuman, supportTickets, closeTicket } from './assistant.js';
 import { spawn, spawnSync } from 'node:child_process';
@@ -198,11 +199,11 @@ export function createApp(db, { clock = () => Date.now(), uploads = process.env.
     ['POST', /^\/api\/auctions\/(\d+)\/buy$/, ({ user, m, b, now }) => d.buyFixed(db, user, +m[1], b.quantity_milli, b.idem, now)],
     ['POST', /^\/api\/auctions\/(\d+)\/relist$/, ({ user, m, b, now }) => ({ id: d.relistAuction(db, user, +m[1], b, now) })],
 
-    ['GET', /^\/api\/opportunities$/, ({ user, now }) => d.listOpportunities(db, now, { includeDrafts: !!user && ['admin', 'ops', 'accountant'].includes(user.role) })],
+    ['GET', /^\/api\/opportunities$/, ({ user, now }) => d.listOpportunities(db, now, { includeDrafts: !!user && ['admin', 'ops', 'accountant'].includes(user.role) }).map((o) => ({ ...withValue(db, o, now), watching: isWatching(db, user, o.id) }))],
     ['GET', /^\/api\/opportunities\/(\d+)$/, ({ user, m, now }) => {
       const o = d.viewOpportunity(db, +m[1], now);
       if (o.status === 'draft' && !(user && ['admin', 'ops', 'accountant'].includes(user.role))) throw new d.AppError('NOT_FOUND', 'الفرصة غير موجودة', 404);
-      return o;
+      return { ...withValue(db, o, now), watching: isWatching(db, user, o.id) };
     }],
     ['POST', /^\/api\/opportunities$/, ({ user, b, now }) => ({ id: d.createOpportunity(db, user, b, now) })],
     ['POST', /^\/api\/opportunities\/(\d+)\/publish$/, ({ user, m, now }) => d.publishOpportunity(db, user, +m[1], now)],
@@ -214,6 +215,10 @@ export function createApp(db, { clock = () => Date.now(), uploads = process.env.
     ['POST', /^\/api\/opportunities\/(\d+)\/list$/, ({ user, m, b, now }) => ({ id: d.listOpportunityForSale(db, user, +m[1], b, now) })],
     ['POST', /^\/api\/opportunities\/(\d+)\/expenses$/, ({ user, m, b, now }) => d.addExpense(db, user, +m[1], b.label, b.amount, b.idem, now)],
     ['POST', /^\/api\/opportunities\/(\d+)\/distribute$/, ({ user, m, now }) => d.distribute(db, user, +m[1], now)],
+    // الحصص مثل الأسهم: المحفظة بقيمتها اليوم، والمتابعة، وربط الفرصة بصنف من النشرة
+    ['GET', /^\/api\/portfolio\/summary$/, ({ user, now }) => { if (!user) throw new d.AppError('UNAUTHENTICATED', 'سجّل الدخول أولًا', 401); return portfolioSummary(db, user.id, now); }],
+    ['POST', /^\/api\/opportunities\/(\d+)\/watch$/, ({ user, m, now }) => toggleWatch(db, user, +m[1], now)],
+    ['POST', /^\/api\/opportunities\/(\d+)\/price-link$/, ({ user, m, b, now }) => d.linkOpportunityPrice(db, user, +m[1], b, now)],
     ['GET', /^\/api\/portfolio$/, ({ user, now }) => { if (!user) throw new d.AppError('UNAUTHENTICATED', 'سجّل الدخول أولًا', 401); return d.portfolio(db, user.id, now); }],
 
     // النقل: التعرفة علنية ليراها البائع والمشتري قبل القرار، والتعديل للمدير والمحاسب
