@@ -467,3 +467,4 @@ body.site .bzc-fab{bottom:24px}
   .snav{padding:0 6px}.snav-in{overflow-x:auto;scrollbar-width:none}.snav-in::-webkit-scrollbar{display:none}
   .smore{display:none}.snav-in>a.soon-inline{display:inline-flex;align-items:center;gap:4px;color:#55675d}
 }
+.bzc-fab{outline:2px solid #ffffff30;outline-offset:0}
