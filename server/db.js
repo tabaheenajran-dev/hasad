@@ -530,6 +530,7 @@ CREATE TABLE IF NOT EXISTS order_files (
     widenChecks(db, 'asset_proofs', [["CHECK (kind IN ('purchase','weigh','inspect','count','sale','other'))", "CHECK (kind IN ('purchase','weigh','vet','inspect','count','sale','other'))"]]);
     if (!db.prepare('PRAGMA table_info(order_handovers)').all().some((c) => c.name === 'vet_doc_id')) db.exec('ALTER TABLE order_handovers ADD COLUMN vet_doc_id INTEGER');
   }
+  widenChecks(db, 'feed_stock', [["CHECK (category IN ('feed','grain'))", "CHECK (category IN ('feed','grain','fertilizer','seed'))"]]); // سماد وبذار في مراكز البيزار
   widenChecks(db, 'share_receipts', [["CHECK (kind IN ('join','payout'))", "CHECK (kind IN ('join','payout','buy','sell'))"]]);
   // سوق الحصص بين المشاركين، وتكلفة الحصة لكل مالك (من اشترى من مشارك آخر دفع سعرًا غير سعر الاشتراك)
   if (!db.prepare('PRAGMA table_info(reservations)').all().some((c) => c.name === 'unit_cost')) db.exec('ALTER TABLE reservations ADD COLUMN unit_cost INTEGER');

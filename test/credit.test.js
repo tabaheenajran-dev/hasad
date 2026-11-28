@@ -54,7 +54,7 @@ test('التأخير: يوقف الشراء بالأجل بلا غرامة، و�
   const st2 = CR.creditStatus(db, uid, T.now); assert.equal(st2.status, 'frozen'); assert.equal(st2.owed, owed, 'لا غرامة تأخير');
   const u2 = await login(uid);
   assert.equal((await api(u2, 'POST', `/api/feed/stock/${st.id}/reserve`, { bags: 1, idem: 'cr-t-0011', pay: 'credit' })).status, 400);
-  assert.ok(JSON.stringify((await api(u2, 'GET', '/api/notifications')).data).includes('حلّ موعد علفك الآجل'));
+  assert.ok(JSON.stringify((await api(u2, 'GET', '/api/notifications')).data).includes('حلّ موعد مشترياتك الآجلة'));
   const acc = await login(role('accountant'));
   assert.equal((await api(acc, 'POST', `/api/credit/${uid}/pay`, { amount: owed + 1, idem: 'cp-1' })).status, 400);
   assert.ok((await api(acc, 'POST', `/api/credit/${uid}/pay`, { amount: owed, source: 'guarantor', idem: 'cp-2' })).ok);
@@ -65,4 +65,18 @@ test('التأخير: يوقف الشراء بالأجل بلا غرامة، و�
 test('من ثمن البيع فعلًا: بيع المربي في المنصة يسدّد أجله عند تحويل الثمن', () => {
   const p = db.prepare("SELECT * FROM credit_pays WHERE source='sale' AND ref LIKE 'handover:%'").all();
   assert.ok(p.length >= 1, 'سُدّد أجل المربي حسن من ثمن بيع مواشيه بعد مرور مهلة الاعتراض');
+});
+
+test('سماد وبذار بالأجل: لكل قسم فرقه، والفرق ربح المركز يظهر للإدارة', async () => {
+  const A = await login(role('admin'));
+  assert.ok((await api(A, 'POST', '/api/credit/settings', { markups: { feed: 300, grain: 300, fertilizer: 500, seed: 400 }, term_days: 120 })).ok);
+  assert.equal((await api(A, 'POST', '/api/credit/settings', { markups: { feed: 3000 }, term_days: 120 })).status, 400);
+  const u = await login(26), st = stock('مركز حصاد البلد، منبج', 'سماد يوريا 46٪');
+  assert.equal(st.category, 'fertilizer');
+  const r = await api(u, 'POST', `/api/feed/stock/${st.id}/reserve`, { bags: 2, idem: 'cr-fert-1', pay: 'credit' }); assert.ok(r.ok, JSON.stringify(r));
+  assert.equal(r.data.credit_total, Math.round((2 * st.price * 10500) / 10000));
+  assert.ok((await api(await login(role('warehouse')), 'POST', `/api/feed/orders/${r.data.id}/picked_up`)).ok);
+  const sum = (await api(A, 'GET', '/api/credit')).data;
+  assert.ok(sum.profit.expected >= r.data.credit_total - 2 * st.price);
+  assert.ok(sum.profit.earned > 0, 'فرق ما سُدّد من قبل');
 });

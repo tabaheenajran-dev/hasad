@@ -698,7 +698,7 @@ export function marketTicker(db) {
   // مخزون مراكز العلف والحبوب: الحبوب للطن، والعلف للكيس
   for (const s of all(db, 'SELECT s.* FROM feed_stock s JOIN feed_centers c ON c.id=s.center_id WHERE c.active=1 AND s.bags>0')) {
     if (s.category === 'grain') add('grain', null, 'ton', s.currency, s.unit === 'ton' ? s.price : (s.price * 1000) / s.bag_kg);
-    else add('feed', null, 'bag', s.currency, s.price);
+    else if (s.category === 'feed') add('feed', null, 'bag', s.currency, s.price);
   }
   const order = { livestock: 0, oil: 1, grain: 2, feed: 3 };
   const subOrder = (g) => (g.cat === 'livestock' ? SPECIES.indexOf(g.sub) : g.cat === 'oil' ? OIL_GRADES.indexOf(g.sub) : 0);
@@ -1430,7 +1430,7 @@ export function stockFeed(db, actor, d, now) {
   need(staff || d.add_bags === 0, 'FORBIDDEN', 'عدد الأكياس الواردة يسجله موظف المستودع عند استلامها في مركز التجميع.', 403);
   const product = String(d.product ?? '').trim();
   const category = d.category ?? 'feed', unit = d.unit ?? 'bag';
-  need(['feed', 'grain'].includes(category) && ['bag', 'ton'].includes(unit), 'INVALID', 'اختر القسم والوحدة.');
+  need(['feed', 'grain', 'fertilizer', 'seed'].includes(category) && ['bag', 'ton'].includes(unit), 'INVALID', 'اختر القسم والوحدة.');
   if (unit === 'ton') d = { ...d, bag_kg: 1000 };
   need(product && product.length <= 80 && isInt(d.bag_kg) && d.bag_kg > 0 && isInt(d.price) && d.price > 0, 'INVALID', 'أدخل الصنف ووزن الكيس وسعره.');
   need(isInt(d.add_bags) && d.add_bags >= 0, 'INVALID', 'عدد الأكياس غير صحيح.');

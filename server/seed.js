@@ -220,6 +220,9 @@ export function seed(db, now, opts = {}) {
     const fo = d.reserveFeed(db, hasan, st, 10, k('cr-y1'), now - 30 * DAY, 'credit'); d.setFeedOrder(db, wh, fo.id, 'picked_up', now - 30 * DAY + H); }
   // مكمّل بروتين وعلف خشن في مركز حصاد البلد، لتكتمل خلطات حاسبة العلف
   for (const [product, bag_kg, price, add_bags] of [['كسبة صويا', 50, 27_00, 60], ['تبن مكبوس', 20, 4_25, 150]]) d.stockFeed(db, wh, { center_id: c1, product, bag_kg, price, add_bags, currency: 'USD' }, now - DAY);
+  // مستلزمات المزارعين في مركز حصاد البلد: سماد وبذار، تُشترى نقدًا أو بالأجل حتى الحصاد
+  for (const [product, category, bag_kg, price, add_bags] of [['سماد يوريا 46٪', 'fertilizer', 50, 32_00, 120], ['سماد سوبر فوسفات', 'fertilizer', 50, 28_00, 80], ['بذار قمح قاسٍ محسّن', 'seed', 50, 38_00, 60], ['بذار شعير', 'seed', 50, 24_00, 70]])
+    d.stockFeed(db, wh, { center_id: c1, product, category, bag_kg, price, add_bags, currency: 'USD' }, now - DAY);
   // بيع من مخزون التاجر استُلم في مركز التجميع، ليظهر مستحق التاجر بعد خصم النسبة
   const tibn = db.prepare("SELECT id FROM feed_stock WHERE center_id=? AND product='تبن مكبوس'").get(c2).id;
   d.setFeedOrder(db, wh, d.reserveFeed(db, maher, tibn, 50, k('feed-m1'), now - DAY).id, 'picked_up', now - 20 * H);

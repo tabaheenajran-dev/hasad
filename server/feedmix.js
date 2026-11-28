@@ -42,7 +42,7 @@ export function feedMix(db, b) {
   const req = GOALS[goal].bands.find(([max]) => w <= max)[1], dmi = (w * req.dmi) / 100; // كغ مادة جافة للرأس يوميًا
   const center = db.prepare('SELECT * FROM feed_centers WHERE id=?').get(Number(b.center_id)) ?? fail('NOT_FOUND', 'اختر المركز', 404);
   // أصناف المركز المتاحة، الأرخص من كل نوع
-  const stock = db.prepare("SELECT s.*, COALESCE((SELECT SUM(bags) FROM feed_orders WHERE stock_id=s.id AND status='reserved'),0) reserved FROM feed_stock s WHERE s.center_id=?").all(center.id).filter((s) => s.bags - s.reserved > 0);
+  const stock = db.prepare("SELECT s.*, COALESCE((SELECT SUM(bags) FROM feed_orders WHERE stock_id=s.id AND status='reserved'),0) reserved FROM feed_stock s WHERE s.center_id=?").all(center.id).filter((s) => s.bags - s.reserved > 0 && ['feed', 'grain'].includes(s.category));
   const pick = new Map();
   for (const s of stock) {
     if (NOT_FOR_SHEEP.test(s.product)) continue;

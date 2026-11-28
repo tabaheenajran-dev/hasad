@@ -16,14 +16,21 @@ const usd = (c) => `${(c / 100).toLocaleString('en-US', { maximumFractionDigits:
 export const DEFAULTS = { markup_bps: 300, term_days: 90, guarantor_over: 500_00, max_limit: 5_000_00 };
 export function creditSettings(db) {
   const g = (k) => one(db, 'SELECT value FROM settings WHERE key=?', `credit_${k}`)?.value;
-  return Object.fromEntries(Object.entries(DEFAULTS).map(([k, v]) => [k, g(k) != null ? Number(g(k)) : v]));
+  const out = Object.fromEntries(Object.entries(DEFAULTS).map(([k, v]) => [k, g(k) != null ? Number(g(k)) : v]));
+  // فرق الأجل لكل قسم: ربح المركز من البيع الآجل = الثمن الآجل − الثمن النقدي (سعر شرائه وبيعه نقدًا)
+  out.markups = Object.fromEntries(CATS.map((c) => [c, g(`markup_${c}`) != null ? Number(g(`markup_${c}`)) : out.markup_bps]));
+  return out;
 }
+export const CATS = ['feed', 'grain', 'fertilizer', 'seed'];
+export const CAT_NAMES = { feed: 'العلف', grain: 'الحبوب', fertilizer: 'السماد', seed: 'البذار' };
 export function setCreditSettings(db, user, b, now) {
-  d.requireRole(user, 'admin');
-  const m = Number(b.markup_bps), t = Number(b.term_days);
-  need(isInt(m) && m >= 0 && m <= 2000, 'INVALID', 'فرق الأجل بين 0 و20٪');
+  d.requireRole(user, 'manage'); need(user.role === 'admin', 'FORBIDDEN', 'إعدادات الأجل للمدير فقط', 403);
+  const t = Number(b.term_days), ms = b.markups || {};
   need(isInt(t) && t >= 15 && t <= 365, 'INVALID', 'مدة الأجل بين 15 و365 يومًا');
-  for (const [k, v] of [['markup_bps', m], ['term_days', t]]) run(db, 'INSERT OR REPLACE INTO settings (key,value) VALUES (?,?)', `credit_${k}`, String(v));
+  const m = Object.fromEntries(CATS.map((c) => [c, Number(ms[c] ?? b.markup_bps)]));
+  for (const c of CATS) need(isInt(m[c]) && m[c] >= 0 && m[c] <= 2000, 'INVALID', `فرق الأجل لـ${CAT_NAMES[c]} بين 0 و20٪`);
+  for (const c of CATS) run(db, 'INSERT OR REPLACE INTO settings (key,value) VALUES (?,?)', `credit_markup_${c}`, String(m[c]));
+  run(db, 'INSERT OR REPLACE INTO settings (key,value) VALUES (?,?)', 'credit_term_days', String(t));
   d.audit(db, user, 'credit.settings', 'settings', 0, { m, t }, now);
   return creditSettings(db);
 }
@@ -52,7 +59,7 @@ export function creditStatus(db, userId, now) {
   const line = one(db, 'SELECT * FROM credit_lines WHERE user_id=?', userId), s = creditSettings(db);
   const owed = outstanding(db, userId), held = heldCredit(db, userId), late = overdue(db, userId, now);
   return { has_line: !!line, limit: line?.limit_amount ?? 0, status: line?.status ?? null, frozen_reason: line?.frozen_reason ?? null, guarantor: line?.guarantor_name ?? null,
-    owed, held, available: line && line.status === 'active' && !late.length ? Math.max(0, line.limit_amount - owed - held) : 0, overdue: late.length, markup_bps: s.markup_bps, term_days: s.term_days,
+    owed, held, available: line && line.status === 'active' && !late.length ? Math.max(0, line.limit_amount - owed - held) : 0, overdue: late.length, markup_bps: s.markup_bps, markups: s.markups, term_days: s.term_days,
     buys: all(db, 'SELECT id, label, cash_price, credit_price, paid, currency, due_at, status, created_at, paid_at FROM credit_buys WHERE user_id=? ORDER BY status=\'paid\', due_at LIMIT 40', userId),
     pays: all(db, 'SELECT p.amount, p.source, p.ref, p.created_at, b.label FROM credit_pays p JOIN credit_buys b ON b.id=p.credit_buy_id WHERE b.user_id=? ORDER BY p.id DESC LIMIT 20', userId) };
 }
@@ -77,9 +84,10 @@ export function listLines(db, user, now) {
   const lines = all(db, 'SELECT l.*, u.name, u.phone, u.account_type FROM credit_lines l JOIN users u ON u.id=l.user_id ORDER BY l.updated_at DESC')
     .map((l) => ({ ...l, ...creditStatus(db, l.user_id, now), suggested: suggestLimit(db, l.user_id, now) }));
   // مربّون وتجار مواشٍ باعوا في المنصة ولا سقف لهم بعد
-  const cands = all(db, "SELECT u.id, u.name, u.phone, u.account_type FROM users u WHERE u.role='user' AND u.deleted_at IS NULL AND u.account_type IN ('breeder','sheep_trader') AND NOT EXISTS (SELECT 1 FROM credit_lines l WHERE l.user_id=u.id)")
+  const cands = all(db, "SELECT u.id, u.name, u.phone, u.account_type FROM users u WHERE u.role='user' AND u.deleted_at IS NULL AND u.account_type IN ('breeder','sheep_trader','grain_trader') AND NOT EXISTS (SELECT 1 FROM credit_lines l WHERE l.user_id=u.id)")
     .map((u) => ({ ...u, suggested: suggestLimit(db, u.id, now) }));
-  return { settings: creditSettings(db), lines, candidates: cands, owed_total: lines.reduce((t, l) => t + l.owed, 0), overdue_total: lines.filter((l) => l.overdue).length };
+  const prof = one(db, "SELECT COALESCE(SUM(CASE WHEN status='paid' THEN credit_price-cash_price END),0) earned, COALESCE(SUM(CASE WHEN status='open' THEN credit_price-cash_price END),0) expected, COALESCE(SUM(cash_price),0) sold FROM credit_buys");
+  return { settings: creditSettings(db), lines, candidates: cands, owed_total: lines.reduce((t, l) => t + l.owed, 0), overdue_total: lines.filter((l) => l.overdue).length, profit: prof };
 }
 
 // يُستدعى من حجز العلف: يتحقق من السقف ويعيد الثمن الآجل
@@ -88,7 +96,7 @@ export function quoteCredit(db, userId, stock, total, now) {
   need(line && line.status === 'active', 'NO_CREDIT', 'لا شراء بالأجل في حسابك. اطلبه من المركز.');
   need(!overdue(db, userId, now).length, 'NO_CREDIT', 'عليك أجل حلّ موعده. سدّده ليعود الشراء بالأجل.');
   need(one(db, 'SELECT owner_id FROM feed_centers WHERE id=?', stock.center_id).owner_id == null, 'NO_CREDIT', 'الشراء بالأجل من أصناف مراكز البيزار فقط، لا من مخزون التجار.');
-  const s = creditSettings(db), price = Math.round((total * (10000 + s.markup_bps)) / 10000);
+  const s = creditSettings(db), price = Math.round((total * (10000 + (s.markups[stock.category] ?? s.markup_bps))) / 10000);
   const avail = line.limit_amount - outstanding(db, userId) - heldCredit(db, userId);
   need(price <= avail, 'NO_CREDIT', `المتاح لك بالأجل ${usd(Math.max(0, avail))}، وهذه الكمية بالأجل ${usd(price)}.`);
   return price;
@@ -99,7 +107,7 @@ export function openCreditBuy(db, o, now) {
   const due = now + s.term_days * DAY;
   run(db, 'INSERT OR IGNORE INTO credit_buys (user_id,feed_order_id,label,cash_price,credit_price,currency,due_at,created_at) VALUES (?,?,?,?,?,?,?,?)',
     o.user_id, o.id, `${st.product}: ${o.bags} ${st.unit === 'ton' ? 'طن' : `كيس ${st.bag_kg} كغ`}`, o.total, o.credit_total, o.currency, due, now);
-  d.notify(db, o.user_id, 'استلمت علفًا بالأجل', `${usd(o.credit_total)} تُستحق في ${new Date(due).toISOString().slice(0, 10)}، أو تُخصم من ثمن أول بيع لك في المنصة قبلها.`, '#/credit', now);
+  d.notify(db, o.user_id, 'استلمت بالأجل', `${usd(o.credit_total)} تُستحق في ${new Date(due).toISOString().slice(0, 10)}، أو تُخصم من ثمن أول بيع لك في المنصة قبلها.`, '#/credit', now);
 }
 // توزيع مبلغ على الديون الأقدم استحقاقًا أولًا
 function allocate(db, userId, amount, source, ref, now) {
@@ -123,7 +131,7 @@ export function collectFromSale(db, sellerId, available, currency, ref, now) {
   d.moveFunds(db, sellerId, currency, -pay, 'credit_repay', `${ref}:credit-out`, now);
   d.moveFunds(db, fundId(db), currency, pay, 'credit_repay', `${ref}:credit-in`, now);
   const r = allocate(db, sellerId, pay, 'sale', ref, now);
-  d.notify(db, sellerId, 'سداد من ثمن بيعك', `خُصم ${usd(r.paid)} من ثمن البيع سدادًا لعلفك الآجل. ${outstanding(db, sellerId) ? `بقي عليك ${usd(outstanding(db, sellerId))}.` : 'لم يبقَ عليك شيء.'}`, '#/credit', now);
+  d.notify(db, sellerId, 'سداد من ثمن بيعك', `خُصم ${usd(r.paid)} من ثمن البيع سدادًا لمشترياتك الآجلة. ${outstanding(db, sellerId) ? `بقي عليك ${usd(outstanding(db, sellerId))}.` : 'لم يبقَ عليك شيء.'}`, '#/credit', now);
   return pay;
 }
 // نقدًا في المركز أو من الكفيل
@@ -138,7 +146,7 @@ export function cashPay(db, user, userId, b, now) {
     d.moveFunds(db, fundId(db), 'USD', amount, 'credit_cash', `credit-cash:${idem}`, now);
     const r = allocate(db, userId, amount, src, `cash:${idem}`, now);
     d.audit(db, user, 'credit.cash', 'user', userId, { amount, src }, now);
-    d.notify(db, userId, 'سُجّل سدادك', `استلم المركز ${usd(amount)}${src === 'guarantor' ? ' من كفيلك' : ''} سدادًا لعلفك الآجل.`, '#/credit', now);
+    d.notify(db, userId, 'سُجّل سدادك', `استلم المركز ${usd(amount)}${src === 'guarantor' ? ' من كفيلك' : ''} سدادًا لمشترياتك الآجلة.`, '#/credit', now);
     return { ok: true, ...r };
   });
 }
@@ -148,7 +156,7 @@ export function runCredit(db, now) {
     run(db, 'UPDATE credit_buys SET overdue_notified=1 WHERE id=?', b.id);
     run(db, "UPDATE credit_lines SET status='frozen', frozen_reason='overdue' WHERE user_id=? AND status='active'", b.user_id);
     const l = one(db, 'SELECT * FROM credit_lines WHERE user_id=?', b.user_id), u = one(db, 'SELECT name FROM users WHERE id=?', b.user_id);
-    d.notify(db, b.user_id, 'حلّ موعد علفك الآجل', `${b.label}: بقي ${usd(b.credit_price - b.paid)}. توقف الشراء بالأجل حتى السداد، بلا أي غرامة. سدّد نقدًا في المركز أو من ثمن بيعك.`, '#/credit', now);
+    d.notify(db, b.user_id, 'حلّ موعد مشترياتك الآجلة', `${b.label}: بقي ${usd(b.credit_price - b.paid)}. توقف الشراء بالأجل حتى السداد، بلا أي غرامة. سدّد نقدًا في المركز أو من ثمن بيعك.`, '#/credit', now);
     for (const s of all(db, "SELECT id FROM users WHERE role IN ('admin','accountant')")) d.notify(db, s.id, 'أجل متأخر', `${u.name}: ${usd(b.credit_price - b.paid)} حلّ موعدها.${l?.guarantor_name ? ` الكفيل: ${l.guarantor_name}.` : ''}`, '#/credit', now);
   }
 }
