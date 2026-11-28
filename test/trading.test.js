@@ -101,3 +101,19 @@ test('الاستثمار الشهري: خطة زيت الزيتون تشتري �
   assert.equal(owned(27, oppId('SH-2611-03')), grain, 'لا يشتري في غير الزيت');
   assert.equal((await api(u, 'GET', '/api/invest-plans')).data.find((x) => x.id === p.id).kind_name, 'زيت الزيتون');
 });
+
+test('سوق الحصص: عرض جديد يصل إشعارًا لمن يتابع الفرصة ومن يملك فيها، لا للبائع', async () => {
+  const id = oppId('GN-2611-06');
+  const holders = db.prepare("SELECT DISTINCT user_id u FROM reservations WHERE opportunity_id=? AND status='confirmed'").all(id).map((x) => x.u);
+  const seller = holders[0], other = holders.find((u) => u !== seller);
+  const watcher = db.prepare('SELECT user_id u FROM opp_watch WHERE opportunity_id=?').all(id).map((x) => x.u).find((u) => u !== seller);
+  const count = (u) => db.prepare("SELECT COUNT(*) n FROM notifications WHERE user_id=? AND title LIKE 'عرض حصص جديد:%'").get(u).n;
+  const before = [seller, other, watcher].map(count);
+  const r = await api(await login(seller), 'POST', `/api/opportunities/${id}/listings`, { shares: 1, price: 120_00 });
+  assert.ok(r.ok, JSON.stringify(r));
+  assert.equal(count(seller), before[0], 'البائع لا يصله إشعار');
+  assert.equal(count(other), before[1] + 1, 'مالك آخر يصله');
+  if (watcher) assert.equal(count(watcher), before[2] + (watcher === other ? 1 : 1));
+  const n = db.prepare("SELECT * FROM notifications WHERE user_id=? AND title LIKE 'عرض حصص جديد:%' ORDER BY id DESC").get(other);
+  assert.match(n.body, /1 حصة بسعر/); assert.equal(n.link, `#/opps/${id}`);
+});

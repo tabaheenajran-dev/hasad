@@ -1949,7 +1949,12 @@ export function listShares(db, user, oppId, d, now) {
     need(d.shares <= ownedShares(db, user.id, oppId) - listedShares(db, user.id, oppId), 'INVALID', 'لا تملك هذا العدد من الحصص غير المعروضة');
     const id = Number(run(db, 'INSERT INTO share_listings (opportunity_id,seller_id,shares,remaining,price,created_at) VALUES (?,?,?,?,?,?)', oppId, user.id, d.shares, d.shares, d.price, now).lastInsertRowid);
     audit(db, user, 'share.list', 'share_listing', id, { shares: d.shares, price: d.price }, now);
-    return { id };
+    // إشعار فوري لمن يتابع الفرصة ولمن يملك فيها حصصًا، ما عدا البائع
+    const to = all(db, `SELECT user_id FROM opp_watch WHERE opportunity_id=? UNION SELECT user_id FROM reservations WHERE opportunity_id=? AND status='confirmed'`, oppId, oppId)
+      .map((r) => r.user_id).filter((u) => u !== user.id);
+    const body = `${d.shares} حصة بسعر ${moneyText(db, d.price, o.currency)} للحصة (سعر الاشتراك كان ${moneyText(db, o.share_price, o.currency)}). اشترِ من تبويب «اشترِ من مشارك».`;
+    for (const u of to) notify(db, u, `عرض حصص جديد: ${o.title}`, body, `#/opps/${oppId}`, now);
+    return { id, notified: to.length };
   });
 }
 export function cancelListing(db, user, id, now) {
