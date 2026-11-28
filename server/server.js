@@ -10,6 +10,7 @@ import * as d from './domain.js';
 import { seed } from './seed.js';
 import { videoSeconds } from './video.js';
 import { makeCodeSender } from './otp.js';
+import { ASSISTANT_SCHEMA, assistantConfig, assistantReply, requestHuman, supportTickets, closeTicket } from './assistant.js';
 import { spawn, spawnSync } from 'node:child_process';
 import { renameSync } from 'node:fs';
 // ضغط الفيديو بعد الرفع: يعمل إن وُجد ffmpeg على الخادم (أو حُدد مساره في HASAD_FFMPEG)، وإلا يُحفظ الملف كما رُفع
@@ -26,7 +27,10 @@ const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(ROOT, '..', 'public');
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.json': 'application/json', '.ttf': 'font/ttf', '.woff2': 'font/woff2', '.webp': 'image/webp', '.png': 'image/png', '.webmanifest': 'application/manifest+json; charset=utf-8' };
 
-export function createApp(db, { clock = () => Date.now(), uploads = process.env.HASAD_UPLOADS || path.join(ROOT, '..', 'uploads'), codes = makeCodeSender() } = {}) {
+export function createApp(db, { clock = () => Date.now(), uploads = process.env.HASAD_UPLOADS || path.join(ROOT, '..', 'uploads'), codes = makeCodeSender(), assistant = assistantConfig(), aiFetch = (...a) => fetch(...a) } = {}) {
+  db.exec(ASSISTANT_SCHEMA);
+  // عنوان الزائر: من Caddy أمام التطبيق، وإلا من الاتصال نفسه
+  const clientIp = (req) => String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket.remoteAddress || '';
   const q = (sql, ...p) => db.prepare(sql).all(...p);
   const g = (sql, ...p) => db.prepare(sql).get(...p);
   const DEMO = process.env.HASAD_MODE !== 'live'; // الوضع الحقيقي يُفعَّل صراحةً، ويُغلق فيه الدخول التجريبي
@@ -241,6 +245,12 @@ export function createApp(db, { clock = () => Date.now(), uploads = process.env.
         .map((o) => (o.status === 'delivered' || o.arrived_at == null ? o : { ...o, boarding_due: d.boardingFor(db, o, { category: o.category, price_basis: o.price_basis, quantity_milli: o.lot_milli }, now) }));
     }],
     ['POST', /^\/api\/orders\/(\d+)\/weight$/, ({ user, m, b, now }) => d.recordOrderWeight(db, user, +m[1], b.weight_milli, now)],
+    // مساعد خدمة العملاء (Claude): يجيب ويدلّ، ويحوّل للموظفين
+    ['GET', /^\/api\/assistant$/, () => ({ enabled: !!assistant.key })],
+    ['POST', /^\/api\/assistant$/, ({ req, user, b, now }) => assistantReply(db, { user, conv: b.conv, text: b.text, ip: clientIp(req), now, demo: DEMO, cfg: assistant, fetchImpl: aiFetch })],
+    ['POST', /^\/api\/assistant\/human$/, ({ user, b, now }) => requestHuman(db, { user, conv: b.conv, contact: b.contact, now })],
+    ['GET', /^\/api\/support$/, ({ user }) => supportTickets(db, user)],
+    ['POST', /^\/api\/support\/(\d+)\/done$/, ({ user, m, now }) => closeTicket(db, user, +m[1], now)],
     ['GET', /^\/api\/ticker$/, () => d.marketTicker(db)], // شريط البورصة: عام للزوار
     ['GET', /^\/api\/market\/commission$/, ({ user }) => { // النسبة المخفية لا تُرسل لغير الموظفين
       const visible = d.marketCommissionVisible(db), staff = !!user && ['admin', 'ops', 'warehouse', 'accountant'].includes(user.role);

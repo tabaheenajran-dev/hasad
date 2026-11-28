@@ -378,3 +378,34 @@ body.site .sec{width:100%;max-width:1240px;box-sizing:border-box;margin:48px aut
 @keyframes tkr{from{transform:translateX(0)}to{transform:translateX(50%)}}
 @media (prefers-reduced-motion: reduce){.tkr-track{animation:none}.tkr-view{overflow-x:auto}}
 @media print{.mticker{display:none!important}}
+
+/* ───── مساعد البيزار: زر عائم ونافذة محادثة ───── */
+.bzc-fab{position:fixed;z-index:30;inset-inline-start:auto;inset-inline-end:20px;bottom:20px;display:flex;align-items:center;gap:8px;min-height:48px;padding:0 18px 0 16px;border:0;border-radius:999px;background:var(--pine);color:#fff;font:inherit;font-weight:700;font-size:14.5px;box-shadow:0 6px 20px #142a2140;cursor:pointer}
+.bzc-fab .ic{width:20px;height:20px;color:var(--lime)}.bzc-fab:hover{background:var(--pine-2)}.bzc-fab:focus-visible{outline:3px solid var(--lime);outline-offset:2px}
+body.bzc-open .bzc-fab{display:none}
+.bzc{position:fixed;z-index:31;inset-inline-end:20px;bottom:20px;width:min(390px,calc(100vw - 32px));height:min(600px,calc(100vh - 40px));display:flex;flex-direction:column;background:#fff;border:1px solid var(--line);border-radius:20px;box-shadow:0 18px 50px #142a2140;overflow:hidden}
+.bzc[hidden]{display:none}
+.bzc-h{display:flex;align-items:center;gap:6px;padding:12px 14px;background:var(--pine);color:#fff}.bzc-h>div{flex:1;display:grid;line-height:1.4}.bzc-h small{color:#b9cdbf;font-size:12px}
+.bzc-x{width:34px;height:34px;border:0;border-radius:10px;background:#ffffff14;color:#fff;font-size:20px;line-height:1;cursor:pointer}.bzc-x:hover{background:#ffffff26}
+.bzc-log{flex:1;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:8px;background:var(--bg)}
+.bzc-log.static{max-height:360px;margin-top:8px;border-radius:12px}
+.bzm{max-width:86%;padding:9px 12px;border-radius:14px;font-size:14.5px;line-height:1.75;overflow-wrap:anywhere}
+.bzm.user{align-self:flex-start;background:var(--green);color:#fff;border-end-start-radius:4px}
+.bzm.assistant{align-self:flex-end;background:#fff;border:1px solid var(--line);border-end-end-radius:4px}
+.bzm a{font-weight:700;text-decoration:underline;direction:ltr;unicode-bidi:isolate}
+.bzm.typing{display:flex;gap:4px}.bzm.typing i{width:7px;height:7px;border-radius:50%;background:var(--muted);animation:bzdot 1s infinite}.bzm.typing i:nth-child(2){animation-delay:.15s}.bzm.typing i:nth-child(3){animation-delay:.3s}
+@keyframes bzdot{0%,80%,100%{opacity:.25}40%{opacity:1}}
+@media (prefers-reduced-motion: reduce){.bzm.typing i{animation:none;opacity:.6}}
+.bzc-sug{display:flex;flex-wrap:wrap;gap:6px;padding:8px 12px 0;background:var(--bg)}.bzc-sug[hidden]{display:none}.bzc-sug .chip{min-height:34px;font-size:13px}
+.bzc-f,.bzc-human{display:flex;gap:8px;padding:10px 12px;border-top:1px solid var(--line)}.bzc-human[hidden]{display:none}
+.bzc-f input,.bzc-human input{flex:1;min-width:0}
+.bzc-staff{border:0;background:none;color:var(--green);font:inherit;font-size:13.5px;font-weight:700;padding:2px 12px 0;cursor:pointer;align-self:flex-start;text-decoration:underline}
+.bzc-note{margin:0;padding:2px 12px 10px;font-size:11.5px;color:var(--muted)}
+@media (max-width:860px){
+  .bzc-fab{bottom:calc(66px + env(safe-area-inset-bottom,0px));inset-inline-end:12px;min-height:44px;padding:0 14px}
+  .bzc{inset:0;width:auto;height:auto;border-radius:0;border:0}
+  body.bzc-open{overflow:hidden}
+}
+body.site .bzc-fab{bottom:24px}
+@media print{.bzc-fab,.bzc{display:none!important}}
+.sticket .ssum{margin:8px 0 0;font-size:15px}.sticket.done{opacity:.75}

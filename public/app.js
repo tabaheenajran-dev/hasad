@@ -119,7 +119,7 @@ const phone = matchMedia('(max-width: 860px)'); // صفحة الإدارة لل�
 phone.addEventListener('change', () => { if ((location.hash || '') === '#/admin') route(); });
 const NAV = [
   ['السوق', [['#/', 'الرئيسية', 'home'], ['#/auctions', 'السوق والمزادات', 'gavel'], ['#/livestock', 'المواشي', 'sheep'], ['#/oil', 'زيت الزيتون', 'oil'], ['#/opps', 'فرص الحصص', 'shares'], ['#/mine', 'حصصي', 'slip'], ['#/requests', 'طلبات الشراء', 'slip'], ['#/urgent', 'بيع مستعجل', 'truck'], ['#/feed', 'مراكز العلف والحبوب', 'feed'], ['#/prices', 'نشرة الأسعار', 'chart'], ]],
-  ['التشغيل', [['#/supply', 'توريد المنصة', 'truck'], ['#/ops', 'أكمل الشحنة', 'board'], ['#/make', 'التصنيع والتعبئة', 'factory'], ['#/admin', 'الإدارة والتسويات', 'shield']], true],
+  ['التشغيل', [['#/supply', 'توريد المنصة', 'truck'], ['#/ops', 'أكمل الشحنة', 'board'], ['#/make', 'التصنيع والتعبئة', 'factory'], ['#/admin', 'الإدارة والتسويات', 'shield'], ['#/support', 'خدمة العملاء', 'slip']], true],
   ['تعرّف', [['#/site', 'موقع المنصة', 'home'], ['#/scenario', 'سيناريو التطبيق', 'route'], ['#/staff', 'دخول الموظفين', 'shield']]],
 ];
 function chrome() {
@@ -1160,6 +1160,23 @@ V.admin = async () => {
 const needLogin = (msg = 'هذه الصفحة تحتاج تسجيل الدخول') => `<div class="card empty">${msg}<br><span class="small">${phone.matches ? '<a href="#/register">سجّل حسابًا</a>، أو جرّب حسابًا تجريبيًا من <a href="#/more">المزيد</a>.' : 'اختر مستخدمًا تجريبيًا من القائمة أعلى الصفحة.'}</span></div>`;
 
 // ───────── التوجيه ─────────
+
+// ───────── خدمة العملاء: ما حوّله المساعد أو طلبه العميل، للمدير ومسؤول التشغيل ─────────
+V.support = async () => {
+  if (!can('admin', 'ops')) return `<div class="card empty">هذه الصفحة لموظفي الإدارة والتشغيل.</div>`;
+  const ts = await api('GET', '/api/support');
+  const open = ts.filter((t) => t.status === 'open');
+  const card = (t) => `<article class="card sticket ${t.status}">
+    <div class="head"><div><b>طلب رقم ${t.id}</b> <span class="tag ${t.status === 'open' ? 'warn' : 'ok'}">${t.status === 'open' ? 'بانتظار موظف' : 'تمّ'}</span>
+      <div class="small">${dt(t.created_at)}${t.name ? `، ${esc(t.name)}` : ''}${t.phone ? ` <span dir="ltr" class="num">${esc(t.phone)}</span>` : ''}${t.user_id ? '' : '، زائر'}</div></div>
+      ${t.status === 'open' ? `<button type="button" class="btn sm" data-act="supportDone" data-id="${t.id}">تمّ التواصل</button>` : ''}</div>
+    <p class="ssum">${esc(t.summary)}</p>
+    ${t.messages.length ? `<details><summary>المحادثة (${t.messages.length})</summary><div class="bzc-log static">${t.messages.map((m) => `<div class="bzm ${m.role}">${chatHtml(m.content)}</div>`).join('')}</div></details>` : ''}
+  </article>`;
+  return `<div class="head"><div><h1 class="title">خدمة العملاء</h1><p class="small">ما حوّله «مساعد البيزار» أو طلب فيه العميل موظفًا. ${open.length ? `${open.length} بانتظار التواصل.` : 'لا طلبات مفتوحة.'}</p></div></div>
+    ${ts.length ? ts.map(card).join('') : '<div class="card empty">لا طلبات بعد. حين يحوّل المساعد عميلًا يصلك إشعار.</div>'}`;
+};
+
 async function route() {
   const h = (location.hash || '#/').slice(1);
   const m = (re) => re.exec(h);
@@ -1196,6 +1213,7 @@ async function route() {
   else if (h.startsWith('/pay/')) view = V.pay(+h.slice(5));
   else if (h === '/more') view = V.more();
   else if (h === '/prices') view = V.prices();
+  else if (h === '/support') view = V.support();
   else if (h === '/account') view = V.account();
   else if (h === '/account/listings') view = V.myListings();
   else if (h === '/account/profile') view = V.profile();
@@ -1346,6 +1364,7 @@ const FORMS = {
 document.addEventListener('submit', (e) => { const f = e.target.closest('form[data-form]'); if (!f) return; e.preventDefault(); FORMS[f.dataset.form]?.(f); });
 
 const ACTS = {
+  supportDone: (id) => run(() => api('POST', `/api/support/${id}/done`), 'أُغلق الطلب.').then(route),
   bulCat: (k) => { S.bulCat = k; route(); },
   bulMarket: (k) => { S.bulMarket = +k; S.bulCat = 'all'; route(); },
   siteM: (k) => { S.siteM = +k; route(); },
@@ -1423,7 +1442,74 @@ async function loadTicker() {
   } catch { /* بلا اتصال: يبقى آخر شريط */ }
 }
 setInterval(loadTicker, 60_000);
-async function boot() { try { S.users = await api('GET', '/api/demo-users'); await refreshMe(); S.authInfo = await api('GET', '/api/auth/channel'); } catch { S.users ||= []; } await route(); loadTicker(); }
+
+// ───────── مساعد البيزار: خدمة العملاء بالذكاء الاصطناعي (Claude عبر الخادم) ─────────
+const chatHtml = (t) => esc(t).replace(/(#\/[a-z0-9/-]+)/gi, '<a href="$1" data-chatlink>$1</a>').replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/\n/g, '<br>');
+const CHAT = { on: false, busy: false, msgs: [] };
+const store = { get: (k) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} }, del: (k) => { try { localStorage.removeItem(k); } catch {} } };
+function chatConv() { let c = CHAT.conv || store.get('bz-conv'); if (!c) { c = uuid().replace(/[^A-Za-z0-9-]/g, ''); store.set('bz-conv', c); } return (CHAT.conv = c); }
+const CHAT_SUG = ['كم سعر الخروف اليوم؟', 'كيف أبيع زيت الزيتون؟', 'وين وصل طلبي؟', 'كيف يصير الاستلام من المركز؟'];
+function chatRender() {
+  const log = $('#bzc-log'); if (!log) return;
+  log.innerHTML = (CHAT.msgs.length ? '' : `<div class="bzm assistant">أهلًا بك في البيزار. اسألني عن الأسعار، أو العروض، أو طريقة البيع والشراء، أو حالة طلبك.</div>`)
+    + CHAT.msgs.map((m) => `<div class="bzm ${m.role}">${m.role === 'user' ? esc(m.text).replace(/\n/g, '<br>') : chatHtml(m.text)}</div>`).join('')
+    + (CHAT.busy ? '<div class="bzm assistant typing" aria-label="يكتب"><i></i><i></i><i></i></div>' : '');
+  $('#bzc-sug').hidden = CHAT.msgs.length > 0;
+  log.scrollTop = log.scrollHeight;
+}
+function chatSave() { store.set('bz-msgs', JSON.stringify(CHAT.msgs.slice(-30))); }
+async function chatSend(text) {
+  text = text.trim(); if (!text || CHAT.busy) return;
+  CHAT.msgs.push({ role: 'user', text }); CHAT.busy = true; chatRender();
+  try { const r = await api('POST', '/api/assistant', { conv: chatConv(), text }); CHAT.msgs.push({ role: 'assistant', text: r.reply }); }
+  catch (e) { CHAT.msgs.push({ role: 'assistant', text: e.code === 'FORBIDDEN' ? 'بدأت محادثة جديدة، أعد سؤالك.' : e.message }); if (e.code === 'FORBIDDEN') chatReset(true); }
+  CHAT.busy = false; chatSave(); chatRender();
+}
+function chatReset(keep) { CHAT.conv = null; store.del('bz-conv'); if (!keep) { CHAT.msgs = []; store.del('bz-msgs'); } chatRender(); }
+function chatOpen(on) {
+  const p = $('#bzc'); p.hidden = !on; $('#bzc-fab').setAttribute('aria-expanded', on);
+  document.body.classList.toggle('bzc-open', on);
+  if (on) { chatRender(); setTimeout(() => $('#bzc-q')?.focus(), 50); }
+}
+async function chatInit() {
+  try { CHAT.on = (await api('GET', '/api/assistant')).enabled; } catch { CHAT.on = false; }
+  if (!CHAT.on || $('#bzc-fab')) return;
+  try { CHAT.msgs = JSON.parse(store.get('bz-msgs') || '[]'); } catch { CHAT.msgs = []; }
+  document.body.insertAdjacentHTML('beforeend', `<button type="button" id="bzc-fab" class="bzc-fab" aria-controls="bzc" aria-expanded="false">${ic('slip')}<span>اسأل البيزار</span></button>
+  <section id="bzc" class="bzc" role="dialog" aria-label="مساعد البيزار" hidden>
+    <header class="bzc-h"><div><b>مساعد البيزار</b><small>يرد فورًا، ويحوّلك لموظف عند الحاجة</small></div>
+      <button type="button" class="bzc-x" data-chat="new" title="محادثة جديدة" aria-label="محادثة جديدة">+</button><button type="button" class="bzc-x" data-chat="close" aria-label="إغلاق">×</button></header>
+    <div class="bzc-log" id="bzc-log" aria-live="polite"></div>
+    <div class="bzc-sug" id="bzc-sug">${CHAT_SUG.map((q) => `<button type="button" class="chip" data-chat="ask">${esc(q)}</button>`).join('')}</div>
+    <form class="bzc-f" id="bzc-f"><input id="bzc-q" name="q" maxlength="1000" autocomplete="off" placeholder="اكتب سؤالك هنا" aria-label="سؤالك"><button class="btn" type="submit">أرسل</button></form>
+    <form class="bzc-human" id="bzc-human" hidden><input name="contact" maxlength="120" placeholder="اسمك ورقم جوالك" aria-label="اسمك ورقم جوالك" required><button class="btn sm" type="submit">أرسل للموظف</button></form>
+    <button type="button" class="bzc-staff" data-chat="human">كلّم موظفًا</button>
+    <p class="bzc-note">مساعد آلي قد يخطئ. لا يبيع ولا يشتري عنك، ولا تكتب له كلمات مرور.</p>
+  </section>`);
+  $('#bzc-fab').addEventListener('click', () => chatOpen($('#bzc').hidden));
+  $('#bzc-f').addEventListener('submit', (e) => { e.preventDefault(); const q = $('#bzc-q'); const t = q.value; q.value = ''; chatSend(t); });
+  $('#bzc-human').addEventListener('submit', (e) => { e.preventDefault(); chatHuman(e.target.contact.value); });
+  $('#bzc').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-chat]'), a = e.target.closest('a[data-chatlink]');
+    if (a && phone.matches) chatOpen(false);
+    if (!b) return;
+    if (b.dataset.chat === 'close') chatOpen(false);
+    else if (b.dataset.chat === 'new') chatReset();
+    else if (b.dataset.chat === 'ask') chatSend(b.textContent);
+    else if (b.dataset.chat === 'human') { if (S.me) chatHuman(); else { $('#bzc-human').hidden = false; $('#bzc-human').contact.focus(); } }
+  });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#bzc').hidden) chatOpen(false); });
+}
+async function chatHuman(contact) {
+  try {
+    const r = await api('POST', '/api/assistant/human', { conv: chatConv(), contact });
+    CHAT.msgs.push({ role: 'assistant', text: `وصل طلبك لفريق البيزار (رقم ${r.ticket}). يتواصلون معك قريبًا${S.me ? '، ويصلك إشعار في #/notifications' : ' على الرقم الذي كتبته'}.` });
+    $('#bzc-human').hidden = true;
+  } catch (e) { CHAT.msgs.push({ role: 'assistant', text: e.message }); }
+  chatSave(); chatRender();
+}
+
+async function boot() { try { S.users = await api('GET', '/api/demo-users'); await refreshMe(); S.authInfo = await api('GET', '/api/auth/channel'); } catch { S.users ||= []; } await route(); loadTicker(); chatInit(); }
 boot();
 
 // ───────── تطبيق الجوال: التثبيت من المتصفح والعمل عند انقطاع الاتصال ─────────
