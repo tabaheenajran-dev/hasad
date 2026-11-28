@@ -323,3 +323,4 @@ details summary{cursor:pointer}
 
 /* المبلغ بالدولار تحت سعره بالليرة */
 .usd{display:inline-block;margin-inline-start:6px;font-size:.72em;font-weight:500;color:var(--muted);white-space:nowrap}
+.phero .pgov{display:block;font-size:13px;font-weight:500;color:#dbefa9}

@@ -393,7 +393,8 @@ CREATE TABLE IF NOT EXISTS fx_rates (
 -- نشرة الأسعار اليومية: أسواق، وأصناف بأسعار الليرة السورية تحدّثها الإدارة، وسجل لكل تغيير
 CREATE TABLE IF NOT EXISTS bulletin_markets (
   id INTEGER PRIMARY KEY,
-  name TEXT NOT NULL UNIQUE,
+  name TEXT NOT NULL,                     -- الاسم يتكرر في محافظتين، ولا يتكرر في المحافظة نفسها
+  governorate TEXT,                       -- محافظة السوق: تظهر مع اسمه في النشرة والشريط
   sort INTEGER NOT NULL DEFAULT 0,
   active INTEGER NOT NULL DEFAULT 1,
   created_at INTEGER NOT NULL
@@ -453,6 +454,9 @@ export function openDb(path = ':memory:') {
   db.exec(SCHEMA);
   // زيت الزيتون في طلبات الشراء (بالتنكة) وفي نشرة الأسعار، لقواعد أُنشئت قبل ذلك
   widenChecks(db, 'requests', [["CHECK (category IN ('grain','feed','livestock','meat'))", "CHECK (category IN ('grain','feed','livestock','meat','oil'))"], ["CHECK (unit IN ('head','carcass','bag','ton'))", "CHECK (unit IN ('head','carcass','bag','ton','tin'))"]]);
+  widenChecks(db, 'bulletin_markets', [['name TEXT NOT NULL UNIQUE,', 'name TEXT NOT NULL,']]);
+  if (!db.prepare('PRAGMA table_info(bulletin_markets)').all().some((c) => c.name === 'governorate')) db.exec('ALTER TABLE bulletin_markets ADD COLUMN governorate TEXT');
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS bulletin_market_name_gov ON bulletin_markets(name, governorate)');
   widenChecks(db, 'bulletin_items', [["CHECK (category IN ('livestock','feed','grain','other'))", "CHECK (category IN ('livestock','feed','grain','oil','other'))"]]);
   if (!db.prepare('PRAGMA table_info(requests)').all().some((c) => c.name === 'oil_grade')) db.exec('ALTER TABLE requests ADD COLUMN oil_grade TEXT');
   if (!db.prepare('PRAGMA table_info(requests)').all().some((c) => c.name === 'oil_age')) db.exec('ALTER TABLE requests ADD COLUMN oil_age TEXT');

@@ -332,7 +332,7 @@ export const BULLETIN_CATS = { livestock: 'مواشٍ', feed: 'أعلاف', grai
 const cleanName = (s, max = 60) => (typeof s === 'string' ? s.trim().replace(/\s+/g, ' ') : '');
 const pctBps = (p, q) => (q ? Math.round(((p - q) * 10000) / q) : null); // التغير بنقاط الأساس (1% = 100)
 export function bulletin(db, { all: withHidden = false } = {}) {
-  const markets = all(db, `SELECT id, name, sort, active FROM bulletin_markets ${withHidden ? '' : 'WHERE active=1'} ORDER BY sort, id`);
+  const markets = all(db, `SELECT id, name, governorate, sort, active FROM bulletin_markets ${withHidden ? '' : 'WHERE active=1'} ORDER BY sort, id`);
   const items = all(db, `SELECT i.*, u.name AS by_name FROM bulletin_items i LEFT JOIN users u ON u.id = i.updated_by ${withHidden ? '' : 'WHERE i.active=1'} ORDER BY i.sort, i.id`);
   let updated = null;
   const out = markets.map((m) => {
@@ -346,18 +346,19 @@ export function bulletin(db, { all: withHidden = false } = {}) {
     // مؤشر السوق: متوسط (السعر ÷ أول سعر) × 100 لأصنافه، وتغيره متوسط تغير الأصناف التي لها سعر سابق
     const index = live.length ? Math.round((live.reduce((s, i) => s + i.price / base.get(i.id), 0) / live.length) * 10000) / 100 : null;
     const ch = live.filter((i) => i.change_bps != null);
-    return { id: m.id, name: m.name, active: !!m.active, items: its, index, change_bps: ch.length ? Math.round(ch.reduce((s, i) => s + i.change_bps, 0) / ch.length) : null };
+    return { id: m.id, name: m.name, governorate: m.governorate, active: !!m.active, items: its, index, change_bps: ch.length ? Math.round(ch.reduce((s, i) => s + i.change_bps, 0) / ch.length) : null };
   });
-  return { markets: out, updated_at: updated, fx: fxRate(db) };
+  return { markets: out, governorates: GOVERNORATES, updated_at: updated, fx: fxRate(db) };
 }
-export function addBulletinMarket(db, actor, name, now) {
+export function addBulletinMarket(db, actor, name, now, governorate) {
   requireRole(actor, 'manage');
   const n = cleanName(name);
   need(n.length >= 2 && n.length <= 60, 'INVALID', 'اكتب اسم السوق (حرفان على الأقل).');
-  need(!one(db, 'SELECT 1 FROM bulletin_markets WHERE name=?', n), 'DUPLICATE', 'هذا السوق موجود.');
+  need(GOVERNORATES.includes(governorate), 'INVALID', 'اختر محافظة السوق.');
+  need(!one(db, 'SELECT 1 FROM bulletin_markets WHERE name=? AND governorate=?', n, governorate), 'DUPLICATE', 'هذا السوق موجود في هذه المحافظة.');
   const sort = (one(db, 'SELECT MAX(sort) m FROM bulletin_markets')?.m ?? 0) + 1;
-  const id = Number(run(db, 'INSERT INTO bulletin_markets (name, sort, created_at) VALUES (?,?,?)', n, sort, now).lastInsertRowid);
-  audit(db, actor, 'bulletin.market.add', 'bulletin_markets', id, { name: n }, now);
+  const id = Number(run(db, 'INSERT INTO bulletin_markets (name, governorate, sort, created_at) VALUES (?,?,?,?)', n, governorate, sort, now).lastInsertRowid);
+  audit(db, actor, 'bulletin.market.add', 'bulletin_markets', id, { name: n, governorate }, now);
   return { id };
 }
 export function editBulletinMarket(db, actor, id, b, now) {
@@ -367,8 +368,14 @@ export function editBulletinMarket(db, actor, id, b, now) {
   if (b.name != null) {
     const n = cleanName(b.name);
     need(n.length >= 2 && n.length <= 60, 'INVALID', 'اكتب اسم السوق (حرفان على الأقل).');
-    need(!one(db, 'SELECT 1 FROM bulletin_markets WHERE name=? AND id<>?', n, id), 'DUPLICATE', 'هذا السوق موجود.');
+    need(!one(db, 'SELECT 1 FROM bulletin_markets WHERE name=? AND governorate IS ? AND id<>?', n, b.governorate ?? m.governorate, id), 'DUPLICATE', 'هذا السوق موجود في هذه المحافظة.');
     run(db, 'UPDATE bulletin_markets SET name=? WHERE id=?', n, id);
+  }
+  if (b.governorate != null) {
+    need(GOVERNORATES.includes(b.governorate), 'INVALID', 'اختر محافظة السوق.');
+    const n = b.name != null ? cleanName(b.name) : m.name;
+    need(!one(db, 'SELECT 1 FROM bulletin_markets WHERE name=? AND governorate=? AND id<>?', n, b.governorate, id), 'DUPLICATE', 'هذا السوق موجود في هذه المحافظة.');
+    run(db, 'UPDATE bulletin_markets SET governorate=? WHERE id=?', b.governorate, id);
   }
   if (typeof b.active === 'boolean') run(db, 'UPDATE bulletin_markets SET active=? WHERE id=?', b.active ? 1 : 0, id);
   audit(db, actor, 'bulletin.market.edit', 'bulletin_markets', id, b, now);

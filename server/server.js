@@ -254,7 +254,7 @@ export function createApp(db, { clock = () => Date.now(), uploads = process.env.
     ['GET', /^\/api\/bulletin$/, () => d.bulletin(db)],
     ['GET', /^\/api\/bulletin\/items\/(\d+)\/history$/, ({ m }) => d.bulletinHistory(db, +m[1])],
     ['GET', /^\/api\/admin\/bulletin$/, ({ user }) => { d.requireRole(user, 'manage'); return d.bulletin(db, { all: true }); }],
-    ['POST', /^\/api\/admin\/bulletin\/markets$/, ({ user, b, now }) => d.addBulletinMarket(db, user, b.name, now)],
+    ['POST', /^\/api\/admin\/bulletin\/markets$/, ({ user, b, now }) => d.addBulletinMarket(db, user, b.name, now, b.governorate)],
     ['POST', /^\/api\/admin\/bulletin\/markets\/(\d+)$/, ({ user, m, b, now }) => d.editBulletinMarket(db, user, +m[1], b, now)],
     ['POST', /^\/api\/admin\/bulletin\/items$/, ({ user, b, now }) => d.addBulletinItem(db, user, b, now)],
     ['POST', /^\/api\/admin\/bulletin\/items\/(\d+)$/, ({ user, m, b, now }) => d.editBulletinItem(db, user, +m[1], b, now)],

@@ -208,7 +208,7 @@ function ticker() {
   const el = $('#ticker'), b = S.bul;
   const ms = b ? b.markets.filter((m) => m.items.length) : [];
   if (!ms.length || (location.hash || '').startsWith('#/print')) { el.hidden = true; return; }
-  const seg = ms.map((m) => `<span class="tm">${esc(m.name)}${m.index != null ? ` <b class="num">${m.index.toFixed(2)}</b>` : ''}</span>` + m.items.map((i) => `<span class="ti"><span class="tn">${esc(i.name)}</span><span class="tp"><b class="num">${nf.format(i.price)}</b><small>ل.س/${esc(i.unit)}</small></span>${chg(i.change_bps, false, true)}</span>`).join('')).join('');
+  const seg = ms.map((m) => `<span class="tm">${esc(mName(m))}${m.index != null ? ` <b class="num">${m.index.toFixed(2)}</b>` : ''}</span>` + m.items.map((i) => `<span class="ti"><span class="tn">${esc(i.name)}</span><span class="tp"><b class="num">${nf.format(i.price)}</b><small>ل.س/${esc(i.unit)}</small></span>${chg(i.change_bps, false, true)}</span>`).join('')).join('');
   const sig = JSON.stringify(ms.map((m) => [m.index, m.items.map((i) => i.price)]));
   if (el.dataset.sig === sig && !el.hidden) return; // لا يعيد الحركة من البداية مع كل تنقل
   el.dataset.sig = sig;
@@ -217,15 +217,19 @@ function ticker() {
   el.hidden = false;
 }
 setInterval(async () => { try { S.bul = await api('GET', '/api/bulletin'); ticker(); } catch {} }, 5 * 60 * 1000); // يتحدث كل 5 دقائق
-const bulShare = (m) => `نشرة أسعار ${m.name}\n${S.bul?.updated_at ? dt(S.bul.updated_at) : ''}\n${[['livestock', 'المواشي'], ['feed', 'الأعلاف'], ['grain', 'الحبوب'], ['oil', 'زيت الزيتون'], ['other', 'أخرى']].map(([k, t]) => { const xs = m.items.filter((i) => i.category === k); return xs.length ? `\n${t}\n${xs.map((i) => `${i.name} (${i.unit}): ${nf.format(i.price)} ل.س${i.change_bps ? ` ${i.change_bps > 0 ? '▲' : '▼'} ${Math.abs(i.change_bps / 100).toFixed(2)}%` : ''}`).join('\n')}` : ''; }).join('\n')}\n\nحصاد البلد`;
+const mName = (m) => (m.governorate ? `${m.name}، ${m.governorate}` : m.name); // اسم السوق مع محافظته
+const bulShare = (m) => `نشرة أسعار ${mName(m)}\n${S.bul?.updated_at ? dt(S.bul.updated_at) : ''}\n${[['livestock', 'المواشي'], ['feed', 'الأعلاف'], ['grain', 'الحبوب'], ['oil', 'زيت الزيتون'], ['other', 'أخرى']].map(([k, t]) => { const xs = m.items.filter((i) => i.category === k); return xs.length ? `\n${t}\n${xs.map((i) => `${i.name} (${i.unit}): ${nf.format(i.price)} ل.س${i.change_bps ? ` ${i.change_bps > 0 ? '▲' : '▼'} ${Math.abs(i.change_bps / 100).toFixed(2)}%` : ''}`).join('\n')}` : ''; }).join('\n')}\n\nحصاد البلد`;
 V.prices = async () => {
   const b = S.bul = await api('GET', '/api/bulletin');
   const ms = b.markets.filter((m) => m.items.length);
   if (!ms.length) return `<div><h1 class="title">نشرة الأسعار</h1></div><div class="card empty">لم تُنشر أسعار بعد. تضعها إدارة حصاد البلد كل يوم.${can('admin', 'ops') ? ' <a href="#/admin" data-act="admTab" data-id="bulletin">أضف أول سوق</a>' : ''}</div>`;
-  const m = ms.find((x) => x.id === S.bulMarket) || ms[0], cat = S.bulCat || 'all';
+  const govs = [...new Set(ms.map((x) => x.governorate).filter(Boolean))], gov = govs.includes(S.bulGov) ? S.bulGov : 'all';
+  const inGov = ms.filter((x) => gov === 'all' || x.governorate === gov);
+  const m = inGov.find((x) => x.id === S.bulMarket) || inGov[0], cat = S.bulCat || 'all';
   const fxr = b.fx?.visible && b.fx?.rate ? b.fx.rate / 100 : null, demo = !!document.querySelector('.demo-bar');
   const h = m.items.find((i) => i.category === 'livestock') || m.items[0]; // الصنف المرجعي للسوق
-  const chips = ms.length > 1 ? `<div class="mchips">${ms.map((x) => `<button type="button" class="chip ${x.id === m.id ? 'on' : ''}" aria-pressed="${x.id === m.id}" data-act="bulMarket" data-id="${x.id}">${esc(x.name)}</button>`).join('')}</div>` : '';
+  const govChips = govs.length > 1 ? `<div class="mchips" aria-label="المحافظة">${[['all', 'كل المحافظات'], ...govs.map((g) => [g, g])].map(([k, t]) => `<button type="button" class="chip ${gov === k ? 'on' : ''}" aria-pressed="${gov === k}" data-act="bulGov" data-id="${esc(k)}">${esc(t)}</button>`).join('')}</div>` : '';
+  const chips = govChips + (inGov.length > 1 ? `<div class="mchips">${inGov.map((x) => `<button type="button" class="chip ${x.id === m.id ? 'on' : ''}" aria-pressed="${x.id === m.id}" data-act="bulMarket" data-id="${x.id}">${esc(govs.length > 1 && gov === 'all' ? mName(x) : x.name)}</button>`).join('')}</div>` : '');
   const CATS = [['all', 'الكل'], ['livestock', 'المواشي'], ['feed', 'الأعلاف'], ['grain', 'الحبوب'], ['oil', 'زيت الزيتون'], ['other', 'أخرى']].filter(([k]) => k === 'all' || m.items.some((i) => i.category === k));
   const seg = `<div class="mseg" role="tablist" aria-label="قسم النشرة" style="grid-template-columns:repeat(${CATS.length},minmax(0,1fr))">${CATS.map(([k, t]) => `<button type="button" role="tab" aria-selected="${k === cat}" class="${k === cat ? 'on' : ''}" data-act="bulCat" data-id="${k}">${t}</button>`).join('')}</div>`;
   const row = (i) => `<div class="pr"><div class="pn"><b>${esc(i.name)}</b><small>لكل ${esc(i.unit)}${i.prev_price && i.prev_price !== i.price ? `، كان <span class="num">${nf.format(i.prev_price)}</span>` : ''}</small></div><div class="ps">${spark(i.series, 84, 30, sparkColor(i.change_bps))}</div><div class="pv"><b><span class="num">${nf.format(i.price)}</span> ل.س</b>${fxr ? `<small class="num muted">≈ ${(i.price / fxr).toFixed(2)} $</small>` : ''}${chg(i.change_bps)}</div></div>`;
@@ -233,7 +237,7 @@ V.prices = async () => {
     .map(([k, t]) => { const rs = m.items.filter((i) => i.category === k && i !== h); return rs.length ? `<section class="sec"><h2>${t}</h2><div class="card plist">${rs.map(row).join('')}</div></section>` : ''; }).join('');
   const cmp = ms.map((x) => ({ m: x, i: x.items.find((y) => y.name === h.name) })).filter((c) => c.i);
   return `<div class="head"><div><h1 class="title">نشرة الأسعار</h1></div>${can('admin', 'ops') ? '<a class="btn sm ghost" href="#/admin" data-act="admTab" data-id="bulletin">حدّث النشرة</a>' : ''}</div>${chips}
-    <section class="phero"><div class="row between"><span class="pm">${esc(m.name)}</span>${demo ? '<span class="tag warn">أسعار تجريبية</span>' : ''}</div>
+    <section class="phero"><div class="row between"><span class="pm">${esc(m.name)}${m.governorate ? `<small class="pgov">محافظة ${esc(m.governorate)}</small>` : ''}</span>${demo ? '<span class="tag warn">أسعار تجريبية</span>' : ''}</div>
       <span class="pd">نشرة ${b.updated_at ? dt(b.updated_at) : ''}</span>
       <div class="ph"><div><span class="pl">${esc(h.name)}، لكل ${esc(h.unit)}</span><b class="pbig"><span class="num">${nf.format(h.price)}</span> <small>ل.س</small></b><span class="pr2">${h.prev_price && h.prev_price !== h.price ? `كان <span class="num">${nf.format(h.prev_price)}</span> ل.س` : 'لم يتغير عن النشرة السابقة'}${fxr ? ` · <span class="fxeq num">≈ ${(h.price / fxr).toFixed(2)} $</span>` : ''}</span></div>
         <div class="phs">${chg(h.change_bps, true, true)}${spark(h.series, 150, 56, '#dbefa9')}</div></div>
@@ -1068,7 +1072,8 @@ V.admin = async () => {
     const b = await api('GET', '/api/admin/bulletin');
     const CATO = (v) => [['livestock', 'مواشٍ'], ['feed', 'أعلاف'], ['grain', 'حبوب'], ['oil', 'زيت زيتون'], ['other', 'أخرى']].map(([k, t]) => `<option value="${k}" ${v === k ? 'selected' : ''}>${t}</option>`).join('');
     body = `<div class="card"><h2>نشرة الأسعار اليومية</h2><p class="small muted" style="margin:4px 0 0">اكتب أسعار اليوم بالليرة السورية حسب سعر الصرف، ثم «انشر أسعار اليوم». تظهر فورًا في الشريط المتحرك أعلى التطبيق وفي صفحة <a href="#/prices">نشرة الأسعار</a>، ومعها التغير عن السعر السابق ومؤشر كل سوق. الأصناف والأسواق مفتوحة: أضف أو عدّل أو احذف ما تشاء.</p></div>
-    ${b.markets.map((m) => `<section class="card scroll"><div class="row between"><h2>${esc(m.name)} ${m.active ? '' : tag(['مخفي', 'warn'])}</h2>
+    ${b.markets.map((m) => `<section class="card scroll"><div class="row between"><h2>${esc(m.name)} ${m.governorate ? `<span class="tag info">${esc(m.governorate)}</span>` : tag(['حدّد المحافظة', 'warn'])} ${m.active ? '' : tag(['مخفي', 'warn'])}</h2>
+        <form data-form="bulMarketGov" data-id="${m.id}" class="row" style="gap:6px"><label class="sr" for="bg${m.id}">محافظة ${esc(m.name)}</label><select id="bg${m.id}" name="gov" required style="width:auto">${m.governorate ? '' : '<option value="">المحافظة</option>'}${b.governorates.map((g) => `<option ${g === m.governorate ? 'selected' : ''}>${g}</option>`).join('')}</select><button class="btn sm ghost">احفظ المحافظة</button></form>
         <span class="row"><span class="small muted">المؤشر <b class="num">${m.index?.toFixed(2) ?? '—'}</b></span><button type="button" class="btn sm ghost" data-act="bulMarketToggle" data-id="${m.id}" data-on="${m.active ? 0 : 1}">${m.active ? 'أخفِ السوق' : 'أظهر السوق'}</button></span></div>
       <form data-form="bulPrices" data-market="${m.id}"><table><tr><th>الصنف</th><th>القسم</th><th>الوحدة</th><th>السعر السابق</th><th>سعر اليوم (ل.س)</th><th>التغير</th><th>آخر تحديث</th><th></th></tr>
       ${m.items.map((i) => `<tr class="${i.active ? '' : 'off'}"><td><input data-edit="name" data-id="${i.id}" data-old="${esc(i.name)}" value="${esc(i.name)}" required minlength="2" maxlength="60" style="width:150px;font-weight:700" aria-label="اسم الصنف"></td><td>${esc(i.cat_name)}</td><td><input data-edit="unit" data-id="${i.id}" data-old="${esc(i.unit)}" value="${esc(i.unit)}" list="bulUnits" maxlength="20" style="width:90px" aria-label="وحدة ${esc(i.name)}"></td><td class="num">${i.prev_price ? nf.format(i.prev_price) : '—'}</td>
@@ -1082,7 +1087,7 @@ V.admin = async () => {
         <label>السعر بالليرة السورية<input name="price" type="number" min="1" step="1" required></label>
         <div class="full"><button class="btn sm">أضف الصنف</button></div></form></details></section>`).join('')}
     <datalist id="bulUnits"><option value="طن"><option value="كغ"><option value="كغ قائم"><option value="رأس"><option value="كيس"><option value="تنكة"></datalist>
-    <form data-form="bulMarketAdd" class="card row"><label style="margin:0">سوق جديد<input name="name" required minlength="2" maxlength="60" placeholder="مثال: سوق الباب للمواشي" style="width:260px"></label><button class="btn sm">أضف السوق</button></form>`;
+    <form data-form="bulMarketAdd" class="card row"><label style="margin:0">سوق جديد<input name="name" required minlength="2" maxlength="60" placeholder="مثال: سوق الباب للمواشي" style="width:260px"></label><label style="margin:0">المحافظة<select name="governorate" required><option value="">اختر</option>${b.governorates.map((g) => `<option>${g}</option>`).join('')}</select></label><button class="btn sm">أضف السوق</button></form>`;
   } else if (tab === 'settings') {
     const [mc, cfg, fx, fxh, ms] = await Promise.all([api('GET', '/api/market/commission'), api('GET', '/api/feed/settings'), api('GET', '/api/fx'), api('GET', '/api/admin/fx'), api('GET', '/api/media/settings')]), mfee = mc.bps, mvis = mc.visible, pend = can('admin', 'ops') ? await api('GET', '/api/admin/media') : [];
     body = `<h2>صور وفيديو العروض</h2>${can('admin') ? `<form data-form="mediaReview" class="card row"><label class="row" style="margin:0;gap:6px"><input type="checkbox" name="on" ${ms.review ? 'checked' : ''} style="width:20px;height:20px"> راجع صور وفيديوهات البائعين قبل ظهورها للعموم</label><button class="btn sm">احفظ</button><span class="small muted">ما ترفعه الإدارة يظهر مباشرة. ${ms.compress ? 'ضغط الفيديو يعمل على هذا الخادم.' : 'ضغط الفيديو متوقف: برنامج ffmpeg غير موجود على الخادم.'}</span></form>` : ''}
@@ -1199,7 +1204,8 @@ const FORMS = {
     run(async () => { for (const [id, b] of Object.entries(edits)) await api('POST', `/api/admin/bulletin/items/${id}`, b); if (prices.length) await api('POST', '/api/admin/bulletin/prices', { prices }); },
       [prices.length ? `نُشرت أسعار اليوم (${prices.length})` : '', ne ? `عُدّل ${ne} صنفًا` : ''].filter(Boolean).join('، ') + '.'); },
   bulItemAdd: (f) => run(() => api('POST', '/api/admin/bulletin/items', { market_id: +f.dataset.market, name: f.name.value, category: f.category.value, unit: f.unit.value, price: Math.round(+f.price.value) }), 'أُضيف الصنف إلى النشرة.'),
-  bulMarketAdd: (f) => run(() => api('POST', '/api/admin/bulletin/markets', { name: f.name.value }), 'أُضيف السوق.'),
+  bulMarketAdd: (f) => run(() => api('POST', '/api/admin/bulletin/markets', { name: f.name.value, governorate: f.governorate.value }), 'أُضيف السوق.'),
+  bulMarketGov: (f) => run(() => api('POST', `/api/admin/bulletin/markets/${f.dataset.id}`, { governorate: f.gov.value }), 'حُفظت محافظة السوق.'),
   requestNew: (f) => run(() => api('POST', '/api/requests', { category: f.dataset.cat, species: f.species?.value, oil_grade: f.oil_grade?.value, oil_age: f.oil_age?.value || null, product: f.product.value.trim(), quantity_milli: Math.round(parseFloat(f.qty.value) * 1000), unit: f.unit.value,
     bag_kg: f.bag_kg?.value ? +f.bag_kg.value : null, center_id: +f.center_id.value, max_price: f.max_price.value ? toMinor(f.max_price.value) : null, days: +f.days.value, note: f.note.value.trim(), repeat_weekly: f.weekly.checked }), null, (r) => { toast(`نُشر طلبك ووصل إلى ${r.notified} بائعًا.`); location.hash = `#/requests/${r.id}`; }),
   rqOffer: (f) => run(() => api('POST', `/api/requests/${f.dataset.id}/offer`, { price: toMinor(f.price.value), quantity_milli: Math.round(parseFloat(f.qty.value) * 1000), note: f.note.value.trim() }), 'أُرسل عرضك إلى صاحب الطلب.'),
@@ -1295,6 +1301,7 @@ document.addEventListener('submit', (e) => { const f = e.target.closest('form[da
 const ACTS = {
   bulCat: (k) => { S.bulCat = k; route(); },
   bulMarket: (k) => { S.bulMarket = +k; S.bulCat = 'all'; route(); },
+  bulGov: (k) => { S.bulGov = k; S.bulMarket = null; S.bulCat = 'all'; route(); },
   bulMarketToggle: (id, el) => run(() => api('POST', `/api/admin/bulletin/markets/${id}`, { active: el.dataset.on === '1' }), el.dataset.on === '1' ? 'ظهر السوق في النشرة.' : 'أُخفي السوق من النشرة.'),
   bulItemToggle: (id, el) => run(() => api('POST', `/api/admin/bulletin/items/${id}`, { active: el.dataset.on === '1' }), el.dataset.on === '1' ? 'ظهر الصنف.' : 'أُخفي الصنف.'),
   bulItemDel: (id) => { if (confirm('احذف الصنف من النشرة نهائيًا مع سجل أسعاره؟')) run(() => api('POST', `/api/admin/bulletin/items/${id}/delete`), 'حُذف الصنف.'); },

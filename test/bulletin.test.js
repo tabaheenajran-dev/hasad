@@ -25,6 +25,8 @@ test('النشرة: يقرؤها الزائر، وفيها أصناف محمد �
   const tbn = feed.items.find((i) => i.name === 'تبن');
   assert.deepEqual([tbn.unit, tbn.price, tbn.prev_price, tbn.change_bps], ['طن', 1_850_000, 1_800_000, 278]); // +2.78%
   assert.ok(feed.index > 100 && feed.change_bps > 0);
+  assert.ok(b.markets.every((x) => b.governorates.includes(x.governorate))); // كل سوق بمحافظته
+  assert.deepEqual(b.markets.filter((x) => x.name === 'سوق المواشي').map((x) => x.governorate), ['حلب', 'حمص']); // الاسم نفسه في محافظتين
   assert.equal(feed.items.find((i) => i.name === 'جلبان').change_bps, null); // لم يتغير
 });
 
@@ -32,8 +34,11 @@ test('النشرة: موظف الإدارة يضيف سوقًا وصنفًا و�
   const [ops, user] = await Promise.all([11, 25].map(login));
   assert.equal((await api(user, 'POST', '/api/admin/bulletin/markets', { name: 'سوق الباب' })).status, 403);
   assert.equal((await api(user, 'POST', '/api/admin/bulletin/prices', { prices: [{ id: 1, price: 1 }] })).status, 403);
-  const m = await api(ops, 'POST', '/api/admin/bulletin/markets', { name: 'سوق الباب للمواشي' }); assert.ok(m.ok, JSON.stringify(m));
-  assert.equal((await api(ops, 'POST', '/api/admin/bulletin/markets', { name: 'سوق الباب للمواشي' })).code, 'DUPLICATE');
+  assert.equal((await api(ops, 'POST', '/api/admin/bulletin/markets', { name: 'سوق الباب للمواشي' })).code, 'INVALID'); // المحافظة مطلوبة
+  const m = await api(ops, 'POST', '/api/admin/bulletin/markets', { name: 'سوق الباب للمواشي', governorate: 'حلب' }); assert.ok(m.ok, JSON.stringify(m));
+  assert.equal((await api(ops, 'POST', '/api/admin/bulletin/markets', { name: 'سوق الباب للمواشي', governorate: 'حلب' })).code, 'DUPLICATE');
+  assert.ok((await api(ops, 'POST', '/api/admin/bulletin/markets', { name: 'سوق الباب للمواشي', governorate: 'حماة' })).ok); // الاسم نفسه في محافظة أخرى
+  assert.equal((await api(ops, 'POST', `/api/admin/bulletin/markets/${m.data.id}`, { governorate: 'غير موجودة' })).code, 'INVALID');
   const it = await api(ops, 'POST', '/api/admin/bulletin/items', { market_id: m.data.id, name: 'خروف نعيمي', category: 'livestock', unit: 'كغ قائم', price: 50_000 }); assert.ok(it.ok, JSON.stringify(it));
   assert.equal((await api(ops, 'POST', '/api/admin/bulletin/items', { market_id: m.data.id, name: 'x y', category: 'livestock', unit: 'رأس', price: 0 })).code, 'INVALID');
   T.now += 24 * 3600 * 1000;
