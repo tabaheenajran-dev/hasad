@@ -241,6 +241,7 @@ export function createApp(db, { clock = () => Date.now(), uploads = process.env.
         .map((o) => (o.status === 'delivered' || o.arrived_at == null ? o : { ...o, boarding_due: d.boardingFor(db, o, { category: o.category, price_basis: o.price_basis, quantity_milli: o.lot_milli }, now) }));
     }],
     ['POST', /^\/api\/orders\/(\d+)\/weight$/, ({ user, m, b, now }) => d.recordOrderWeight(db, user, +m[1], b.weight_milli, now)],
+    ['GET', /^\/api\/ticker$/, () => d.marketTicker(db)], // شريط البورصة: عام للزوار
     ['GET', /^\/api\/market\/commission$/, ({ user }) => { // النسبة المخفية لا تُرسل لغير الموظفين
       const visible = d.marketCommissionVisible(db), staff = !!user && ['admin', 'ops', 'warehouse', 'accountant'].includes(user.role);
       return { visible, bps: visible || staff ? d.marketCommission(db) : null };

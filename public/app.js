@@ -1251,7 +1251,23 @@ document.addEventListener('click', (e) => { const b = e.target.closest('[data-ac
 
 document.querySelectorAll('.brandmark').forEach((e) => (e.innerHTML = ic('grain')));
 // الإقلاع: إن انقطع الاتصال يظهر هيكل التطبيق برسالة واضحة، ويُعاد التحميل عند رجوعه
-async function boot() { try { S.users = await api('GET', '/api/demo-users'); await refreshMe(); S.authInfo = await api('GET', '/api/auth/channel'); } catch { S.users ||= []; } route(); }
+// ───────── شريط البورصة: أسعار السوق الآن من العروض المفتوحة ─────────
+const TK_UNIT = { head: 'للرأس', tin: 'للتنكة', ton: 'للطن', bag: 'للكيس' };
+const TK_LINK = { livestock: '#/livestock', oil: '#/oil', grain: '#/feed', feed: '#/feed' };
+const tkName = (g) => (g.cat === 'livestock' ? SPECIES[g.sub] || 'مواشٍ' : g.cat === 'oil' ? `زيت زيتون${g.sub ? ` ${OIL_GRADE[g.sub]}` : ''}` : g.cat === 'grain' ? 'حبوب' : 'أعلاف');
+async function loadTicker() {
+  const el = $('#ticker');
+  try {
+    const items = await api('GET', '/api/ticker');
+    if (!items.length) { el.hidden = true; return; }
+    const one = items.map((g) => `<a class="tkr-i" href="${TK_LINK[g.cat]}"><b>${tkName(g)}</b> ${g.min === g.max ? `<span class="num">${money(g.min, g.currency)}</span>` : `من <span class="num">${money(g.min, g.currency)}</span> إلى <span class="num">${money(g.max, g.currency)}</span>`} <small>${TK_UNIT[g.unit]}، ${g.count === 1 ? 'عرض واحد' : g.count === 2 ? 'عرضان' : g.count <= 10 ? `${g.count} عروض` : `${g.count} عرضًا`}</small></a>`).join('<span class="tkr-sep" aria-hidden="true">◆</span>');
+    // نسختان متتاليتان ليدور الشريط دون انقطاع؛ الثانية مخفية عن قارئ الشاشة
+    el.innerHTML = `<span class="tkr-label">البورصة</span><div class="tkr-view"><div class="tkr-track"><div class="tkr-set">${one}</div><div class="tkr-set" aria-hidden="true">${one.replace(/<a /g, '<a tabindex="-1" ')}</div></div></div>`;
+    el.hidden = false;
+  } catch { /* بلا اتصال: يبقى آخر شريط */ }
+}
+setInterval(loadTicker, 60_000);
+async function boot() { loadTicker(); try { S.users = await api('GET', '/api/demo-users'); await refreshMe(); S.authInfo = await api('GET', '/api/auth/channel'); } catch { S.users ||= []; } route(); }
 boot();
 
 // ───────── تطبيق الجوال: التثبيت من المتصفح والعمل عند انقطاع الاتصال ─────────

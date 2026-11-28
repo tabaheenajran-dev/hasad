@@ -41,3 +41,13 @@ test('زيت الزيتون: الدرجة مطلوبة، والبيع بالتن
   assert.ok(r.ok);
   assert.equal((await api(seller, 'GET', `/api/auctions/${r.data.id}`)).data.bag_weight_kg, 16);
 });
+
+test('شريط البورصة: أسعار السوق الآن بوحدة موحّدة، والزيت للتنكة بدرجته', async () => {
+  const t = (await api(null, 'GET', '/api/ticker')).data;
+  const sheep = t.find((g) => g.cat === 'livestock' && g.sub === 'sheep');
+  assert.ok(sheep && sheep.unit === 'head' && sheep.min > 0 && sheep.max >= sheep.min);
+  const oil = t.find((g) => g.cat === 'oil' && g.sub === 'extra_virgin');           // من العرض المعتمد في الاختبار الأول
+  assert.deepEqual([oil.unit, oil.min, oil.count], ['tin', 95_00, 1]);
+  assert.ok(t.some((g) => g.cat === 'grain' && g.unit === 'ton') && t.some((g) => g.cat === 'feed' && g.unit === 'bag'));
+  assert.ok(!t.some((g) => g.sub === 'virgin'), 'العرض غير المعتمد لا يظهر في الشريط');
+});
