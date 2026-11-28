@@ -571,7 +571,6 @@ V.opp = async (id) => {
   <div class="split"><div class="grid">
     <div class="card"><div class="row between">${mark(a.kind)}<span class="row">${S.me ? `<button type="button" class="btn sm ${o.watching ? '' : 'ghost'}" data-act="oppWatch" data-id="${o.id}" aria-pressed="${!!o.watching}">${o.watching ? '★ تتابعها' : '☆ تابع'}</button>` : ''}<span class="stub num">${esc(a.code)}</span>${tag(O_ST[o.status])}</span></div>
       <h1 class="title" style="margin:10px 0 6px">${esc(o.title)}</h1>
-      <ol class="steps compact" aria-label="مسار الفرصة">${FLOW.map((st, i) => `<li class="${o.status === 'cancelled' ? '' : i < idx ? 'done' : i === idx ? 'now' : ''}">${O_ST[st][0]}</li>`).join('')}</ol>
       <div class="stkprice"><span class="muted small">${v.basis === 'cost' ? 'سعر الحصة' : 'قيمة الحصة اليوم'}</span><b>${money(v.per_share, o.currency)}</b>
         ${v.basis !== 'cost' ? `<span class="row" style="gap:8px">${pnlChip(v.change_bps, v.per_share - v.cost_per_share, o.currency)}<small class="muted">منذ الاشتراك بـ ${moneyShort(v.cost_per_share, o.currency)}</small>${v.basis === 'market' && v.day_change_bps ? `<small class="muted">آخر نشرة</small>${pnlChip(v.day_change_bps)}` : ''}</span>` : ''}</div>
       ${lineChart(series, v.cost_per_share)}
@@ -582,28 +581,13 @@ V.opp = async (id) => {
       <dt>قاعدة التوزيع</dt><dd>${esc(o.distribution_rule || '—')}</dd><dt>إن لم يكتمل التمويل</dt><dd>${esc(o.if_not_funded || '—')}</dd>
       <dt>إثبات الوزن</dt><dd>${a.weight_net_kg != null ? `إجمالي <span class="num">${nf.format(a.weight_gross_kg)}</span> ناقص فارغ <span class="num">${nf.format(a.weight_tare_kg)}</span> يساوي صافي <b class="num">${nf.format(a.weight_net_kg)}</b> كغ` : '<span class="muted">يُسجَّل عند شراء الأصل</span>'}</dd>
       <dt>الفحص أو المعاينة</dt><dd>${a.inspection ? esc(a.inspection) : '<span class="muted">تُسجَّل عند شراء الأصل</span>'}</dd></dl></div>
-    ${(() => { // المتوقع مقابل المحقق في جدول واحد، كل بند في سطر
-      const c = o.currency, sold = ['sold', 'distributed'].includes(o.status), raisedLeft = o.shares_total * o.share_price - o.asset_cost;
-      const exp = o.expenses.filter((e) => e.kind !== 'platform_fee'), expSum = exp.reduce((t, e) => t + e.amount, 0), feeAct = o.expenses.filter((e) => e.kind === 'platform_fee').reduce((t, e) => t + e.amount, 0);
-      const feeEst = o.est_sale != null ? Math.round((o.est_sale * o.fee_bps) / 10000) : null;
-      const netEst = o.est_sale != null ? o.est_sale + raisedLeft - o.est_expenses - feeEst : null, netAct = sold ? o.cash : null;
-      const cell = (v, neg) => (v == null ? '<td class="dm muted">—</td>' : `<td class="dm ${neg && v ? 'neg' : ''}">${neg && v ? '(' : ''}${moneyShort(Math.abs(v), c)}${neg && v ? ')' : ''}</td>`);
-      const row = (t, e, a, neg, cls = '') => `<tr class="${cls}"><td>${t}</td>${cell(e, neg)}${cell(a, neg)}</tr>`;
-      const per = (v) => (v == null ? null : Math.round(v / o.shares_total));
-      return `<div class="card pl"><div class="row between"><h2>المتوقع والمحقق</h2><span class="small muted">${sold ? 'بيع الأصل، والمحقق نهائي' : 'المحقق يكتمل عند البيع'}</span></div>
-      <table class="doc-lines pl-t"><thead><tr><th>البند</th><th class="dm">المتوقع</th><th class="dm">المحقق</th></tr></thead><tbody>
-        ${row('حصيلة بيع الأصل', o.est_sale, sold ? o.sale_amount : null)}
-        ${row('ما بقي من مال الاشتراك بعد شراء الأصل', raisedLeft, raisedLeft)}
-        ${row('المصاريف', o.est_expenses, expSum, true)}
-        ${row(`رسوم المنصة ${nf.format(o.fee_bps / 100)}%`, feeEst, sold ? feeAct : null, true)}
-        ${row('الصافي للتوزيع', netEst, netAct, false, 'tot')}
-        ${row(`الصافي للحصة (من ${o.shares_total})`, per(netEst), per(netAct))}
-        ${row('سعر الحصة عند الاشتراك', o.share_price, o.share_price)}
-      </tbody></table>
-      ${(netEst != null || netAct != null) ? `<div class="row pl-res">${netEst != null ? `<span class="small muted">المتوقع ${pnlChip(Math.round(((per(netEst) - o.share_price) / o.share_price) * 10000))}</span>` : ''}${netAct != null ? `<span class="small">المحقق ${pnlChip(Math.round(((per(netAct) - o.share_price) / o.share_price) * 10000), per(netAct) - o.share_price, c)}</span>` : ''}</div>` : ''}
-      ${exp.length ? `<details class="small" style="margin-top:10px"><summary>تفاصيل المصاريف (${exp.length})</summary>${exp.map((e) => `<div class="tk small"><span>${esc(e.label)} <span class="muted">${dt(e.created_at)}</span></span><b>${moneyShort(e.amount, c)}</b></div>`).join('')}</details>` : ''}
-      ${o.auctions.length ? `<p class="small" style="margin:8px 0 0">سجل البيع: ${o.auctions.map((x) => `<a href="#/auctions/${x.id}">المزاد رقم ${x.id}</a>`).join('، ')}</p>` : ''}
-      <p class="small muted" style="margin:6px 0 0">التقديرات ليست وعدًا بربح. المحقق هو ما يُوزَّع فعلًا بنسبة الحصص.</p></div>`; })()}
+    <div class="card"><h2 style="margin-bottom:14px">مسار الفرصة</h2><ol class="steps">${FLOW.map((st, i) => `<li class="${o.status === 'cancelled' ? '' : i < idx ? 'done' : i === idx ? 'now' : ''}">${O_ST[st][0]}</li>`).join('')}</ol></div>
+    <div class="grid g2">
+      <div class="box est"><h3>تقديرات، وليست نتائج</h3><div class="tk"><span>المصاريف المقدرة</span><b>${money(o.est_expenses, o.currency)}</b></div><div class="tk"><span>سعر البيع المتوقع</span><b>${money(o.est_sale, o.currency)}</b></div><div class="tk"><span>رسوم المنصة من حصيلة البيع</span><b><span class="num">${o.fee_bps / 100}%</span>${o.est_sale != null ? ` = ${money(Math.round((o.est_sale * o.fee_bps) / 10000), o.currency)}` : ''}</b></div>${o.est_sale != null ? `<div class="tk total"><span>الصافي المتوقع للحصة</span><b>${money(Math.round((o.est_sale + o.shares_total * o.share_price - o.asset_cost - o.est_expenses - Math.round((o.est_sale * o.fee_bps) / 10000)) / o.shares_total), o.currency)}</b></div>` : ''}</div>
+      <div class="box act"><h3>نتائج محققة</h3><div class="tk"><span>المصاريف والرسوم الفعلية</span><b>${money(spent, o.currency)}</b></div><div class="tk"><span>حصيلة البيع</span><b>${money(o.sale_amount, o.currency)}</b></div>${['sold', 'distributed'].includes(o.status) ? `<div class="tk total"><span>الصافي المحقق للحصة</span><b>${money(Math.round(o.cash / o.shares_total), o.currency)}</b></div>` : ''}
+        ${o.expenses.map((e) => `<div class="tk small"><span>${esc(e.label)}</span><b>${money(e.amount, o.currency)}</b></div>`).join('')}
+        ${o.auctions.length ? `<p class="small" style="margin:6px 0 0">سجل البيع: ${o.auctions.map((x) => `<a href="#/auctions/${x.id}">المزاد رقم ${x.id}</a>`).join('، ')}</p>` : ''}</div>
+    </div>
     <div class="card"><h2 style="margin-bottom:6px">سجل العمليات</h2><div class="scroll"><table>${o.events.map((e) => `<tr><td class="small">${dt(e.at)}</td><td>${tag(O_ST[e.status])}</td><td>${esc(e.note || '')}</td></tr>`).join('')}</table></div></div>
   </div>
   <div class="side"><div class="ticket"><h3>${canJoin ? 'قسيمة المشاركة' : 'حالة الحصص'}</h3>
