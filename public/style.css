@@ -994,3 +994,12 @@ body.site .phero{max-width:none}body.site .pcta{max-width:1192px}.pnext a{gap:12
 .crrules ol{margin:0;padding:0;list-style:none;display:grid;gap:10px;counter-reset:c}.crrules li{counter-increment:c;display:grid;grid-template-columns:26px 1fr;gap:2px 10px}.crrules li::before{content:counter(c);grid-row:span 2;width:24px;height:24px;border-radius:50%;background:var(--pine);color:var(--lime);display:grid;place-items:center;font-size:13px;font-weight:700}.crrules li span{font-size:13.5px;color:#40554a;line-height:1.7}
 .crt tr.late td{background:#fdf2e6}
 @media (max-width:700px){.crhero{grid-template-columns:1fr;gap:12px}}
+/* صفحات الدخول: مستقلة عن المنصة وعن لوحة التحكم */
+body.auth .wrap{min-height:100vh;background:var(--bg,#f6f3ea)}
+.authwrap{display:flex;justify-content:center;padding:40px 16px 64px}
+.authbox{width:100%;max-width:720px;display:grid;gap:16px}.authbox h1{margin:0}
+.authdemo summary{cursor:pointer;font-weight:700}.authdemo-g{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.authdemo-g .chip{display:grid;text-align:start;gap:2px}.authdemo-g .chip small{font-weight:400;opacity:.75}
+body.panel .sidebar{background:#10241b}body.panel .topbar{border-bottom:2px solid #b57a12}
+body.auth .mticker,body.auth .ticker,body.auth .bzc-fab,body.auth .bzc,body.panel .bzc-fab,body.panel .bzc{display:none!important}
+body.auth .shead{min-height:0;padding-bottom:14px}

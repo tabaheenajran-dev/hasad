@@ -3,6 +3,9 @@ const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const S = { me: null, wallets: [], offset: 0, users: [], ships: [], ops: { st: 'all', cat: 'all', q: '' }, step: 0, feedCat: 'all', mkt: 'all', sellMode: 'auction' };
+// بابان منفصلان: تطبيق المستخدمين على albizar.com، ولوحة التحكم للموظفين والإدارة على albizar.com/admin بدخول وجلسة مستقلين
+const PANEL = /^\/admin\/?$/.test(location.pathname), SCOPE = PANEL ? 'panel' : 'app';
+{ const f0 = window.fetch.bind(window); window.fetch = (u, o = {}) => (typeof u === 'string' && u.startsWith('/api/') ? f0(u, { ...o, headers: { ...(o.headers || {}), 'X-Scope': SCOPE } }) : f0(u, o)); }
 const serverNow = () => Date.now() + S.offset;
 const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}-xxxx`);
 
@@ -120,31 +123,37 @@ setInterval(tick, 1000);
 // ───────── الهيكل ─────────
 const phone = matchMedia('(max-width: 860px)'); // صفحة الإدارة للكمبيوتر فقط
 phone.addEventListener('change', () => { if ((location.hash || '') === '#/admin') route(); });
-const NAV = [
-  ['السوق', [['#/', 'الرئيسية', 'home'], ['#/auctions', 'السوق والمزادات', 'gavel'], ['#/livestock', 'المواشي', 'sheep'], ['#/oil', 'زيت الزيتون', 'oil'], ['#/opps', 'فرص الحصص', 'shares'], ['#/farm', 'تمويل المزارعين', 'leaf'], ['#/record', 'سجل الأداء', 'chart'], ['#/mine', 'حصصي', 'slip'], ['#/requests', 'طلبات الشراء', 'slip'], ['#/urgent', 'بيع مستعجل', 'truck'], ['#/feed', 'مراكز العلف والحبوب', 'feed'], ['#/feed/mix', 'حاسبة خلطة العلف', 'feed'], ['#/credit', 'الشراء بالأجل', 'slip'], ['#/prices', 'نشرة الأسعار', 'chart'], ]],
-  ['التشغيل', [['#/supply', 'توريد المنصة', 'truck'], ['#/ops', 'أكمل الشحنة', 'board'], ['#/make', 'التصنيع والتعبئة', 'factory'], ['#/admin', 'الإدارة والتسويات', 'shield'], ['#/support', 'خدمة العملاء', 'slip']], true],
+const NAV = PANEL ? [
+  ['التشغيل', [['#/admin', 'الإدارة والتسويات', 'shield'], ['#/ops', 'أكمل الشحنة', 'board'], ['#/supply', 'توريد المنصة', 'truck'], ['#/make', 'التصنيع والتعبئة', 'factory'], ['#/support', 'خدمة العملاء', 'slip']]],
+  ['السوق والتمويل', [['#/auctions', 'العروض والاعتماد', 'gavel'], ['#/livestock', 'المواشي', 'sheep'], ['#/opps', 'فرص الحصص', 'shares'], ['#/farm', 'تمويل المزارعين', 'leaf'], ['#/credit', 'الشراء بالأجل', 'slip'], ['#/feed', 'مراكز العلف والحبوب', 'feed'], ['#/requests', 'طلبات الشراء', 'slip'], ['#/prices', 'نشرة الأسعار', 'chart']]],
+  ['النماذج', [['#/print/vet', 'نموذج الشهادة البيطرية', 'slip'], ['#/verify', 'التحقق من شهادة', 'shield']]],
+] : [
+  ['السوق', [['#/', 'الرئيسية', 'home'], ['#/auctions', 'السوق والمزادات', 'gavel'], ['#/livestock', 'المواشي', 'sheep'], ['#/oil', 'زيت الزيتون', 'oil'], ['#/opps', 'فرص الحصص', 'shares'], ['#/farm', 'تمويل المزارعين', 'leaf'], ['#/record', 'سجل الأداء', 'chart'], ['#/mine', 'حصصي', 'slip'], ['#/requests', 'طلبات الشراء', 'slip'], ['#/urgent', 'بيع مستعجل', 'truck'], ['#/feed', 'مراكز العلف والحبوب', 'feed'], ['#/feed/mix', 'حاسبة خلطة العلف', 'feed'], ['#/credit', 'الشراء بالأجل', 'slip'], ['#/prices', 'نشرة الأسعار', 'chart']]],
   ['قريبًا', [['#/veg', 'سوق الخضار', 'leaf'], ['#/fruits', 'سوق الفواكه والثمار', 'fruit'], ['#/export', 'التصدير', 'ship']]],
-  ['تعرّف', [['#/site', 'موقع المنصة', 'home'], ['#/scenario', 'سيناريو التطبيق', 'route'], ['#/staff', 'دخول الموظفين', 'shield']]],
+  ['عن التطبيق', [['#/scenario', 'كيف يعمل التطبيق', 'route'], ['#/print/vet', 'نموذج الشهادة البيطرية', 'slip']]],
 ];
 function chrome() {
   const h = location.hash || '#/';
   const hrefs = NAV.flatMap(([, l]) => l.map(([x]) => x)).filter((x) => x !== '#/' && h.startsWith(x)), act = hrefs.sort((a, b) => b.length - a.length)[0];
   const on = (href) => (href === '#/' ? h === '#/' : href === act) ? 'on' : '';
-  const groups = NAV.filter(([, , staff]) => !staff || isStaff());
+  const groups = NAV;
   const glyph = ic;
   $('#nav').innerHTML = groups.map(([g, links]) => `<p class="navlabel">${g}</p>` + links.map(([href, t, i]) => `<a class="nav-button ${on(href)}" href="${href}">${glyph(i)}${t}</a>`).join('')).join('');
   const flat = groups.flatMap(([, links]) => links).filter(([href]) => href !== '#/scenario');
   // الشريط السفلي على الجوال: ستة أزرار ثابتة بسطر واحد، والباقي في «المزيد»
-  const TABS5 = [['#/', 'الرئيسية', 'home'], ['#/auctions', 'السوق', 'gavel'], ['#/livestock', 'المواشي', 'sheep'], ['#/oil', 'الزيت', 'oil'], ['#/urgent', 'مستعجل', 'truck'], ['#/more', 'المزيد', 'board']];
+  const TABS5 = PANEL ? [['#/ops', 'الشحنات', 'board'], ['#/auctions', 'العروض', 'gavel'], ['#/supply', 'التوريد', 'truck'], ['#/feed', 'العلف', 'feed'], ['#/support', 'العملاء', 'slip'], ['#/more', 'المزيد', 'board']]
+    : [['#/', 'الرئيسية', 'home'], ['#/auctions', 'السوق', 'gavel'], ['#/livestock', 'المواشي', 'sheep'], ['#/oil', 'الزيت', 'oil'], ['#/urgent', 'مستعجل', 'truck'], ['#/more', 'المزيد', 'board']];
   const inTabs = TABS5.slice(0, -1).some(([href]) => on(href));
   $('#tabbar').innerHTML = TABS5.map(([href, t, i]) => `<a class="${href === '#/more' ? (inTabs ? '' : 'on') : on(href)}" href="${href}">${glyph(i)}<span>${t}</span></a>`).join('');
   $('#crumb').textContent = groups.flatMap(([, l]) => l).find(([href]) => on(href))?.[1] || 'البيزار';
   const usd = S.wallets.find((w) => w.currency === 'USD')?.balance ?? 0;
-  $('#who').innerHTML = `${S.fx?.rate ? `<span class="fxchip" title="سعر الصرف الذي حددته الإدارة">الدولار <b class="num">${nf.format(S.fx.rate / 100)}</b> ل.س</span>` : ''}${S.me ? '' : '<a class="btn sm" href="#/register">سجّل حسابًا</a>'}${S.me ? `<a class="bell" href="#/notifications" aria-label="الإشعارات${S.unread ? `، ${S.unread} جديدة` : ''}"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20a2 2 0 0 0 4 0"/></svg>${S.unread ? `<b class="num">${S.unread}</b>` : ''}</a>` : ''}${S.me ? `<span class="muted wl">رصيد تجريبي</span><span class="wallet">${money(usd)}</span>` : ''}
-    <select id="userSel" aria-label="تبديل المستخدم التجريبي"><option value="">زائر</option>
-    ${S.users.map((u) => `<option value="${u.id}" ${S.me?.id === u.id ? 'selected' : ''}>${esc(u.name)} — ${esc(u.kind || '')}</option>`).join('')}</select>`;
+  $('#who').innerHTML = `${S.fx?.rate ? `<span class="fxchip" title="سعر الصرف الذي حددته الإدارة">الدولار <b class="num">${nf.format(S.fx.rate / 100)}</b> ل.س</span>` : ''}${S.me ? '' : PANEL ? '' : '<a class="btn sm" href="#/register">سجّل حسابًا</a>'}${S.me ? `<a class="bell" href="#/notifications" aria-label="الإشعارات${S.unread ? `، ${S.unread} جديدة` : ''}"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20a2 2 0 0 0 4 0"/></svg>${S.unread ? `<b class="num">${S.unread}</b>` : ''}</a>` : ''}${S.me ? `<span class="muted wl">رصيد تجريبي</span><span class="wallet">${money(usd)}</span>` : ''}
+    ${S.me ? '<button type="button" class="btn sm ghost" data-act="logout">خروج</button>' : ''}${S.users.length ? `<select id="userSel" aria-label="تبديل الحساب التجريبي"><option value="">${PANEL ? 'خروج' : 'زائر'}</option>
+    ${S.users.map((u) => `<option value="${u.id}" ${S.me?.id === u.id ? 'selected' : ''}>${esc(u.name)} — ${esc(u.kind || '')}</option>`).join('')}</select>` : ''}`;
+  document.body.classList.toggle('panel', PANEL);
+  for (const b of document.querySelectorAll('.brand')) { b.href = PANEL ? '#/admin' : '#/'; const sm = b.querySelector('small'); if (sm) sm.textContent = PANEL ? 'لوحة التحكم' : 'مركز التوريد والتجميع'; }
   ticker();
-  $('#sidefoot').innerHTML = `<span class="avatar">${esc((S.me?.name || 'ز')[0])}</span><div><b>${esc(S.me?.name || 'زائر')}</b><small>${esc(S.me?.kind || 'مساحة العمل التجريبية')}</small></div>`;
+  $('#sidefoot').innerHTML = `<span class="avatar">${esc((S.me?.name || 'ز')[0])}</span><div><b>${esc(S.me?.name || 'زائر')}</b><small>${esc(S.me?.kind || (PANEL ? 'لوحة التحكم' : 'مساحة العمل التجريبية'))}</small></div>`;
 }
 async function sendAuthCode(phone, signup, via, needs = false) {
   const r = await api('POST', '/api/auth/code', { phone, via });
@@ -304,7 +313,7 @@ V.site = async () => {
   const MAIN = WEB.map(([h, t]) => [`#${h}`, t]);
   const SOONS = [['#/veg', 'سوق الخضار', 'leaf'], ['#/fruits', 'سوق الفواكه والثمار', 'fruit'], ['#/export', 'التصدير', 'ship']];
   return `<header class="shead"><div class="shead-top"><a class="sbrand" href="#/site"><span class="brandmark" aria-hidden="true">${ic('grain')}</span><span><b>البيزار</b><small>سوق الأعلاف والحبوب والمواشي والزيت</small></span></a>
-    <div class="sacts">${fxOn ? `<span class="fxchip" title="سعر الصرف الذي حددته الإدارة اليوم">سعر صرف اليوم: الدولار <b class="num">${nf.format(b.fx.rate / 100)}</b> ل.س</span>` : ''}${S.me ? `<a class="btn sm" href="#/">ادخل إلى حسابك</a>` : `<a class="btn sm ghost" href="#/register">دخول</a><a class="btn sm" href="#/register">سجّل حسابًا</a>`}</div></div>
+    <div class="sacts">${fxOn ? `<span class="fxchip" title="سعر الصرف الذي حددته الإدارة اليوم">سعر صرف اليوم: الدولار <b class="num">${nf.format(b.fx.rate / 100)}</b> ل.س</span>` : ''}${S.me ? `<a class="btn sm" href="#/">ادخل إلى حسابك</a>` : `<a class="btn sm ghost" href="#/login">دخول</a><a class="btn sm" href="#/register">سجّل حسابًا</a>`}</div></div>
     <nav class="snav" aria-label="أقسام المنصة"><div class="snav-in">${MAIN.map(([h, t]) => `<a href="${h}">${t}</a>`).join('')}
       <details class="smore"><summary>أسواق قادمة <span class="soontag">قريبًا</span></summary><div class="smenu">${SOONS.map(([h, t, i]) => `<a href="${h}">${ic(i)}<span>${t}</span></a>`).join('')}</div></details>
       ${SOONS.map(([h, t]) => `<a class="soon-inline" href="${h}">${t} <span class="soontag">قريبًا</span></a>`).join('')}</div></nav></header>
@@ -443,7 +452,7 @@ function promoPickSync() {
 // ===== صفحات أقسام السوق لموقع الويب (للزوار): بيانات حية للقراءة، والشراء والبيع داخل المنصة =====
 const WEB = [['/site/market', 'السوق والمزادات'], ['/site/livestock', 'المواشي'], ['/site/oil', 'زيت الزيتون'], ['/site/feed', 'العلف والحبوب'], ['/site/requests', 'طلبات الشراء'], ['/site/prices', 'نشرة الأسعار'], ['/site/opps', 'فرص الحصص']];
 const webHead = (cur) => `<header class="shead"><div class="shead-top"><a class="sbrand" href="#/site"><span class="brandmark" aria-hidden="true">${ic('grain')}</span><span><b>البيزار</b><small>سوق الأعلاف والحبوب والمواشي والزيت</small></span></a>
-    <div class="sacts">${S.me ? '<a class="btn sm" href="#/">ادخل إلى حسابك</a>' : '<a class="btn sm ghost" href="#/register">دخول</a><a class="btn sm" href="#/register">سجّل حسابًا</a>'}</div></div>
+    <div class="sacts">${S.me ? '<a class="btn sm" href="#/">ادخل إلى حسابك</a>' : '<a class="btn sm ghost" href="#/login">دخول</a><a class="btn sm" href="#/register">سجّل حسابًا</a>'}</div></div>
     <nav class="snav" aria-label="أقسام البيزار"><div class="snav-in">${WEB.map(([h, t]) => `<a href="#${h}" class="${h === cur ? 'on' : ''}" ${h === cur ? 'aria-current="page"' : ''}>${t}</a>`).join('')}
       <details class="smore"><summary class="${PROMO.some(([h]) => h === cur) ? 'on' : ''}">اكتشف</summary><div class="smenu">${PROMO.map(([h, t]) => `<a href="#${h}">${ic('shares')}<span>${t}</span></a>`).join('')}</div></details></div></nav></header>`;
 const webFoot = `<footer class="sfoot"><div><b class="sfb">البيزار</b><span>مركز حصاد البلد، منبج، ريف حلب، على الطريق الدولي.</span></div>
@@ -624,7 +633,7 @@ V.livestock = async () => {
   const sp = S.liveSp || 'all', list = all.filter((a) => sp === 'all' || (a.species || 'sheep') === sp);
   const open = list.filter((a) => a.status === 'open'), closed = list.filter((a) => a.status !== 'open');
   const heads = open.reduce((t, a) => t + (a.mode === 'fixed' ? a.remaining_milli : a.quantity_milli), 0) / 1000;
-  return `<div class="head"><div><h1>المواشي</h1><p class="lead">أغنام وماعز وأبقار وعجول وإبل من المربين والتجار، بالرأس بسعر ثابت أو بالمزاد. عاين قبل الشراء في الموعد الذي يحدده البائع.</p></div><a class="btn gold" href="#/livestock/new">أضف مواشيك للبيع</a></div>
+  return `<div class="head"><div><h1>المواشي</h1><p class="lead">أغنام وماعز وأبقار وعجول وإبل من المربين والتجار، بالرأس بسعر ثابت أو بالمزاد. عاين قبل الشراء في الموعد الذي يحدده البائع.</p></div><span class="row" style="gap:8px"><a class="btn ghost" href="#/print/vet">${ic('slip')} نموذج الشهادة البيطرية</a><a class="btn gold" href="#/livestock/new">أضف مواشيك للبيع</a></span></div>
     <div class="row">${[['all', 'الكل'], ...Object.entries(SPECIES)].map(([k, t]) => `<button type="button" class="chip ${sp === k ? 'on' : ''}" data-act="liveSp" data-id="${k}">${t}</button>`).join('')}</div>
     <label class="search"><span class="sr">ابحث في العروض</span><input type="search" data-search placeholder="ابحث: شعير، خراف، منبج، اسم البائع" autocomplete="off"></label><p class="card empty" data-nohit style="display:none">لا عرض يطابق بحثك. جرّب كلمة أقصر، أو اطلب المنتج من «طلبات الشراء».</p>
     <section class="sec"><div class="head"><h2>المعروض الآن</h2><span class="muted small"><span class="num">${nf.format(heads)}</span> رأسًا في <span class="num">${open.length}</span> عروض</span></div>${ledger(open, 'لا مواشٍ معروضة في هذا النوع الآن.')}</section>
@@ -1368,7 +1377,7 @@ const docTable = (rows, rate, head = 'البيان') => `<table class="doc-lines
 
 // نموذج الشهادة الصحية البيطرية: يُطبع معبّأ ببيانات العرض، يملؤه الطبيب ويوقّعه ويختمه، ثم يُصوَّر ويُرفع في «الوثائق»
 V.printVet = async (id) => {
-  const a = await api('GET', `/api/auctions/${id}`);
+  const a = id ? await api('GET', `/api/auctions/${id}`) : {}; // بلا رقم: نموذج فارغ يُملأ باليد
   const today = new Date().toLocaleDateString('ar', { numberingSystem: 'latn', day: 'numeric', month: 'long', year: 'numeric' });
   const blank = (w = '100%') => `<span class="vf-line" style="min-width:${w}"></span>`;
   const box = (t) => `<span class="vf-box"><i></i>${t}</span>`;
@@ -1376,11 +1385,11 @@ V.printVet = async (id) => {
   const exam = [['الحرارة', 'طبيعية / مرتفعة: ____ م°'], ['الحالة العامة والشهية', ''], ['الجهاز التنفسي', 'سعال، إفرازات أنفية'], ['الجهاز الهضمي', 'إسهال، انتفاخ'], ['الجلد والصوف', 'جرب، قمل، قراد'],
     ['الفم والأقدام', 'تقرحات، عرج'], ['العيون والأغشية المخاطية', 'شحوب، احمرار'], ['الغدد اللمفاوية والضرع', 'تضخم، التهاب']];
   const vacc = ['الحمى القلاعية', 'طاعون المجترات الصغيرة (PPR)', 'جدري الأغنام والماعز', 'التسمم المعوي (الإنتيروتوكسيميا)', 'الحمى المالطية (البروسيلا)', ''];
-  return `<div class="row between noprint docbar"><a href="#/auctions/${a.id}">رجوع إلى العرض</a><span class="row"><button class="btn" type="button" data-act="print">اطبع أو احفظ PDF</button></span></div>
+  return `<div class="row between noprint docbar">${a.id ? `<a href="#/auctions/${a.id}">رجوع إلى العرض</a>` : `<a href="#/livestock">رجوع</a>`}<span class="row"><button class="btn" type="button" data-act="print">اطبع أو احفظ PDF</button></span></div>
   <article class="doc vetdoc">
     <header class="doc-head">
       <div class="doc-brand"><span class="doc-mark" aria-hidden="true">${ic('grain')}</span><span><b>البيزار</b><small>مركز حصاد البلد، منبج، ريف حلب</small><small dir="ltr">albizar.com</small></span></div>
-      <div class="doc-id"><span class="doc-kind">شهادة صحية بيطرية للمواشي</span><span>للعرض رقم <b class="num" dir="ltr">${a.id}</b></span><span class="vf-no">رقم الشهادة ${blank('120px')}</span></div>
+      <div class="doc-id"><span class="doc-kind">شهادة صحية بيطرية للمواشي</span><span>للعرض رقم ${a.id ? `<b class="num" dir="ltr">${a.id}</b>` : blank('90px')}</span><span class="vf-no">رقم الشهادة ${blank('120px')}</span></div>
     </header>
     <section class="vf-sec"><h3><span>١</span>المالك والعرض</h3>
       <dl class="vf-grid"><div><dt>اسم المالك</dt><dd>${val(esc(a.seller_name || ''))}</dd></div><div><dt>رقم هاتفه</dt><dd>${blank()}</dd></div>
@@ -1406,7 +1415,7 @@ V.printVet = async (id) => {
       <div><dt>العيادة أو دائرة الصحة الحيوانية</dt><dd>${blank()}</dd></div><div><dt>هاتف الطبيب</dt><dd>${blank()}</dd></div>
       <div><dt>تاريخ الإصدار</dt><dd>${blank()}</dd></div><div><dt>التوقيع</dt><dd>${blank()}</dd></div></dl>
       <div class="vf-stamp">ختم الطبيب<br>أو الجهة البيطرية</div></section>
-    <footer class="doc-foot"><p>بعد التوقيع والختم: صوّر الشهادة كاملة وارفعها في قسم «الوثائق» بصفحة العرض رقم <span class="num">${a.id}</span>، مع رقمها واسم الطبيب وتاريخها. لا يُعتمد عرض المواشي ولا تُسلَّم قبلها.</p>
+    <footer class="doc-foot"><p>بعد التوقيع والختم: صوّر الشهادة كاملة وارفعها في قسم «الوثائق» بصفحة العرض${a.id ? ` رقم <span class="num">${a.id}</span>` : ''}، مع رقمها واسم الطبيب وتاريخها. لا يُعتمد عرض المواشي ولا تُسلَّم قبلها.</p>
       <p>نموذج من منصة البيزار طُبع في ${today}. إن كانت لدى مديرية الزراعة أو الطب البيطري شهادة رسمية معتمدة فهي تكفي بدل هذا النموذج.</p>
       ${S.users?.length ? '<p class="doc-demo">وضع تجريبي: البيانات افتراضية.</p>' : ''}</footer>
   </article>`;
@@ -1455,7 +1464,10 @@ V.printCert = async (id) => {
       <circle r="84" fill="none" stroke="#e7e0c8" stroke-width="7"/><circle r="84" fill="none" stroke="#235641" stroke-width="7" stroke-linecap="round" stroke-dasharray="${(arc * pct).toFixed(1)} ${arc.toFixed(1)}" transform="rotate(-90)"/>
       <circle r="62" fill="#fffdf6"/></svg>`;
   const micro = `<div class="cert2-micro" aria-hidden="true">${'البيزار · شهادة ملكية حصص · '.repeat(14)}</div>`;
-  return `<style>@page{size:A4 landscape;margin:7mm}</style>${docNav(o.id, 'cert', { cert: true })}
+  // الطباعة: الشهادة وحدها على صفحة A4 بالعرض مهما كان تخطيط الصفحة حولها
+  return `<style>@page{size:A4 landscape;margin:8mm}@media print{html,body{height:194mm!important;overflow:hidden!important;margin:0!important;padding:0!important}body *{visibility:hidden!important}
+    .cert2,.cert2 *{visibility:visible!important}.cert2{position:fixed!important;top:0!important;left:0!important;right:auto!important;transform:none!important;width:281mm!important;height:194mm!important;max-width:none!important;margin:0!important;box-sizing:border-box!important;display:flex!important}
+    .cert2-in{flex:1 1 0;min-width:0!important;width:100%!important;box-sizing:border-box!important;display:flex!important;flex-direction:column;justify-content:space-between}.cert2-in>*,.cert2-body>*{min-width:0!important;max-width:100%!important}.cert2-txt{width:auto!important}.cert2-micro{overflow:hidden!important;white-space:nowrap}.noprint{display:none!important}}</style>${docNav(o.id, 'cert', { cert: true })}
   <article class="cert2" style="background-image:${waveFrame}">
     <div class="cert2-in">${micro}
       <header class="cert2-head">${brandBlock()}<div class="cert2-no"><span>رقم الشهادة</span><b class="num" dir="ltr">${esc(c.serial)}</b><small>صدرت في ${longDate(c.issued_at)}</small></div></header>
@@ -1648,7 +1660,7 @@ V.printPayout = async (id) => {
 // دخول الموظفين: رقم الجوال ثم رمز لمرة واحدة
 V.staff = async () => {
   const p = S.staffPhone;
-  return `<div><h1>دخول الموظفين</h1><p class="lead">لموظفي البيزار في الإدارة العامة والفروع. تدخل برقم جوالك المسجّل عند المدير، ثم برمز يصلك.</p></div>
+  return `<div><h1>دخول لوحة التحكم</h1><p class="lead">لموظفي البيزار في الإدارة العامة والفروع. تدخل برقم جوالك المسجّل عند المدير، ثم برمز يصلك.</p></div>
   ${!p ? `<form class="card f" data-form="staffCode" style="max-width:460px"><label class="full">رقم الجوال<input name="phone" type="tel" inputmode="tel" required autocomplete="tel" placeholder="09xxxxxxxx" dir="ltr" style="text-align:right"></label>
     <div class="full"><button class="btn">أرسل رمز الدخول</button></div></form>`
   : `<form class="card f" data-form="staffLogin" style="max-width:460px"><p class="full" style="margin:0">أُرسل رمز من 6 أرقام إلى <b class="num" dir="ltr">${esc(p)}</b>. <button type="button" class="btn sm ghost" data-act="staffReset">غيّر الرقم</button></p>
@@ -1806,14 +1818,15 @@ V.more = async () => {
     '#/supply': 'طلبات التوريد التي تتابعها المنصة', '#/ops': 'الشحنات والميزان والتسليم', '#/make': 'تصنيع العلف وتعبئته', '#/admin': 'تُدار من الكمبيوتر', '#/scenario': 'شرح مسار البيع والشراء خطوة خطوة', '#/staff': 'لأمناء المستودع والمحاسبين' };
   const ICON = { '#/requests': 'board', '#/mine': 'slip' };
   const row = ([href, t, i]) => `<a href="${href}">${ic(ICON[href] || i)}<span class="t"><b>${t}</b>${SUB[href] ? `<small>${SUB[href]}</small>` : ''}</span><i aria-hidden="true">›</i></a>`;
-  const groups = NAV.filter(([, , staffOnly]) => !staffOnly || isStaff()).map(([title, items]) => [title === 'السوق' ? 'البيع والشراء' : title === 'تعرّف' ? 'عن التطبيق' : title, items.filter(([href]) => !skip.includes(href))]).filter(([, items]) => items.length);
+  const groups = NAV.map(([title, items]) => [title === 'السوق' ? 'البيع والشراء' : title, items.filter(([href]) => !skip.includes(href))]).filter(([, items]) => items.length);
   const usd = S.wallets.find((w) => w.currency === 'USD')?.balance ?? 0;
   const me = S.me ? `<a class="card mecard" href="#/account"><span class="av" aria-hidden="true">${esc(S.me.name.trim()[0] || '')}</span><span class="t"><b>${esc(S.me.name)}</b><small>${TYPES[S.me.account_type]?.[0] || 'موظف'}${S.me.governorate ? `، ${esc(S.me.governorate)}` : ''}</small></span><span class="bal"><small>الرصيد</small><b class="num">${money(usd, 'USD')}</b></span></a>`
     : `<div class="card mecard"><span class="t"><b>أنت زائر</b><small>سجّل لتشتري وتبيع وتزايد</small></span><a class="btn sm" href="#/register">سجّل حسابًا</a></div>`;
   return `<div><h1 class="title" style="font-size:20px">المزيد</h1></div>${me}
-    <section class="moresec demo"><h2>وضع تجريبي</h2><div class="card"><label>جرّب بحساب آخر<select data-usersel aria-label="تبديل المستخدم التجريبي"><option value="">زائر</option>${S.users.map((u) => `<option value="${u.id}" ${S.me?.id === u.id ? 'selected' : ''}>${esc(u.name)} — ${esc(u.kind || '')}</option>`).join('')}</select></label>${S.fx?.rate ? `<p class="small muted" style="margin:8px 0 0">سعر الصرف: الدولار <b class="num">${nf.format(S.fx.rate / 100)}</b> ل.س</p>` : ''}</div></section>
+    ${S.users.length ? `<section class="moresec demo"><h2>وضع تجريبي</h2><div class="card"><label>جرّب بحساب آخر<select data-usersel aria-label="تبديل الحساب التجريبي"><option value="">${PANEL ? 'خروج' : 'زائر'}</option>${S.users.map((u) => `<option value="${u.id}" ${S.me?.id === u.id ? 'selected' : ''}>${esc(u.name)} — ${esc(u.kind || '')}</option>`).join('')}</select></label>${S.fx?.rate ? `<p class="small muted" style="margin:8px 0 0">سعر الصرف: الدولار <b class="num">${nf.format(S.fx.rate / 100)}</b> ل.س</p>` : ''}</div></section>` : ''}
     ${S.me ? `<section class="moresec"><h2>حسابي</h2><div class="card morelist">${row(['#/account', 'حسابي', 'home'])}${row(['#/notifications', `الإشعارات${S.unread ? ` (${S.unread} جديدة)` : ''}`, 'slip'])}${row(['#/account/listings', 'عروضي للبيع', 'gavel'])}${row(['#/account/profile', 'بياناتي ومنطقتي', 'route'])}</div></section>` : ''}
     ${groups.map(([title, items]) => `<section class="moresec"><h2>${title}</h2><div class="card morelist">${items.map(row).join('')}</div></section>`).join('')}
+    ${S.me ? `<div class="grid" style="gap:10px"><button type="button" class="btn ghost wide" data-act="logout">سجّل الخروج</button></div>` : ''}
     ${S.me && !isStaff() ? `<p class="small" style="margin:4px 0 0;text-align:center"><a href="#/account/delete" style="color:#8a2f25">احذف حسابي</a></p>` : ''}`;
 };
 
@@ -1858,7 +1871,7 @@ V.register = async () => {
     <p class="small muted" style="margin:0">يصلك رمز تحقق من 6 أرقام ${S.authInfo?.first === 'whatsapp' ? 'على واتساب' : 'برسالة نصية'}، ولا تُطلب كلمة مرور.</p>
     <div><button class="btn">أرسل رمز التحقق</button></div>
   </form>
-  <form class="card row" data-form="loginPhone"><b>عندك حساب؟</b><input name="phone" type="tel" inputmode="tel" required placeholder="رقم الجوال" dir="ltr" style="width:200px;text-align:right" aria-label="رقم الجوال"><button class="btn ghost">أرسل رمز الدخول</button></form>`;
+  <p class="small">عندك حساب؟ <a href="#/login">ادخل برقم جوالك</a></p>`;
 };
 
 // ===== حاسبة خلطة العلف للمربي =====
@@ -2171,7 +2184,7 @@ V.admin = async () => {
 };
 
 // على الجوال قائمة الحسابات التجريبية في «المزيد» لا أعلى الصفحة
-const needLogin = (msg = 'هذه الصفحة تحتاج تسجيل الدخول') => `<div class="card empty">${msg}<br><span class="small">${phone.matches ? '<a href="#/register">سجّل حسابًا</a>، أو جرّب حسابًا تجريبيًا من <a href="#/more">المزيد</a>.' : 'اختر مستخدمًا تجريبيًا من القائمة أعلى الصفحة.'}</span></div>`;
+const needLogin = (msg = 'هذه الصفحة تحتاج تسجيل الدخول') => `<div class="card empty">${msg}<br><span class="small"><a href="#/login?next=${encodeURIComponent((location.hash || '#/').slice(1))}">ادخل إلى حسابك</a> أو <a href="#/register">سجّل حسابًا</a>.</span></div>`;
 
 // ───────── التوجيه ─────────
 
@@ -2243,13 +2256,41 @@ V.support = async () => {
     ${ts.length ? ts.map(card).join('') : '<div class="card empty">لا طلبات بعد. حين يحوّل المساعد عميلًا يصلك إشعار.</div>'}${wlHtml}`;
 };
 
+// صفحات الموقع الدعائية منفصلة عن المنصة: أي رابط فيها إلى صفحة داخلية يمر بصفحة الدخول أولًا
+const gateLinks = (html) => html.replace(/href="#\/(?!site\b|login\b|register\b|verify\b)([^"]*)"/g, (_, rest) => `href="#/login?next=${encodeURIComponent('/' + rest)}"`);
+const authHead = `<header class="shead"><div class="shead-top"><a class="sbrand" href="#/site"><span class="brandmark" aria-hidden="true">${ic('grain')}</span><span><b>البيزار</b><small>سوق الأعلاف والحبوب والمواشي والزيت</small></span></a><div class="sacts"><a class="btn sm ghost" href="#/site">الموقع</a></div></div></header>`;
+const demoPick = (title) => (S.users.length ? `<details class="card authdemo"><summary>${title}</summary><div class="authdemo-g">${S.users.map((u) => `<button type="button" class="chip" data-act="demoIn" data-id="${u.id}"><b>${esc(u.name)}</b><small>${esc(u.kind || '')}</small></button>`).join('')}</div></details>` : '');
+V.authPage = async (path) => {
+  const inner = S.auth ? await V.register() : path === '/register' ? await V.register()
+    : `<div><h1>ادخل إلى حسابك</h1><p class="lead">اكتب رقم جوالك، فيصلك رمز من 6 أرقام. لا كلمة مرور.</p></div>
+    <form class="card f" data-form="loginPhone" style="max-width:480px"><label class="full">رقم الجوال<input name="phone" type="tel" inputmode="tel" required autocomplete="tel" placeholder="09xxxxxxxx" dir="ltr" style="text-align:right"></label>
+      <div class="full"><button class="btn">أرسل رمز الدخول</button></div></form>
+    <p class="small">ليس لديك حساب؟ <a href="#/register">سجّل حسابًا</a></p>${demoPick('وضع تجريبي: ادخل بحساب جاهز')}`;
+  return `${authHead}<section class="authwrap"><div class="authbox">${S.next ? '<p class="tag info" style="margin:0 0 12px">ادخل أولًا، ثم نكمل إلى الصفحة التي طلبتها.</p>' : ''}${inner}</div></section>`;
+};
+// لوحة التحكم: صفحة دخول مستقلة للموظفين والإدارة
+V.panelLogin = async () => `<header class="shead"><div class="shead-top"><span class="sbrand"><span class="brandmark" aria-hidden="true">${ic('grain')}</span><span><b>البيزار</b><small>لوحة التحكم</small></span></span></div></header>
+  <section class="authwrap"><div class="authbox">${(await V.staff()).replace(/<p class="small muted">لست موظفًا؟[\s\S]*?<\/p>\s*$/, '')}
+  <p class="small muted">هذه الصفحة لموظفي البيزار والإدارة فقط. حسابات المستخدمين تدخل من <a href="/">albizar.com</a>.</p>${demoPick('وضع تجريبي: ادخل بحساب موظف')}</div></section>`;
+
 async function route() {
   const h = (location.hash || '#/').slice(1);
   const m = (re) => re.exec(h);
   let view, x;
-  const site = h === '/site' || h.startsWith('/site/') || (h === '/' && !S.me && !phone.matches); // الزائر على الكمبيوتر يرى موقع المنصة أولًا
-  document.body.classList.toggle('site', site);
-  if (h.startsWith('/site/')) view = ({ '/site/grow': V.promoGrow, '/site/auto': V.promoAuto, '/site/pick': V.promoPick, '/site/rewards': V.promoRewards, '/site/market': V.webMarket, '/site/livestock': V.webLivestock, '/site/oil': V.webOil, '/site/feed': V.webFeed, '/site/requests': V.webRequests, '/site/prices': V.webPrices, '/site/opps': V.webOpps }[h] || V.site)();
+  const path = h.split('?')[0], qs = new URLSearchParams(h.split('?')[1] || '');
+  // لوحة التحكم: لا شيء قبل دخول الموظف، ولا صفحات الموقع الدعائية
+  if (PANEL && !S.me) { document.body.classList.add('site', 'auth'); app.innerHTML = await V.panelLogin(); chrome(); return; }
+  if (PANEL && (path === '/' || path === '/site' || path.startsWith('/site/') || path === '/login' || path === '/register' || path === '/staff')) { location.replace(phone.matches ? '#/ops' : '#/admin'); return; }
+  // تطبيق المستخدمين: الموظفون يدخلون من لوحة التحكم، والزائر يرى الموقع وصفحتي الدخول والتسجيل فقط
+  if (!PANEL && path === '/staff') { location.replace('/admin'); return; }
+  const OPEN = path === '/site' || path.startsWith('/site/') || path === '/login' || path === '/register' || path.startsWith('/verify');
+  if (!PANEL && !S.me && !OPEN) { if (path === '/' || path === '') location.replace('#/site'); else { S.next = '#' + h; location.replace('#/login'); } return; }
+  if (path === '/login') { if (qs.get('next')) S.next = '#' + qs.get('next'); if (S.me) { const nx = S.next || '#/'; S.next = null; location.replace(nx); return; } }
+  const auth = path === '/login' || (path === '/register' && !S.me);
+  const site = h === '/site' || h.startsWith('/site/') || auth;
+  document.body.classList.toggle('site', site); document.body.classList.toggle('auth', auth);
+  if (auth) view = V.authPage(path);
+  else if (h.startsWith('/site/')) view = ({ '/site/grow': V.promoGrow, '/site/auto': V.promoAuto, '/site/pick': V.promoPick, '/site/rewards': V.promoRewards, '/site/market': V.webMarket, '/site/livestock': V.webLivestock, '/site/oil': V.webOil, '/site/feed': V.webFeed, '/site/requests': V.webRequests, '/site/prices': V.webPrices, '/site/opps': V.webOpps }[h] || V.site)();
   else if (site) view = V.site();
   else if (h === '/') view = V.home();
   else if (h === '/auctions') view = V.auctions();
@@ -2280,7 +2321,7 @@ async function route() {
   else if ((x = m(/^\/print\/order\/(\d+)$/))) view = V.printOrder(x[1]);
   else if ((x = m(/^\/print\/payout\/(\d+)$/))) view = V.printPayout(x[1]);
   else if ((x = m(/^\/print\/share\/(\d+)$/))) view = V.printShare(x[1]);
-  else if ((x = m(/^\/print\/vet\/(\d+)$/))) view = V.printVet(x[1]);
+  else if ((x = m(/^\/print\/vet(?:\/(\d+))?$/))) view = V.printVet(x[1]);
   else if ((x = m(/^\/print\/cert\/(\d+)$/))) view = V.printCert(x[1]);
   else if ((x = m(/^\/print\/asset\/(\d+)$/))) view = V.printAsset(x[1]);
   else if ((x = m(/^\/print\/brochure\/(\d+)$/))) view = V.printBrochure(x[1]);
@@ -2300,7 +2341,7 @@ async function route() {
   else if (h === '/account/profile') view = V.profile();
   else if (h === '/scenario') view = V.scenario();
   else view = Promise.resolve('<div class="card empty">الصفحة غير موجودة</div>');
-  try { app.innerHTML = await view; { const pf = $('form[data-form="promoCalc"]'); if (pf) promoCalc(pf); } if (phone.matches) cardTables(); const sq = app.querySelector('[data-search]'); if (sq?.value) sq.dispatchEvent(new Event('input', { bubbles: true })); } catch (e) { app.innerHTML = `<div class="card empty">${esc(e.message)}</div>`; }
+  try { app.innerHTML = site ? gateLinks(await view) : await view; { const pf = $('form[data-form="promoCalc"]'); if (pf) promoCalc(pf); } if (phone.matches) cardTables(); const sq = app.querySelector('[data-search]'); if (sq?.value) sq.dispatchEvent(new Event('input', { bubbles: true })); } catch (e) { app.innerHTML = `<div class="card empty">${esc(e.message)}</div>`; }
   chrome(); tick(); previewShares();
 }
 window.addEventListener('hashchange', () => { route(); window.scrollTo(0, 0); });
@@ -2330,7 +2371,7 @@ document.addEventListener('change', async (e) => {
   if (e.target.matches('[data-paym]')) { S.payM = e.target.value; route(); return; }
   if (e.target.matches('[data-rqnew]')) { S.rqNew = e.target.value; route(); return; }
   if (e.target.id === 'userSel' || e.target.matches('[data-usersel]')) {
-    try { e.target.value ? await api('POST', '/api/login', { user_id: +e.target.value }) : await api('POST', '/api/logout'); await refreshMe(); route(); } catch (err) { toast(err.message, true); }
+    try { e.target.value ? await api('POST', '/api/login', { user_id: +e.target.value }) : await api('POST', '/api/logout'); await refreshMe(); if (!S.me && !PANEL) location.hash = '#/site'; route(); } catch (err) { toast(err.message, true); }
   }
   const sf = e.target.closest('#shipNew'); if (sf && e.target.name === 'category') { $('#shipUnit').textContent = SHIP_UNIT[e.target.value]; sf.qty.step = e.target.value === 'grain' ? '0.001' : '1'; sf.qty.min = sf.qty.step; }
 });
@@ -2470,7 +2511,7 @@ const FORMS = {
       const r = await api('POST', '/api/auth/verify', { phone: a.phone, code: f.code.value.trim(), ...(signup || {}) });
       if (r.needs_signup) { a.needs = true; toast('رقمك غير مسجّل. أكمل بياناتك.'); return route(); }
       S.auth = null; S.users = await api('GET', '/api/demo-users'); await refreshMe();
-      toast(r.created ? 'أُنشئ حسابك. أهلًا بك في البيزار.' : 'أهلًا بعودتك.'); location.hash = '#/';
+      toast(r.created ? 'أُنشئ حسابك. أهلًا بك في البيزار.' : 'أهلًا بعودتك.'); location.hash = S.next || '#/'; S.next = null;
     } catch (e) { toast(e.message, true); }
   },
   feedReserve: (f) => { f.dataset.idem ||= uuid(); const cr = f.pay?.value === 'credit'; return run(() => api('POST', `/api/feed/stock/${f.dataset.id}/reserve`, { bags: +f.bags.value, idem: f.dataset.idem, pay: cr ? 'credit' : 'cash' }), cr ? 'حُجزت الكمية بالأجل. استلمها من المركز، ويُستحق ثمنها عند بيعك أو بعد مدة الأجل.' : 'حُجزت الكمية. استلمها من مركز التجميع وادفع هناك.'); },
@@ -2573,7 +2614,8 @@ const ACTS = {
   mkt: (k) => { S.mkt = k; route(); },
   mktCat: (k) => { S.mktCat = k; route(); },
   myF: (k) => { S.myF = k; route(); },
-  logout: async () => { try { await api('POST', '/api/logout'); } catch {} await refreshMe(); toast('خرجت من حسابك.'); location.hash = '#/'; route(); },
+  logout: async () => { try { await api('POST', '/api/logout'); } catch {} await refreshMe(); toast('خرجت من حسابك.'); location.hash = PANEL ? '#/' : '#/site'; route(); },
+  demoIn: async (id) => { try { await api('POST', '/api/login', { user_id: +id }); await refreshMe(); const nx = S.next || (PANEL ? (phone.matches ? '#/ops' : '#/admin') : '#/'); S.next = null; location.hash = nx; route(); } catch (e) { toast(e.message, true); } },
   installNow: () => { if (S.installEvt) S.installEvt.prompt(); else toast('من قائمة المتصفح اختر «إضافة إلى الشاشة الرئيسية».'); },
   homeCat: (k) => { if (k === 'auction') { S.mkt = 'auction'; S.mktCat = 'all'; } else { S.mkt = 'all'; S.mktCat = k; } location.hash = '#/auctions'; },
   stepQ: (d) => { const f = $('form[data-form="buy"]'), i = f.q; i.value = Math.min(+i.max, Math.max(+i.min, Math.round(((parseFloat(i.value) || 0) + +d) * 1000) / 1000)); i.dispatchEvent(new Event('input', { bubbles: true })); },

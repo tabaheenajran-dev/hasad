@@ -56,10 +56,18 @@ export function createApp(db, { clock = () => Date.now(), uploads = process.env.
     CR.runCredit(db, now);       // الأجل الذي حلّ موعده: يوقف الشراء بالأجل ويُبلَّغ الكفيل، بلا غرامة      // ثمن ما سُلِّم ومرّت مهلة اعتراضه يُحوَّل للبائع
   }
   const isStaff = (u) => !!u && ['admin', 'ops', 'warehouse', 'accountant'].includes(u.role);
+  // دخولان منفصلان: حساب المستخدم في الكوكي sid، ولوحة التحكم للموظفين والإدارة في الكوكي asid.
+  // الواجهة ترسل X-Scope: app أو panel، فلا تعمل جلسة الإدارة داخل تطبيق المستخدمين ولا العكس
+  const tokenOf = (req, name) => new RegExp(`(?:^|;\\s*)${name}=([a-f0-9]{48})`).exec(req.headers.cookie || '')?.[1];
+  const sessionUser = (t) => (t ? g('SELECT u.* FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token=? AND s.created_at > ? AND u.deleted_at IS NULL', t, clock() - 7 * 86400_000) ?? null : null); // الجلسة تنتهي بعد 7 أيام كما في الكوكي
+  const scopeOf = (req) => (req.headers['x-scope'] === 'panel' ? 'panel' : req.headers['x-scope'] === 'app' ? 'app' : null);
   function currentUser(req) {
-    const m = /(?:^|;\s*)sid=([a-f0-9]{48})/.exec(req.headers.cookie || '');
-    // الجلسة تنتهي على الخادم بعد 7 أيام كما في الكوكي
-    return m ? g('SELECT u.* FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token=? AND s.created_at > ?', m[1], clock() - 7 * 86400_000) ?? null : null;
+    const sc = scopeOf(req);
+    const staffU = () => { const u = sessionUser(tokenOf(req, 'asid')); return isStaff(u) ? u : null; };
+    const userU = () => { const u = sessionUser(tokenOf(req, 'sid')); return u && !isStaff(u) ? u : null; };
+    if (sc === 'panel') return staffU();
+    if (sc === 'app') return userU();
+    return staffU() ?? userU(); // روابط الملفات والصور لا ترسل ترويسة
   }
   async function body(req) {
     const chunks = []; let size = 0;
@@ -144,9 +152,9 @@ export function createApp(db, { clock = () => Date.now(), uploads = process.env.
     createReadStream(full).pipe(res);
   }
   function startSession(res, userId) {
-    const token = randomBytes(24).toString('hex');
+    const token = randomBytes(24).toString('hex'), u = g('SELECT role FROM users WHERE id=?', userId);
     db.prepare('INSERT INTO sessions (token,user_id,created_at) VALUES (?,?,?)').run(token, userId, clock());
-    res.setHeader('Set-Cookie', `sid=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=604800${DEMO ? '' : '; Secure'}`); // الوضع الحقيقي خلف HTTPS
+    res.setHeader('Set-Cookie', `${isStaff(u) ? 'asid' : 'sid'}=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=604800${DEMO ? '' : '; Secure'}`); // الوضع الحقيقي خلف HTTPS
   }
   const wallets = (uid) => q('SELECT currency, balance FROM wallets WHERE user_id=?', uid);
   const staffOnly = (user) => d.requireRole(user, 'staff');
@@ -154,13 +162,15 @@ export function createApp(db, { clock = () => Date.now(), uploads = process.env.
   // المسارات: [الطريقة، النمط، المعالج]
   const routes = [
     ['GET', /^\/api\/me$/, ({ user }) => ({ user: user && { id: user.id, name: user.name, role: user.role, kind: user.kind, account_type: user.account_type, notify_sms: !!user.notify_sms, governorate: user.governorate ?? null, village_id: user.village_id ?? null, branch_id: user.branch_id ?? null, branch: user.branch_id ? g('SELECT name FROM branches WHERE id=?', user.branch_id)?.name : null }, wallets: user ? wallets(user.id) : [] })],
-    ['GET', /^\/api\/demo-users$/, () => !DEMO ? [] : q("SELECT id,name,role,kind,account_type FROM users WHERE role<>'system' AND deleted_at IS NULL ORDER BY id")],
+    ['GET', /^\/api\/demo-users$/, ({ req }) => { if (!DEMO) return []; const sc = scopeOf(req); // لوحة التحكم تعرض الموظفين فقط، وتطبيق المستخدمين يعرض المستخدمين فقط
+      return q("SELECT id,name,role,kind,account_type FROM users WHERE role<>'system' AND deleted_at IS NULL ORDER BY id").filter((u) => !sc || (sc === 'panel') === isStaff(u)); }],
     ['GET', /^\/api\/account\/delete-check$/, ({ user }) => ({ blockers: d.deletionBlockers(db, user, DEMO) })],
     ['POST', /^\/api\/account\/delete$/, ({ user, b, now }) => d.deleteAccount(db, user, b.confirm, now, DEMO)],
-    ['POST', /^\/api\/login$/, ({ b, res }) => { // وضع تجريبي: دخول باختيار مستخدم، بلا كلمات مرور
+    ['POST', /^\/api\/login$/, ({ req, b, res }) => { // وضع تجريبي: دخول باختيار مستخدم، بلا كلمات مرور
       if (!DEMO) throw new d.AppError('FORBIDDEN', 'الدخول التجريبي مغلق', 403);
       const u = g("SELECT * FROM users WHERE id=? AND role<>'system' AND deleted_at IS NULL", b.user_id);
       if (!u) throw new d.AppError('NOT_FOUND', 'المستخدم غير موجود', 404);
+      const sc = scopeOf(req); if (sc && (sc === 'panel') !== isStaff(u)) throw new d.AppError('WRONG_DOOR', sc === 'panel' ? 'لوحة التحكم للموظفين والإدارة فقط.' : 'حسابات الموظفين والإدارة تدخل من لوحة التحكم.', 403);
       startSession(res, u.id);
       return { ok: true };
     }],
@@ -202,10 +212,10 @@ export function createApp(db, { clock = () => Date.now(), uploads = process.env.
     ['POST', /^\/api\/admin\/users\/(\d+)\/branch$/, ({ user, m, b, now }) => d.setUserBranch(db, user, +m[1], b.branch_id, now)],
     ['POST', /^\/api\/feed\/centers\/(\d+)\/hours$/, ({ user, m, b, now }) => d.setCenterHours(db, user, +m[1], b, now)],
     ['POST', /^\/api\/feed\/centers\/(\d+)\/branch$/, ({ user, m, b, now }) => d.setCenterBranch(db, user, +m[1], b.branch_id, now)],
-    ['POST', /^\/api\/logout$/, ({ req, res }) => {
-      const m = /sid=([a-f0-9]{48})/.exec(req.headers.cookie || '');
-      if (m) db.prepare('DELETE FROM sessions WHERE token=?').run(m[1]);
-      res.setHeader('Set-Cookie', 'sid=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0');
+    ['POST', /^\/api\/logout$/, ({ req, res }) => { // يخرج من الباب الذي طُلب منه فقط
+      const sc = scopeOf(req), names = sc === 'panel' ? ['asid'] : sc === 'app' ? ['sid'] : ['sid', 'asid'];
+      for (const n of names) { const t = tokenOf(req, n); if (t) db.prepare('DELETE FROM sessions WHERE token=?').run(t); }
+      res.setHeader('Set-Cookie', names.map((n) => `${n}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0`));
       return { ok: true };
     }],
 
@@ -493,7 +503,7 @@ export function createApp(db, { clock = () => Date.now(), uploads = process.env.
         throw new d.AppError('NOT_FOUND', 'المسار غير موجود', 404);
       }
       // ملفات الواجهة
-      const rel = url.pathname === '/' ? 'index.html' : url.pathname.slice(1);
+      const rel = url.pathname === '/' || /^\/admin\/?$/.test(url.pathname) ? 'index.html' : url.pathname.slice(1); // /admin: لوحة التحكم، الواجهة نفسها بدخول منفصل
       const file = path.normalize(path.join(PUBLIC, rel));
       if (!file.startsWith(PUBLIC + path.sep) || !existsSync(file)) { res.writeHead(404); return res.end('غير موجود'); }
       res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', 'Cache-Control': file.includes(`${path.sep}assets${path.sep}`) ? 'public, max-age=86400' : 'no-cache' });
