@@ -1544,7 +1544,7 @@ V.printCert = async (id) => {
         <div><dt>تكلفة الحصص</dt><dd>${money(c.cost, c.currency)}</dd></div>
         <div><dt>مالك منذ</dt><dd>${longDate(c.since)}</dd></div></dl>
       <footer class="cert2-foot">
-        <div class="cert2-sign"><span class="seal-slot stamps">${silverSticker({ code: c.code, size: 96 })}${sealSvg({ code: c.serial, date: isoDay(c.issued_at || Date.now()), size: 118 })}</span><div><span class="cert2-line"></span><b>إدارة منصة البيزار</b><small>مدير الأصل: ${esc(o.manager || 'مركز حصاد البلد')}</small></div></div>
+        <div class="cert2-sign"><span class="seal-slot">${sealSvg({ code: c.serial, date: isoDay(c.issued_at || Date.now()), size: 118 })}</span><div><span class="cert2-line"></span><b>إدارة منصة البيزار</b><small>مدير الأصل: ${esc(o.manager || 'مركز حصاد البلد')}</small></div></div>
         <div class="cert2-qr">${qrSvg(url, 96)}<div><span>امسح الرمز أو أدخل رمز التحقق في albizar.com/#/verify</span><b class="num" dir="ltr">${esc(c.code.replace(/(.{4})/g, '$1 ').trim())}</b></div></div>
       </footer>${S.users?.length ? '<p class="doc-demo cert2-demo">وضع تجريبي: هذه الشهادة ليست مستندًا قانونيًا.</p>' : ''}${micro}
     </div>
