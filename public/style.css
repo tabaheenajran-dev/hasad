@@ -409,3 +409,11 @@ body.bzc-open .bzc-fab{display:none}
 body.site .bzc-fab{bottom:24px}
 @media print{.bzc-fab,.bzc{display:none!important}}
 .sticket .ssum{margin:8px 0 0;font-size:15px}.sticket.done{opacity:.75}
+/* الصوت في المساعد */
+.bzc-x{display:grid;place-items:center}.bzc-x .ic{width:19px;height:19px}.bzc-x.on{background:var(--lime);color:var(--pine)}
+.bzc-mic{flex:none;width:46px;border:1px solid var(--line);border-radius:12px;background:#fff;color:var(--green);display:grid;place-items:center;cursor:pointer}
+.bzc-mic .ic{width:22px;height:22px}.bzc-mic.on{background:#873e36;border-color:#873e36;color:#fff;animation:bzpulse 1.2s infinite}
+@keyframes bzpulse{0%,100%{box-shadow:0 0 0 0 #873e3655}50%{box-shadow:0 0 0 8px #873e3600}}
+@media (prefers-reduced-motion: reduce){.bzc-mic.on{animation:none}}
+.bzc-play{display:inline-grid;place-items:center;width:28px;height:28px;margin-inline-start:6px;vertical-align:middle;border:1px solid var(--line);border-radius:50%;background:var(--bg);color:var(--green);cursor:pointer}
+.bzc-play .ic{width:15px;height:15px}.bzc-play:hover{background:var(--lime)}

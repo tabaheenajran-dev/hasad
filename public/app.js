@@ -1448,20 +1448,50 @@ const chatHtml = (t) => esc(t).replace(/(#\/[a-z0-9/-]+)/gi, '<a href="$1" data-
 const CHAT = { on: false, busy: false, msgs: [] };
 const store = { get: (k) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} }, del: (k) => { try { localStorage.removeItem(k); } catch {} } };
 function chatConv() { let c = CHAT.conv || store.get('bz-conv'); if (!c) { c = uuid().replace(/[^A-Za-z0-9-]/g, ''); store.set('bz-conv', c); } return (CHAT.conv = c); }
+// ───── الصوت: سؤال بالكلام، ورد مقروء بصوت عربي من المتصفح نفسه (بلا مفتاح ولا تكلفة) ─────
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+const TTS = 'speechSynthesis' in window ? window.speechSynthesis : null;
+const VOICE = { on: store.get('bz-voice') === '1', ar: null, rec: null, listening: false };
+function pickVoice() { const vs = TTS?.getVoices() || []; VOICE.ar = vs.find((v) => /^ar[-_]SY/i.test(v.lang)) || vs.find((v) => /^ar[-_](JO|LB|SA|EG)/i.test(v.lang)) || vs.find((v) => /^ar/i.test(v.lang)) || null; }
+if (TTS) { pickVoice(); TTS.addEventListener?.('voiceschanged', pickVoice); }
+// ما يُقرأ: بلا روابط ولا رموز، والعملة بالكلمات
+const spoken = (t) => t.replace(/#\/[a-z0-9/-]+/gi, '').replace(/\*\*/g, '').replace(/ل\.س/g, ' ليرة سورية').replace(/\$/g, ' دولار').replace(/[()]/g, '، ').replace(/\s+/g, ' ').trim();
+function speak(text) {
+  if (!TTS) return;
+  TTS.cancel();
+  const u = new SpeechSynthesisUtterance(spoken(text));
+  u.lang = VOICE.ar?.lang || 'ar-SA'; if (VOICE.ar) u.voice = VOICE.ar; u.rate = 0.95;
+  TTS.speak(u);
+}
+function listen() {
+  if (!SR) return;
+  if (VOICE.listening) { VOICE.rec?.stop(); return; }
+  TTS?.cancel();
+  const r = VOICE.rec = new SR(); r.lang = 'ar-SY'; r.interimResults = true; r.maxAlternatives = 1;
+  const q = $('#bzc-q'), mic = $('#bzc-mic'); let final = '';
+  r.onstart = () => { VOICE.listening = true; mic.classList.add('on'); mic.setAttribute('aria-pressed', 'true'); q.placeholder = 'تكلّم الآن…'; };
+  r.onresult = (e) => { let t = ''; for (const x of e.results) { t += x[0].transcript; if (x.isFinal) final = t; } q.value = t; };
+  r.onerror = (e) => { if (e.error === 'not-allowed' || e.error === 'service-not-allowed') toast('اسمح للمتصفح باستعمال الميكروفون ثم أعد المحاولة.', true); else if (e.error !== 'no-speech' && e.error !== 'aborted') toast('لم أسمعك جيدًا، أعد المحاولة.', true); };
+  r.onend = () => { VOICE.listening = false; mic.classList.remove('on'); mic.setAttribute('aria-pressed', 'false'); q.placeholder = 'اكتب سؤالك هنا'; const t = (final || q.value).trim(); if (t) { q.value = ''; chatSend(t, true); } };
+  try { r.start(); } catch { VOICE.listening = false; }
+}
+function setVoice(on) { VOICE.on = on; store.set('bz-voice', on ? '1' : '0'); const b = $('#bzc-spk'); if (b) { b.setAttribute('aria-pressed', on); b.title = on ? 'إيقاف الرد بالصوت' : 'الرد بالصوت'; b.classList.toggle('on', on); } if (!on) TTS?.cancel(); }
+const IC_MIC = '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7"/></svg>';
+const IC_SPK = '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/></svg>';
 const CHAT_SUG = ['كم سعر الخروف اليوم؟', 'كيف أبيع زيت الزيتون؟', 'وين وصل طلبي؟', 'كيف يصير الاستلام من المركز؟'];
 function chatRender() {
   const log = $('#bzc-log'); if (!log) return;
-  log.innerHTML = (CHAT.msgs.length ? '' : `<div class="bzm assistant">أهلًا بك في البيزار. اسألني عن الأسعار، أو العروض، أو طريقة البيع والشراء، أو حالة طلبك.</div>`)
-    + CHAT.msgs.map((m) => `<div class="bzm ${m.role}">${m.role === 'user' ? esc(m.text).replace(/\n/g, '<br>') : chatHtml(m.text)}</div>`).join('')
+  log.innerHTML = (CHAT.msgs.length ? '' : `<div class="bzm assistant">أهلًا بك في البيزار. اسألني كتابةً أو بصوتك عن الأسعار، أو العروض، أو طريقة البيع والشراء، أو حالة طلبك.</div>`)
+    + CHAT.msgs.map((m, i) => `<div class="bzm ${m.role}">${m.role === 'user' ? esc(m.text).replace(/\n/g, '<br>') : chatHtml(m.text) + (TTS ? `<button type="button" class="bzc-play" data-chat="play" data-i="${i}" aria-label="استمع للرد">${IC_SPK}</button>` : '')}</div>`).join('')
     + (CHAT.busy ? '<div class="bzm assistant typing" aria-label="يكتب"><i></i><i></i><i></i></div>' : '');
   $('#bzc-sug').hidden = CHAT.msgs.length > 0;
   log.scrollTop = log.scrollHeight;
 }
 function chatSave() { store.set('bz-msgs', JSON.stringify(CHAT.msgs.slice(-30))); }
-async function chatSend(text) {
+async function chatSend(text, byVoice) {
   text = text.trim(); if (!text || CHAT.busy) return;
   CHAT.msgs.push({ role: 'user', text }); CHAT.busy = true; chatRender();
-  try { const r = await api('POST', '/api/assistant', { conv: chatConv(), text }); CHAT.msgs.push({ role: 'assistant', text: r.reply }); }
+  try { const r = await api('POST', '/api/assistant', { conv: chatConv(), text }); CHAT.msgs.push({ role: 'assistant', text: r.reply }); if (VOICE.on || byVoice) speak(r.reply); }
   catch (e) { CHAT.msgs.push({ role: 'assistant', text: e.code === 'FORBIDDEN' ? 'بدأت محادثة جديدة، أعد سؤالك.' : e.message }); if (e.code === 'FORBIDDEN') chatReset(true); }
   CHAT.busy = false; chatSave(); chatRender();
 }
@@ -1478,10 +1508,10 @@ async function chatInit() {
   document.body.insertAdjacentHTML('beforeend', `<button type="button" id="bzc-fab" class="bzc-fab" aria-controls="bzc" aria-expanded="false">${ic('slip')}<span>اسأل البيزار</span></button>
   <section id="bzc" class="bzc" role="dialog" aria-label="مساعد البيزار" hidden>
     <header class="bzc-h"><div><b>مساعد البيزار</b><small>يرد فورًا، ويحوّلك لموظف عند الحاجة</small></div>
-      <button type="button" class="bzc-x" data-chat="new" title="محادثة جديدة" aria-label="محادثة جديدة">+</button><button type="button" class="bzc-x" data-chat="close" aria-label="إغلاق">×</button></header>
+      ${TTS ? `<button type="button" id="bzc-spk" class="bzc-x ${VOICE.on ? 'on' : ''}" data-chat="voice" aria-pressed="${VOICE.on}" title="${VOICE.on ? 'إيقاف الرد بالصوت' : 'الرد بالصوت'}" aria-label="الرد بالصوت">${IC_SPK}</button>` : ''}<button type="button" class="bzc-x" data-chat="new" title="محادثة جديدة" aria-label="محادثة جديدة">+</button><button type="button" class="bzc-x" data-chat="close" aria-label="إغلاق">×</button></header>
     <div class="bzc-log" id="bzc-log" aria-live="polite"></div>
     <div class="bzc-sug" id="bzc-sug">${CHAT_SUG.map((q) => `<button type="button" class="chip" data-chat="ask">${esc(q)}</button>`).join('')}</div>
-    <form class="bzc-f" id="bzc-f"><input id="bzc-q" name="q" maxlength="1000" autocomplete="off" placeholder="اكتب سؤالك هنا" aria-label="سؤالك"><button class="btn" type="submit">أرسل</button></form>
+    <form class="bzc-f" id="bzc-f">${SR ? `<button type="button" id="bzc-mic" class="bzc-mic" data-chat="mic" aria-pressed="false" aria-label="اسأل بصوتك" title="اسأل بصوتك">${IC_MIC}</button>` : ''}<input id="bzc-q" name="q" maxlength="1000" autocomplete="off" placeholder="اكتب سؤالك هنا" aria-label="سؤالك"><button class="btn" type="submit">أرسل</button></form>
     <form class="bzc-human" id="bzc-human" hidden><input name="contact" maxlength="120" placeholder="اسمك ورقم جوالك" aria-label="اسمك ورقم جوالك" required><button class="btn sm" type="submit">أرسل للموظف</button></form>
     <button type="button" class="bzc-staff" data-chat="human">كلّم موظفًا</button>
     <p class="bzc-note">مساعد آلي قد يخطئ. لا يبيع ولا يشتري عنك، ولا تكتب له كلمات مرور.</p>
@@ -1493,9 +1523,12 @@ async function chatInit() {
     const b = e.target.closest('[data-chat]'), a = e.target.closest('a[data-chatlink]');
     if (a && phone.matches) chatOpen(false);
     if (!b) return;
-    if (b.dataset.chat === 'close') chatOpen(false);
+    if (b.dataset.chat === 'close') { chatOpen(false); TTS?.cancel(); VOICE.rec?.abort?.(); }
     else if (b.dataset.chat === 'new') chatReset();
     else if (b.dataset.chat === 'ask') chatSend(b.textContent);
+    else if (b.dataset.chat === 'mic') listen();
+    else if (b.dataset.chat === 'voice') setVoice(!VOICE.on);
+    else if (b.dataset.chat === 'play') speak(CHAT.msgs[+b.dataset.i]?.text || '');
     else if (b.dataset.chat === 'human') { if (S.me) chatHuman(); else { $('#bzc-human').hidden = false; $('#bzc-human').contact.focus(); } }
   });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#bzc').hidden) chatOpen(false); });
