@@ -1003,3 +1003,6 @@ body.auth .wrap{min-height:100vh;background:var(--bg,#f6f3ea)}
 body.panel .sidebar{background:#10241b}body.panel .topbar{border-bottom:2px solid #b57a12}
 body.auth .mticker,body.auth .ticker,body.auth .bzc-fab,body.auth .bzc,body.panel .bzc-fab,body.panel .bzc{display:none!important}
 body.auth .shead{min-height:0;padding-bottom:14px}
+/* ختم البيزار الرسمي: حبر أخضر واحد، شفاف قليلًا ليبدو مختومًا فوق الورق */
+.seal-slot{display:inline-grid;place-items:center;flex:none}.bz-seal{display:block;mix-blend-mode:multiply;opacity:.92}
+@media print{.bz-seal{opacity:.95}}

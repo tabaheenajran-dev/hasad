@@ -1443,6 +1443,36 @@ const guilloche = (R, k, rings, col, w = 0.6) => {
   }
   return out;
 };
+// ختم منصة البيزار الرسمي: دائري بحبر واحد، نص عربي أعلى الحلقة وإنجليزي أسفلها، زخرفة أمنية متشابكة، وسنبلة في الوسط.
+// كل وثيقة تحمل رمزها وتاريخها داخل الختم، فلا يُنقل ختم وثيقة إلى أخرى.
+const isoDay = (ms) => { const d = new Date(ms); return `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')}`; };
+let sealN = 0;
+const sealSvg = ({ code = '', date = '', ink = '#1f5a3e', size = 132, tilt = -9, label = 'ختم إلكتروني معتمد' } = {}) => {
+  const id = `bzs${++sealN}`, C = 120, ring = (r, w, extra = '') => `<circle cx="${C}" cy="${C}" r="${r}" fill="none" stroke="${ink}" stroke-width="${w}" ${extra}/>`;
+  const rose = (() => { let o = ''; for (let j = 0; j < 3; j++) { let d = ''; const base = 58 + j * 2.4, amp = 4.2, ph = (j * Math.PI) / 3;
+    for (let t = 0; t <= 720; t++) { const th = (t / 720) * Math.PI * 2, r = base + amp * Math.sin(18 * th + ph); d += `${t ? 'L' : 'M'}${(C + r * Math.cos(th)).toFixed(2)} ${(C + r * Math.sin(th)).toFixed(2)}`; }
+    o += `<path d="${d}Z" fill="none" stroke="${ink}" stroke-width=".45"/>`; } return o; })();
+  const ticks = Array.from({ length: 72 }, (_, i) => { const a = (i / 72) * Math.PI * 2, r1 = 76.5, r2 = i % 6 ? 78.5 : 80; return `<line x1="${(C + r1 * Math.cos(a)).toFixed(2)}" y1="${(C + r1 * Math.sin(a)).toFixed(2)}" x2="${(C + r2 * Math.cos(a)).toFixed(2)}" y2="${(C + r2 * Math.sin(a)).toFixed(2)}" stroke="${ink}" stroke-width=".7"/>`; }).join('');
+  const star = (x, y) => `<path transform="translate(${x} ${y})" d="M0-5L1.3-1.3 5 0 1.3 1.3 0 5-1.3 1.3-5 0-1.3-1.3Z" fill="${ink}"/>`;
+  const micro = Array(14).fill('ALBIZAR • SECURE • ').join('');
+  return `<svg class="bz-seal" viewBox="0 0 240 240" width="${size}" height="${size}" style="transform:rotate(${tilt}deg)" role="img" aria-label="ختم منصة البيزار${code ? `، ${esc(code)}` : ''}">
+  <defs><path id="${id}t" d="M${C - 93} ${C} A93 93 0 0 1 ${C + 93} ${C}"/><path id="${id}b" d="M${C - 99.5} ${C} A99.5 99.5 0 0 0 ${C + 99.5} ${C}"/><path id="${id}m" d="M${C} ${C - 105.5} A105.5 105.5 0 0 1 ${C} ${C + 105.5} A105.5 105.5 0 0 1 ${C} ${C - 105.5}"/>
+    <filter id="${id}f" x="-5%" y="-5%" width="110%" height="110%"><feTurbulence type="fractalNoise" baseFrequency="1.1" numOctaves="1" seed="${(code.length * 7) % 97 || 3}"/><feColorMatrix values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 -.9 1.32"/><feComposite in="SourceGraphic" operator="in"/></filter></defs>
+  <g filter="url(#${id}f)" fill="${ink}" font-family="Hasad,Tahoma,sans-serif">
+    ${ring(116, 3.2)}${ring(110.5, .8)}
+    <text font-size="3.6" letter-spacing=".35" font-family="Arial,sans-serif" font-weight="700" direction="ltr"><textPath href="#${id}m">${micro}</textPath></text>
+    ${ring(101.5, .5, 'stroke-dasharray="1 2.2"')}
+    <text font-size="13.5" font-weight="700" text-anchor="middle" direction="rtl"><textPath href="#${id}t" startOffset="50%">منصة البيزار · منبج، ريف حلب</textPath></text>
+    <text font-size="10.5" font-weight="700" text-anchor="middle" font-family="Arial,sans-serif" letter-spacing="1.6" direction="ltr"><textPath href="#${id}b" startOffset="50%">AL-BIZAR · ALBIZAR.COM</textPath></text>
+    ${star(C - 97, C)}${star(C + 97, C)}
+    ${ring(83, 1.6)}${ticks}${ring(74.5, .6)}${rose}${ring(50, 1.3)}${ring(47, .5)}
+    <g transform="translate(${C - 12} ${C - 46})" fill="none" stroke="${ink}" stroke-width="2.1" stroke-linecap="round">${IC.grain}</g>
+    <text x="${C}" y="${C + 5}" text-anchor="middle" font-family="Ruqaa,Hasad,serif" font-weight="700" font-size="31">البيزار</text>
+    <text x="${C}" y="${C + 18}" text-anchor="middle" font-size="8.4" font-weight="700">${esc(label)}</text>
+    ${code ? `<text x="${C}" y="${C + 29}" text-anchor="middle" font-family="Arial,sans-serif" font-weight="700" font-size="6.6" letter-spacing=".4" direction="ltr">${esc(code)}</text>` : ''}
+    ${date ? `<text x="${C}" y="${C + 38}" text-anchor="middle" font-family="Arial,sans-serif" font-size="5.8" letter-spacing=".4" direction="ltr">${esc(date)}</text>` : ''}
+  </g></svg>`;
+};
 // إطار متموّج للشهادة كخلفية SVG
 const waveFrame = (() => { let p = ''; for (let i = 0; i < 5; i++) { let d = ''; for (let x = 0; x <= 48; x += 2) d += `${x ? 'L' : 'M'}${x} ${(12 + 7 * Math.sin((x / 48) * Math.PI * 2 + i * 0.7)).toFixed(2)}`; p += `<path d='${d}' fill='none' stroke='%23${['235641', 'b57a12', '235641', '8fae6d', '235641'][i]}' stroke-width='.7' opacity='.75'/>`; }
   return `url(data:image/svg+xml,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' width='48' height='24'>${p.replace(/%23/g, '#')}</svg>`).replace(/'/g, '%27')})`; })();
@@ -1485,7 +1515,7 @@ V.printCert = async (id) => {
         <div><dt>تكلفة الحصص</dt><dd>${money(c.cost, c.currency)}</dd></div>
         <div><dt>مالك منذ</dt><dd>${longDate(c.since)}</dd></div></dl>
       <footer class="cert2-foot">
-        <div class="cert2-sign"><span class="cert-seal" aria-hidden="true">البيزار<br><small>صدرت إلكترونيًا</small></span><div><span class="cert2-line"></span><b>إدارة منصة البيزار</b><small>مدير الأصل: ${esc(o.manager || 'مركز حصاد البلد')}</small></div></div>
+        <div class="cert2-sign"><span class="seal-slot">${sealSvg({ code: c.serial, date: isoDay(c.issued_at || Date.now()), size: 118 })}</span><div><span class="cert2-line"></span><b>إدارة منصة البيزار</b><small>مدير الأصل: ${esc(o.manager || 'مركز حصاد البلد')}</small></div></div>
         <div class="cert2-qr">${qrSvg(url, 96)}<div><span>امسح الرمز أو أدخل رمز التحقق في albizar.com/#/verify</span><b class="num" dir="ltr">${esc(c.code.replace(/(.{4})/g, '$1 ').trim())}</b></div></div>
       </footer>${S.users?.length ? '<p class="doc-demo cert2-demo">وضع تجريبي: هذه الشهادة ليست مستندًا قانونيًا.</p>' : ''}${micro}
     </div>
@@ -1519,7 +1549,7 @@ V.printAsset = async (id) => {
     <section class="deed-sec"><h3>الشهادات والإثباتات المرفقة</h3>
       ${r.proofs.length ? `<table class="doc-lines"><thead><tr><th>الوثيقة</th><th class="dm">التاريخ</th><th class="dm">الوزن أو العدد</th><th class="dm">الملفات</th></tr></thead><tbody>${r.proofs.map((p) => `<tr><td><span class="deed-k k-${p.kind}">${KP[p.kind] || ''}</span> ${esc(p.title)}${p.note ? `<small>${esc(p.note)}</small>` : ''}</td><td class="dm">${longDate(p.created_at)}</td><td class="dm">${p.weight_g != null ? `<span class="num">${nf.format(p.weight_g / 1000)}</span> كغ` : p.count_n != null ? `<span class="num">${p.count_n}</span>` : '—'}</td><td class="dm"><span class="noprint">${p.files.length ? p.files.map((f, i) => `<a href="${f.url}" target="_blank" rel="noopener">ملف ${i + 1}</a>`).join(' ') : '—'}</span><span class="onlyprint-i">${p.files.length} ملف</span></td></tr>`).join('')}</tbody></table>` : '<p class="deed-small">لم تُرفع وثائق بعد.</p>'}</section>
     <section class="deed-sec"><h3>البيع والتوزيع</h3><p class="deed-small" style="color:var(--ink)">${esc(o.sale_method || '')}. ${esc(o.distribution_rule || '')}</p></section>
-    <footer class="deed-foot"><div class="deed-sig"><span class="cert2-line"></span><b>${esc(o.manager || 'مركز حصاد البلد')}</b><small>مدير الأصل</small></div><span class="cert-seal" aria-hidden="true">البيزار<br><small>صدرت إلكترونيًا</small></span><div class="deed-sig"><span class="cert2-line"></span><b>منصة البيزار</b><small>الجهة المُصدِرة</small></div></footer>
+    <footer class="deed-foot"><div class="deed-sig"><span class="cert2-line"></span><b>${esc(o.manager || 'مركز حصاد البلد')}</b><small>مدير الأصل</small></div><span class="seal-slot">${sealSvg({ code: a.code, date: isoDay(Date.now()), size: 124 })}</span><div class="deed-sig"><span class="cert2-line"></span><b>منصة البيزار</b><small>الجهة المُصدِرة</small></div></footer>
     <p class="deed-note">كل وثيقة مذكورة محفوظة بملفها في صفحة الفرصة، قسم «إثبات الأصل». امسح الرمز أعلى السند لفتحها.${S.users?.length ? ' <b class="doc-demo">وضع تجريبي: هذه الوثيقة ليست مستندًا قانونيًا.</b>' : ''}</p>
   </article>`;
 };
