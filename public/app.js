@@ -100,7 +100,7 @@ const A_ST = { pending: ['بانتظار الاعتماد', 'warn'], open: ['م�
 const O_ST = { draft: ['مسودة', 'warn'], open: ['مفتوحة للمشاركة', 'ok'], funded: ['اكتمل التمويل', 'info'], asset_purchased: ['اشتُري الأصل', 'info'], holding: ['تخزين أو رعاية', 'info'], listed: ['معروض للبيع', 'warn'], sold: ['تم البيع', 'ok'], distributed: ['وُزّعت الحصيلة', 'ok'], cancelled: ['ملغاة', 'bad'] };
 const FLOW = ['open', 'funded', 'asset_purchased', 'holding', 'listed', 'sold', 'distributed'];
 const R_ST = { held: ['حجز مؤقت', 'warn'], confirmed: ['مشاركة مؤكدة', 'ok'], refunded: ['أُعيد المبلغ', 'bad'] };
-const ORD = { awaiting_weight: ['بانتظار الوزن عند التسليم', 'warn'], awaiting_payment: ['بانتظار السداد', 'warn'], paid: ['مسدَّد — بانتظار التسليم', 'info'], delivered: ['سُلِّم', 'ok'], void: ['ملغى', 'bad'] };
+const ORD = { awaiting_weight: ['بانتظار الوزن عند التسليم', 'warn'], awaiting_payment: ['بانتظار السداد', 'warn'], paid: ['مسدَّد ومحجوز — بانتظار الاستلام', 'info'], delivered: ['سُلِّم', 'ok'], void: ['ملغى', 'bad'], refunded: ['أُعيد المبلغ', 'bad'] };
 const tag = ([t, c]) => `<span class="tag ${c}">${t}</span>`;
 const isStaff = () => S.me && ['admin', 'ops', 'warehouse', 'accountant'].includes(S.me.role);
 const can = (...roles) => S.me && roles.includes(S.me.role);
@@ -755,6 +755,50 @@ function res(p) { // المستحق بعد البيع، ثم التوزيع ال
   return `<div class="tk total"><span>${p.payout != null ? 'التوزيع المستلم' : 'المستحق لك'}</span><b>${money(amt, p.currency)}</b></div>
     <div class="tk"><span>نتيجة الحصة</span><b>${pl >= 0 ? `<span class="tag ok">ربح ${money(pl, p.currency)}</span>` : `<span class="tag bad">خسارة ${money(-pl, p.currency)}</span>`}</b></div>`;
 }
+// ───────── الاستلام: الرمز، الدفعات المسلَّمة، مهلة الاعتراض، والقرار ─────────
+function disputesCard(list) {
+  if (!list.length) return '';
+  const open = list.filter((x) => x.status === 'open');
+  const item = (x) => { const pend = x.handovers.filter((h) => h.status === 'pending').reduce((t, h) => t + h.seller_amount, 0);
+    return `<li class="dsp ${x.status}"><div class="row between"><b>أمر ${x.order_id}: ${esc(x.title)}</b><span class="muted small">${dt(x.created_at)}</span></div>
+    <div class="small muted">المشتري ${esc(x.buyer_name)}، البائع ${esc(x.seller_name)}. المحجوز الآن ${money(x.hold_amount - x.released - x.refunded, x.currency)}</div>
+    <p>${esc(x.reason)}</p>${x.files.length ? `<div class="pf-files">${x.files.map(ofile).join('')}</div>` : ''}
+    ${x.handovers.map((h) => `<div class="small">تسليم ${dt(h.at)}${h.weight_milli ? `، ${kgOf(h.weight_milli)}` : ''}${h.note ? `: ${esc(h.note)}` : ''}</div>${h.files.length ? `<div class="pf-files">${h.files.map(ofile).join('')}</div>` : ''}`).join('')}
+    ${x.status === 'open' ? `<form class="f" data-form="disputeResolve" data-id="${x.id}"><label>القرار<select name="decision" required><option value="release">رفض الاعتراض وإتمام البيع</option><option value="partial">خصم جزئي يعود للمشتري</option><option value="refund">إعادة المبلغ كاملًا للمشتري</option></select></label>
+      <label>مبلغ الخصم بالدولار (للخصم الجزئي، حتى <span class="num" dir="ltr">${nf.format(pend / 100)} $</span>)<input name="refund" type="number" min="0" step="0.01"></label><label class="full">سبب القرار<input name="note" maxlength="500" required placeholder="يصل للطرفين"></label><div class="full"><button class="btn sm">احسم الاعتراض</button></div></form>`
+      : `<div class="small"><b>${DECIDE[x.decision]}</b>${x.refund ? ` (${money(x.refund, x.currency)})` : ''}${x.note ? `: ${esc(x.note)}` : ''}</div>`}</li>`; };
+  return `<section class="card"><h2>الاعتراضات على الاستلام ${open.length ? `<span class="tag warn">${open.length} مفتوح</span>` : ''}</h2><ul class="hlist">${list.slice(0, 20).map(item).join('')}</ul></section>`;
+}
+const qtyTxt = (o, milli) => `<span class="num">${nf.format(milli / 1000)}</span> ${esc(o.unit || '')}`;
+const ofile = (f) => f.kind === 'image' ? `<a class="pf-img" href="${f.url}" target="_blank" rel="noopener"><img src="${f.url}" alt="" loading="lazy"></a>` : f.kind === 'video' ? `<video class="pf-vid" src="${f.url}" controls preload="metadata" playsinline></video>` : `<a class="pf-doc" href="${f.url}" target="_blank" rel="noopener">${ic('slip')}<span>PDF</span></a>`;
+const DECIDE = { release: 'رُفض الاعتراض وأُتمّ البيع', partial: 'خصم جزئي أُعيد للمشتري', refund: 'أُعيد المبلغ كاملًا' };
+function deliverForm(o) {
+  const whole = o.price_basis === 'lot' || o.price_basis === 'kg', left = (o.qty_all ?? 0) - (o.delivered_milli ?? 0);
+  return `<details class="dlv"><summary class="btn sm">سلِّم</summary><form class="f" data-form="deliverOrder" data-id="${o.id}">
+    <label>رمز الاستلام من المشتري<input name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="off" placeholder="6 أرقام"></label>
+    ${whole ? '' : `<label>الكمية المسلَّمة الآن (${esc(o.unit || '')})<input name="qty" type="number" min="0" step="any" max="${left / 1000}" value="${left / 1000}" required></label>`}
+    <label>الوزن عند التسليم كغ (اختياري)<input name="kg" type="number" min="0" step="0.1"></label><label class="full">ملاحظة<input name="note" maxlength="500" placeholder="حالة البضاعة عند التسليم"></label>
+    <label class="full">صورة البضاعة ووصل الميزان<input name="files" type="file" multiple accept="image/jpeg,image/png,image/webp,video/mp4,video/quicktime,video/webm,application/pdf"></label>
+    ${can('admin', 'ops') ? '<label class="full">بلا رمز؟ اكتب السبب (للمدير فقط)<input name="nocode" maxlength="300" placeholder="مثل: المشتري حاضر بهويته وضاع جواله"></label>' : ''}
+    <div class="full"><button class="btn sm">سجّل التسليم</button></div></form></details>`;
+}
+function settleRow(o) {
+  const hs = o.handovers || [], ds = o.disputes || [], open = ds.find((x) => x.status === 'open');
+  const code = o.handover_code ? `<div class="hcode"><span>رمز الاستلام</span><b class="num" dir="ltr">${o.handover_code}</b><small>أعطه لموظف المركز عند الاستلام فقط. المبلغ محجوز لدى البيزار حتى تستلم.</small></div>` : '';
+  if (!code && !hs.length && !ds.length) return '';
+  const part = o.qty_all && hs.length && o.delivered_milli < o.qty_all ? `<div class="small"><b>سُلّم ${qtyTxt(o, o.delivered_milli)} من ${qtyTxt(o, o.qty_all)}</b></div>` : '';
+  const hline = (h) => `<li><div><b>سُلّم ${qtyTxt(o, h.qty_milli)}</b> <span class="muted small">${dt(h.at)}${h.by_name ? `، ${esc(h.by_name)}` : ''}${h.weight_milli ? `، الوزن ${kgOf(h.weight_milli)}` : ''}</span>
+    ${h.status === 'pending' ? `<span class="tag warn">${open ? 'موقوف: اعتراض مفتوح' : `محجوز حتى ${dt(h.release_at)}`}</span>` : h.status === 'released' ? '<span class="tag ok">حُوّل الثمن</span>' : '<span class="tag bad">أُعيد للمشتري</span>'}</div>
+    ${h.note ? `<div class="small">${esc(h.note)}</div>` : ''}${h.no_code ? `<div class="small warn-t">سُلّم بلا رمز: ${esc(h.no_code)}</div>` : ''}${h.files?.length ? `<div class="pf-files">${h.files.map(ofile).join('')}</div>` : ''}</li>`;
+  const dline = (x) => `<li class="dsp ${x.status}"><div><b>${x.status === 'open' ? 'اعتراض مفتوح' : `اعتراض حُسم: ${DECIDE[x.decision]}${x.refund ? ` (${money(x.refund, o.currency)})` : ''}`}</b> <span class="muted small">${dt(x.created_at)}</span></div><div class="small">${esc(x.reason)}</div>${x.note ? `<div class="small muted">قرار الإدارة: ${esc(x.note)}</div>` : ''}${x.files?.length ? `<div class="pf-files">${x.files.map(ofile).join('')}</div>` : ''}
+    ${x.status === 'open' && S.me?.id === o.buyer_id ? `<form class="row" data-form="disputeFiles" data-id="${x.id}" style="gap:6px;margin-top:6px"><input name="files" type="file" multiple accept="image/jpeg,image/png,image/webp,video/mp4,video/quicktime,application/pdf" required><button class="btn sm ghost">أضف صورًا</button></form>` : ''}</li>`;
+  const canDispute = S.me?.id === o.buyer_id && !open && hs.some((h) => h.status === 'pending' && h.release_at > Date.now());
+  const disputeForm = canDispute ? `<details class="dlv"><summary class="btn sm ghost">اعترض على الاستلام</summary><form class="f" data-form="disputeNew" data-id="${o.id}">
+    <label class="full">ما العيب أو النقص؟<textarea name="reason" rows="2" required minlength="5" maxlength="1500" placeholder="مثل: نقص 3 أكياس، أو خروف أعرج"></textarea></label>
+    <label class="full">صور أو فيديو<input name="files" type="file" multiple accept="image/jpeg,image/png,image/webp,video/mp4,video/quicktime,application/pdf"></label>
+    <div class="full"><button class="btn sm">أرسل الاعتراض</button> <span class="muted small">يتوقف تحويل المبلغ للبائع حتى تقرر الإدارة.</span></div></form></details>` : '';
+  return `<tr class="setrow"><td colspan="7"><div class="settle">${code}${part}${hs.length ? `<ul class="hlist">${hs.map(hline).join('')}</ul>` : ''}${ds.length ? `<ul class="hlist">${ds.map(dline).join('')}</ul>` : ''}${disputeForm}</div></td></tr>`;
+}
 function ordersTable(orders) {
   if (!orders.length) return '<div class="card empty">لا أوامر تسليم بعد</div>';
   return `<div class="card scroll"><table><tr><th>الأمر</th><th>السلعة</th><th>المشتري</th><th>البائع</th><th>الإجمالي</th><th>الحالة</th><th></th></tr>
@@ -762,9 +806,9 @@ function ordersTable(orders) {
     <td>${o.status === 'delivered' && S.me?.id === o.buyer_id ? (o.my_stars ? `<span class="stars small">قيّمتَ البائع <b aria-hidden="true">${'★'.repeat(o.my_stars)}${'☆'.repeat(5 - o.my_stars)}</b><span class="sr">${o.my_stars} من 5</span></span>` : `<form data-form="rate" data-id="${o.id}" class="row" style="gap:6px"><select name="stars" required aria-label="تقييم البائع" style="width:auto"><option value="">قيّم البائع</option><option value="5">٥ ممتاز</option><option value="4">٤ جيد جدًا</option><option value="3">٣ مقبول</option><option value="2">٢ ضعيف</option><option value="1">١ سيئ</option></select><input name="comment" maxlength="300" placeholder="ملاحظة، اختياري" aria-label="ملاحظة" style="width:150px"><button class="btn sm">أرسل</button></form>`) : ''}
     ${o.status === 'awaiting_payment' && S.me?.id === o.buyer_id ? `<a class="btn sm" href="#/pay/${o.id}">سدِّد</a>` : ''}${o.status === 'awaiting_payment' && can('admin', 'accountant') ? `<a class="btn sm ghost" href="#/pay/${o.id}">قبض نقدي</a>` : ''}
     ${o.category === 'livestock' && !o.arrived_at && ['awaiting_weight', 'awaiting_payment', 'paid'].includes(o.status) && can('admin', 'ops', 'warehouse') ? `<button class="btn sm ghost" data-act="arrived" data-id="${o.id}">وصلت المركز</button>` : ''}
-    ${o.status === 'paid' && (o.category !== 'livestock' || o.arrived_at) && can('admin', 'ops', 'warehouse') ? `<button class="btn sm" data-act="deliver" data-id="${o.id}">سُلِّم</button>` : ''}
+    ${o.status === 'paid' && (o.category !== 'livestock' || o.arrived_at) && can('admin', 'ops', 'warehouse') ? deliverForm(o) : ''}
     ${o.price_basis === 'kg' && ['awaiting_weight', 'awaiting_payment'].includes(o.status) && can('admin', 'ops', 'warehouse') ? weighForm(o) : ''}
-    ${['awaiting_payment', 'awaiting_weight'].includes(o.status) && can('admin', 'ops') ? `<button class="btn sm danger" data-act="voidOrder" data-id="${o.id}">${o.status === 'awaiting_weight' ? 'ألغِ الأمر' : 'ألغِ لعدم السداد'}</button>` : ''}</td></tr>`).join('')}</table></div>`;
+    ${['awaiting_payment', 'awaiting_weight'].includes(o.status) && can('admin', 'ops') ? `<button class="btn sm danger" data-act="voidOrder" data-id="${o.id}">${o.status === 'awaiting_weight' ? 'ألغِ الأمر' : 'ألغِ لعدم السداد'}</button>` : ''}</td></tr>${settleRow(o)}`).join('')}</table></div>`;
 }
 
 const sq = (s, milli) => `<span class="num">${nf.format(milli / 1000)}</span> ${SHIP_UNIT[s.category]}`;
@@ -1239,8 +1283,8 @@ V.admin = async () => {
       <td>${qty(a.quantity_milli, a.unit)}${a.mode === 'fixed' && a.status !== 'pending' ? `<div class="small muted">المتاح ${qty(a.remaining_milli, a.unit)}</div>` : ''}</td><td>${money(a.top_amount ?? a.start_price, a.currency)} <span class="small muted">${basisOf(a)}</span></td><td>${tag(A_ST[a.status])}</td>
       <td>${a.status === 'pending' && manage ? `<div class="row"><button class="btn sm" data-act="approve" data-id="${a.id}">اعتمد وانشر</button><button class="btn sm danger" data-act="rejectListing" data-id="${a.id}">ارفض</button></div>` : ''}</td></tr>`).join('') || '<tr><td colspan="7" class="empty">لا عروض في هذا القسم.</td></tr>'}</table></div>`;
   } else if (tab === 'orders') {
-    const [orders, feed] = await Promise.all([api('GET', '/api/orders'), api('GET', '/api/feed/orders')]);
-    body = `<h2>أوامر السوق والمزادات والمواشي</h2>${ordersTable(orders)}
+    const [orders, feed, disputes] = await Promise.all([api('GET', '/api/orders'), api('GET', '/api/feed/orders'), can('admin', 'ops') ? api('GET', '/api/disputes') : []]);
+    body = `${disputesCard(disputes)}<h2>أوامر السوق والمزادات والمواشي</h2>${ordersTable(orders)}
     <h2>حجوزات مراكز التجميع</h2><div class="card scroll"><table><tr><th>رقم</th><th>الصنف والمركز</th><th>المشتري</th><th>الكمية</th><th>الإجمالي</th><th>الحالة</th><th></th></tr>
     ${feed.map((o) => `<tr><td class="num">F-${o.id}</td><td><b>${esc(o.product)}</b><div class="small muted">${esc(o.center)}</div></td><td>${esc(o.buyer || '—')}</td><td><span class="num">${o.bags}</span> ${unitOf(o)}</td><td>${money(o.total, o.currency)}</td><td>${tag(FEED_ST[o.status])}</td>
       <td>${o.status === 'picked_up' ? `<a class="btn sm ghost" href="#/print/order/${o.id}">الإيصال</a>` : ''}${o.status === 'reserved' && can('admin', 'ops', 'warehouse') ? `<button class="btn sm" data-act="feedPicked" data-id="${o.id}">سُلِّم ودُفع</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="7" class="empty">لا حجوزات.</td></tr>'}</table></div>`;
@@ -1554,7 +1598,18 @@ const videoDuration = (file) => new Promise((res) => { const v = document.create
 const hours = (f) => +f.hours.value * 3600 * 1000;
 const milli = (v) => Math.round(parseFloat(v) * 1000);
 
+const upFiles = async (url, files, btn, label) => { let i = 0; for (const file of files) { btn.textContent = `يرفع ${++i} من ${files.length}`; let r; try { r = await fetch(url, { method: 'POST', headers: { 'Content-Type': file.type || 'application/octet-stream' }, body: file }); } catch { throw new Error('انقطع الاتصال أثناء الرفع. أعد المحاولة.'); } const j = await r.json(); if (!j.ok) throw new Error(`${file.name}: ${j.message}`); } btn.textContent = label; };
 const FORMS = {
+  deliverOrder: (f) => { const files = [...f.files.files], btn = $('button', f); btn.disabled = true;
+    return run(async () => {
+      const r = await api('POST', `/api/orders/${f.dataset.id}/deliver`, { code: f.code.value.trim(), qty_milli: f.qty ? Math.round(parseFloat(f.qty.value) * 1000) : undefined, weight_milli: f.kg.value ? Math.round(parseFloat(f.kg.value) * 1000) : undefined, note: f.note.value.trim(), no_code_reason: f.nocode?.value.trim() || undefined });
+      await upFiles(`/api/handovers/${r.handover_id}/file`, files, btn, 'سجّل التسليم');
+    }, 'سُجّل التسليم. يُحوَّل الثمن للبائع بعد 24 ساعة إن لم يعترض المشتري.').finally(() => { btn.disabled = false; btn.textContent = 'سجّل التسليم'; }); },
+  disputeNew: (f) => { const files = [...f.files.files], btn = $('button', f); btn.disabled = true;
+    return run(async () => { const r = await api('POST', `/api/orders/${f.dataset.id}/dispute`, { reason: f.reason.value.trim() }); await upFiles(`/api/disputes/${r.id}/file`, files, btn, 'أرسل الاعتراض'); },
+      'وصل اعتراضك للإدارة، وأُوقف تحويل المبلغ.').finally(() => { btn.disabled = false; btn.textContent = 'أرسل الاعتراض'; }); },
+  disputeFiles: (f) => { const btn = $('button', f); btn.disabled = true; return run(() => upFiles(`/api/disputes/${f.dataset.id}/file`, [...f.files.files], btn, 'أضف صورًا'), 'أُضيفت الصور.').finally(() => { btn.disabled = false; btn.textContent = 'أضف صورًا'; }); },
+  disputeResolve: (f) => run(() => api('POST', `/api/disputes/${f.dataset.id}/resolve`, { decision: f.decision.value, refund: f.decision.value === 'partial' ? Math.round(parseFloat(f.refund.value) * 100) : undefined, note: f.note.value.trim() }), 'حُسم الاعتراض.'),
   proofNew: (f) => { const files = [...f.files.files], btn = $('button', f); btn.disabled = true;
     return run(async () => {
       const p = await api('POST', `/api/opportunities/${f.dataset.id}/proofs`, { kind: f.kind.value, title: f.title.value.trim(), note: f.note.value.trim(), count: f.count.value, weight_kg: f.weight_kg.value });

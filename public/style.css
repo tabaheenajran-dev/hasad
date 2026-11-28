@@ -647,3 +647,15 @@ body.site .bzc-fab{bottom:24px}
 .rrow:first-child{border-top:0}.rrow:hover{background:#f7faf5}
 .rr-t{display:grid;gap:2px;min-width:0}.rr-c{display:grid;gap:2px;justify-items:start}
 @media (max-width:860px){.rsum{grid-template-columns:1fr}.rrow{grid-template-columns:1fr 1fr 1fr}.rrow>.mark{display:none}.rrow>.rr-c:last-child{display:none}.rr-t{grid-column:1/-1}.rbar{grid-template-columns:1fr 70px}.rb-n{grid-column:1/-1}}
+/* الاستلام والاعتراض */
+.setrow>td{background:#f8faf6;border-top:0}
+.settle{display:grid;gap:10px;padding:4px 0}
+.hcode{display:grid;grid-template-columns:auto auto 1fr;align-items:center;gap:4px 14px;background:#fff;border:1px dashed var(--green);border-radius:12px;padding:10px 14px;justify-self:start}
+.hcode span{font-size:13px;color:var(--muted)}.hcode b{font-size:26px;letter-spacing:6px;color:var(--green)}.hcode small{color:var(--muted);font-size:12.5px;max-width:320px}
+.hlist{list-style:none;margin:0;padding:0;display:grid;gap:8px}.hlist>li{background:#fff;border:1px solid var(--line);border-radius:10px;padding:10px 12px;display:grid;gap:6px}
+.hlist>li>div:first-child{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.dsp.open{border-color:#d9a43d;background:#fffaf0}.warn-t{color:#8a5a00}
+.dlv>summary{list-style:none;display:inline-flex}.dlv>summary::-webkit-details-marker{display:none}.dlv[open]>summary{margin-bottom:8px}
+.dlv form{background:#fff;border:1px solid var(--line);border-radius:10px;padding:12px;min-width:min(520px,80vw)}
+@media (max-width:600px){.hcode{grid-template-columns:1fr}.hcode b{font-size:24px}}
+@media (max-width:860px){table.tcards tr.setrow{margin-top:-14px;border-top:0;border-radius:0 0 16px 16px;background:#f8faf6}table.tcards tr.setrow td{display:block;text-align:start;border:0}table.tcards tr.setrow td::before{content:none}.dlv form{min-width:0}}

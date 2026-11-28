@@ -62,6 +62,11 @@ export function addProof(db, user, oppId, b, now) {
   return { id };
 }
 
+// نوع الملف وحدّه، لأي ملف إثبات (تسليم أو اعتراض)
+export function proofSlotFor(mime) {
+  const t = TYPES[String(mime ?? '').split(';')[0].trim().toLowerCase()] ?? fail('INVALID', 'نوع الملف غير مقبول. الصور JPG أو PNG أو WEBP، والفيديو MP4 أو MOV أو WEBM، والمستندات PDF.');
+  return { kind: t[0], ext: t[1], mime: Object.keys(TYPES).find((k) => TYPES[k] === t), max: LIMIT[t[0]], max_s: 600 };
+}
 export function proofSlot(db, user, proofId, mime) {
   d.requireRole(user, 'weigh');
   const p = one(db, 'SELECT * FROM asset_proofs WHERE id=?', proofId) ?? fail('NOT_FOUND', 'التحديث غير موجود', 404);

@@ -32,6 +32,10 @@ export function seed(db, now) {
   d.setFxRate(db, acc, 13_200_00, now - 3 * H);
   const [khaled, yusuf, samer, firas, layla, maher] = [21, 22, 23, 24, 25, 26].map(get);
   for (const x of [khaled, yusuf, samer, firas, layla, maher]) d.topUpDemo(db, x.id, 'USD', 15_000_00, 'seed', now - 30 * DAY);
+  // الاستلام برمز المشتري، ثم يُحوَّل الثمن بعد مهلة الاعتراض
+  const handOver = (auctionId, at) => { const o = db.prepare('SELECT o.*, a.category FROM orders o JOIN auctions a ON a.id=o.auction_id WHERE o.auction_id=?').get(auctionId);
+    if (o.category === 'livestock' && !o.arrived_at) d.recordArrival(db, wh, o.id, at);
+    d.markDelivered(db, wh, o.id, at, { code: o.handover_code }); d.releaseDue(db, at + 25 * H); };
   db.exec(PROOF_SCHEMA);
   const proof = (oppId, kind, title, note, at, r = {}) => addProof(db, kind === 'purchase' || kind === 'weigh' ? wh : ops, oppId, { kind, title, note, ...r }, at);
 
@@ -58,7 +62,8 @@ export function seed(db, now) {
   d.placeBid(db, khaled, a1, 226_00, k('b2'), t + 9 * DAY + 2 * H);
   d.closeAuction(db, a1, t + 10 * DAY);
   d.payOrder(db, khaled, db.prepare('SELECT id FROM orders WHERE auction_id=?').get(a1).id, t + 10 * DAY + H);
-  d.distribute(db, acc, done, t + 11 * DAY);
+  handOver(a1, t + 10 * DAY + 2 * H);
+  d.distribute(db, acc, done, t + 11 * DAY + 4 * H);
 
   // ٢) و٣) فرصتا النموذج السابق كما هما: قطيع عواس (٨٠ حصة × ٩٠) ودفعة الشعير الموسمية (١٠٠ حصة × ٦٠)
   const mkOpp = (data, at) => { const id = d.createOpportunity(db, admin, { currency: 'USD', est_sale: null, fee_bps: 0,
@@ -272,10 +277,22 @@ export function seed(db, now) {
       const a = d.listOpportunityForSale(db, ops, id, { price_basis: 'lot', start_price: sale, min_increment: 10_00, duration_ms: 24 * H }, t0 + (len - 2) * DAY);
       d.placeBid(db, khaled, a, sale, k(`p${i}-b`), t0 + (len - 2) * DAY + H);
       d.closeAuction(db, a, t0 + (len - 1) * DAY);
-      { const o = db.prepare('SELECT * FROM orders WHERE auction_id=?').get(a); d.payOrder(db, khaled, o.id, t0 + (len - 1) * DAY + H); }
+      { const o = db.prepare('SELECT * FROM orders WHERE auction_id=?').get(a); d.payOrder(db, khaled, o.id, t0 + (len - 1) * DAY + H); handOver(a, t0 + (len - 1) * DAY + 2 * H); }
       proof(id, 'sale', 'البيع والتسليم', 'سُلّم الأصل للمشتري بعد السداد.', t0 + (len - 1) * DAY + 2 * H);
-      d.distribute(db, acc, id, t0 + len * DAY);
+      d.distribute(db, acc, id, t0 + len * DAY + 4 * H);
     });
+  }
+
+  // الاستلام برمز المشتري: ليلى اشترت ٤ نعاج عواس بسعر ثابت وسددت، واستلمت رأسين قبل ٣ ساعات، فالمبلغ محجوز ومهلة الاعتراض جارية
+  {
+    const fixed = db.prepare("SELECT id FROM auctions WHERE mode='fixed' AND title='نعاج عواس ولّادة' AND status='open'").get();
+    if (fixed) {
+      const o = d.buyFixed(db, layla, fixed.id, 4000, k('ly-buy'), now - 6 * H).order;
+      d.payOrder(db, layla, o.id, now - 5 * H);
+      d.recordArrival(db, ops, o.id, now - 4 * H);
+      const code = db.prepare('SELECT handover_code c FROM orders WHERE id=?').get(o.id).c;
+      d.markDelivered(db, ops, o.id, now - 3 * H, { code, qty_milli: 2000, weight_milli: 88_000, note: 'رأسان بحالة جيدة، والباقي غدًا' });
+    }
   }
 
   // إثبات وجود الأصل للفرص الحالية: فواتير، أوزان، معاينات دورية

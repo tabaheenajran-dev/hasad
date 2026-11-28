@@ -23,6 +23,14 @@ const oppData = (over = {}) => ({
 });
 const code = (fn, c) => assert.throws(fn, (e) => e.code === c, `expected ${c}`);
 const key = (s) => `k-${s}-0000000`;
+// السداد ثم الاستلام برمز المشتري ثم مرور مهلة الاعتراض: يصل الثمن للبائع
+function settle(s, orderId, at, payer = s.buyer) {
+  d.payOrder(s.db, payer, orderId, at);
+  const o = s.db.prepare('SELECT o.*, a.category FROM orders o JOIN auctions a ON a.id=o.auction_id WHERE o.id=?').get(orderId);
+  if (o.category === 'livestock' && !o.arrived_at) d.recordArrival(s.db, s.admin, orderId, at);
+  d.markDelivered(s.db, s.admin, orderId, at, { code: o.handover_code });
+  d.releaseDue(s.db, at + 25 * H);
+}
 
 function fundedOpp(s, over) {
   const id = d.createOpportunity(s.db, s.admin, oppData(over), T0);
@@ -50,7 +58,7 @@ test('الدورة الكاملة: تمويل ← شراء ← مزاد ← مص
   const auc = sellViaAuction(s, id, 2_500_00);
   const order = d.viewAuction(s.db, auc, s.buyer).order;
   assert.equal(order.status, 'awaiting_payment');
-  d.payOrder(s.db, s.buyer, order.id, T0 + 5 * H);
+  settle(s, order.id, T0 + 5 * H);
   assert.equal(d.viewOpportunity(s.db, id, T0).status, 'sold');
   d.addExpense(s.db, s.admin, id, 'نقل وتخزين', 80_00, key('e1'), T0 + 5 * H);
   const out = d.distribute(s.db, s.admin, id, T0 + 6 * H);
@@ -67,7 +75,7 @@ test('البيع بخسارة: المشارك يتحمل الخسارة بنسب
   const s = setup();
   const id = fundedOpp(s);
   const auc = sellViaAuction(s, id, 1_500_00);
-  d.payOrder(s.db, s.buyer, d.viewAuction(s.db, auc, s.buyer).order.id, T0 + 5 * H);
+  settle(s, d.viewAuction(s.db, auc, s.buyer).order.id, T0 + 5 * H);
   const out = d.distribute(s.db, s.admin, id, T0 + 6 * H);
   assert.equal(out.pool, 2_100_00 - 2_000_00 - 30_00 + 1_500_00); // 1570
   const p = d.portfolio(s.db, 11, T0 + 6 * H)[0];
@@ -81,7 +89,7 @@ test('التوزيع لا يضيّع أي قرش عند الكسور (الباق
   d.publishOpportunity(s.db, s.admin, id, T0);
   for (const [u, k] of [[s.a, 'a'], [s.b, 'b'], [s.c, 'c']]) d.confirmReservation(s.db, u, d.reserveShares(s.db, u, id, 1, key(k), T0).id, T0);
   const auc = sellViaAuction(s, id, 2_000_01);
-  d.payOrder(s.db, s.buyer, d.viewAuction(s.db, auc, s.buyer).order.id, T0 + 5 * H);
+  settle(s, d.viewAuction(s.db, auc, s.buyer).order.id, T0 + 5 * H);
   const out = d.distribute(s.db, s.admin, id, T0 + 6 * H);
   assert.equal(out.rows.reduce((t, r) => t + r.payout, 0), out.pool);
   assert.equal(d.balance(s.db, 1, 'USD'), 0);
@@ -202,6 +210,12 @@ test('فشل سداد المزاد ثم تكراره: خصم واحد فقط', (
   d.payOrder(s.db, s.a, order.id, T0 + 3 * H);
   assert.equal(d.payOrder(s.db, s.a, order.id, T0 + 3 * H).duplicate, true);
   assert.equal(d.balance(s.db, 11, 'USD'), 5_000_00);
+  assert.equal(d.balance(s.db, 14, 'USD'), 0, 'الثمن محجوز حتى الاستلام');
+  const o = s.db.prepare('SELECT * FROM orders WHERE id=?').get(order.id);
+  d.markDelivered(s.db, s.admin, order.id, T0 + 4 * H, { code: o.handover_code });
+  d.releaseDue(s.db, T0 + 4 * H + 23 * H);
+  assert.equal(d.balance(s.db, 14, 'USD'), 0, 'قبل انتهاء مهلة الاعتراض');
+  d.releaseDue(s.db, T0 + 4 * H + 24 * H);
   assert.equal(d.balance(s.db, 14, 'USD'), 20_000_00);
 });
 
@@ -254,7 +268,7 @@ test('اختبار القبول: قطيع ٧٬٢٠٠ على ٨٠ حصة، ٥ ح�
   const auc = d.listOpportunityForSale(s.db, s.admin, id, { price_basis: 'lot', start_price: 6_000_00, min_increment: 50_00, duration_ms: 2 * H }, T0 + 2 * H);
   d.placeBid(s.db, s.buyer, auc, 6_700_00, key('bid'), T0 + 3 * H);
   d.closeAuction(s.db, auc, T0 + 4 * H);
-  d.payOrder(s.db, s.buyer, d.viewAuction(s.db, auc, s.buyer).order.id, T0 + 5 * H);
+  settle(s, d.viewAuction(s.db, auc, s.buyer).order.id, T0 + 5 * H);
   p = d.portfolio(s.db, 11, T0 + 5 * H)[0];
   assert.equal(p.due, 400_00, 'المستحق بعد البيع');
   assert.equal(p.due - p.cost, -50_00, 'خسارة ٥٠');
@@ -271,7 +285,7 @@ test('مصاريف تتجاوز الحصيلة: التوزيع صفر، والأ
   const id = fundedOpp(s);
   const auc = sellViaAuction(s, id, 1_000_00);
   d.addExpense(s.db, s.admin, id, 'نفوق وعلاج', 1_500_00, key('big'), T0 + 4 * H);
-  d.payOrder(s.db, s.buyer, d.viewAuction(s.db, auc, s.buyer).order.id, T0 + 5 * H);
+  settle(s, d.viewAuction(s.db, auc, s.buyer).order.id, T0 + 5 * H);
   const out = d.distribute(s.db, s.admin, id, T0 + 6 * H);
   assert.equal(out.pool, 0);
   assert.equal(d.balance(s.db, 1, 'USD'), 0);

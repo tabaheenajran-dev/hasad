@@ -4,16 +4,17 @@ import assert from 'node:assert/strict';
 import { openDb } from '../server/db.js';
 import { createApp } from '../server/server.js';
 import { seed } from '../server/seed.js';
+import * as d from '../server/domain.js';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 const UP = mkdtempSync(path.join(tmpdir(), 'hasad-up-'));
 
-let server, base, now = Date.now();
+let server, base, db, now = Date.now();
 const H = 3600 * 1000;
 
 before(async () => {
-  const db = openDb();
+  db = openDb();
   seed(db, now);
   server = createApp(db, { clock: () => now, uploads: UP });
   await new Promise((r) => server.listen(0, r));
@@ -21,11 +22,21 @@ before(async () => {
 });
 after(() => { server.close(); rmSync(UP, { recursive: true, force: true }); });
 
+// الاستلام برمز المشتري ثم مرور مهلة الاعتراض: يصل الثمن للبائع
+function settle(orderId) {
+  const o = db.prepare('SELECT o.*, a.category FROM orders o JOIN auctions a ON a.id=o.auction_id WHERE o.id=?').get(orderId), admin = db.prepare('SELECT * FROM users WHERE id=10').get();
+  if (o.category === 'livestock' && !o.arrived_at) d.recordArrival(db, admin, orderId, now);
+  d.markDelivered(db, admin, orderId, now, { code: o.handover_code });
+  d.releaseDue(db, now + 25 * H, orderId);
+}
 async function login(id) {
   const r = await fetch(`${base}/api/login`, { method: 'POST', body: JSON.stringify({ user_id: id }) });
   return r.headers.get('set-cookie').split(';')[0];
 }
 async function api(cookie, method, path, body) {
+  // التسليم يحتاج رمز المشتري: الاختبارات تقرؤه من قاعدة البيانات ما لم تمرّر غيره
+  const dm = method === 'POST' && /^\/api\/orders\/(\d+)\/deliver$/.exec(path);
+  if (dm && !(body && ('code' in body || 'no_code_reason' in body))) body = { ...(body || {}), code: db.prepare('SELECT handover_code c FROM orders WHERE id=?').get(+dm[1])?.c };
   // عروض الاختبار تُسلَّم من المركز الرئيسي ما لم يحدَّد غيره (center_id: null يختبر الغياب)
   if (method === 'POST' && path === '/api/auctions' && body && !('center_id' in body)) body = { ...body, center_id: 1 };
   const r = await fetch(base + path, { method, headers: cookie ? { cookie } : {}, body: body ? JSON.stringify(body) : undefined });
@@ -309,6 +320,7 @@ test('البيع العادي بسعر ثابت: شراء جزئي، آخر ال
   const bal = async (c) => (await api(c, 'GET', '/api/me')).data.wallets.find((w) => w.currency === 'USD').balance;
   const [b0, s0] = [await bal(b), await bal(seller)];
   await Promise.all([1, 2].map(() => api(b, 'POST', `/api/orders/${rest.id}/pay`)));
+  settle(rest.id);
   assert.equal(await bal(b), b0 - 10 * 165_00); assert.equal(await bal(seller), s0 + 10 * 165_00 - 33_00); // البائع يقبض الثمن ناقص 2% نسبة المنصة
   // البيع بالطن يقبل الكسور، وعرض الدفعة الكاملة لا يُجزَّأ
   const w = await api(a, 'POST', '/api/auctions/8/buy', { quantity_milli: 2500, idem: key() });
@@ -450,6 +462,7 @@ test('المواشي بالكيلو قائمًا، حساب المربّي، و�
   const rev = async () => (await api(acc, 'GET', '/api/admin/overview')).data.revenue.find((w) => w.currency === 'USD').balance;
   const [b0, s0, r0] = [await bal(buyer), await bal(breeder), await rev()];
   await Promise.all([1, 2].map(() => api(buyer, 'POST', `/api/orders/${o.id}/pay`)));
+  settle(o.id);
   assert.deepEqual([await bal(buyer), await bal(breeder), await rev()], [b0 - 814_00, s0 + 814_00 - 16_28, r0 + 16_28]);
   assert.equal((await api(wh, 'POST', `/api/orders/${o.id}/weight`, { weight_milli: 100_000 })).code, 'BAD_STATE'); // لا تعديل بعد السداد
   // النسبة يغيّرها المحاسب أو المدير، وتسري على الأوامر اللاحقة فقط
@@ -666,8 +679,9 @@ test('النقل: كلٌّ يدفع نقلته، والإدارة تختار أ�
   const [b0, s0, r0] = [await bal(buyer), await bal(seller), await rev()];
   await Promise.all([1, 2].map(() => api(buyer, 'POST', `/api/orders/${o.id}/pay`)));
   const com = Math.round((400_00 * bps) / 10000), ts = 4 * fee[v1].fee_head, tb = 4 * fee[v2].fee_head;
-  assert.deepEqual([await bal(buyer), await bal(seller), await rev()], [b0 - 400_00 - tb, s0 + 400_00 - com - ts, r0 + com + ts + tb]);
   assert.equal((await api(buyer, 'POST', `/api/orders/${o.id}/delivery`, { village_id: null })).code, 'BAD_STATE');  // لا تغيير بعد السداد
+  settle(o.id);
+  assert.deepEqual([await bal(buyer), await bal(seller), await rev()], [b0 - 400_00 - tb, s0 + 400_00 - com - ts, r0 + com + ts + tb]);
   // أساس «الكيلومتر»: المسافة × أجرة الكيلومتر للنقلة، مهما كانت الكمية
   assert.ok((await api(acc, 'POST', '/api/transport/settings', { mode: 'km', rate_km: 50 })).ok);
   const o2 = (await api(buyer, 'POST', `/api/auctions/${id}/buy`, { quantity_milli: 2000, idem: key() })).data.order;
@@ -789,6 +803,7 @@ test('طلبات الشراء: يطلب الجزار، يصل الطلب إلى 
   const bal = async (c) => (await api(c, 'GET', '/api/me')).data.wallets.find((w) => w.currency === 'USD').balance;
   const s0 = await bal(winner);
   await api(butcher, 'POST', `/api/orders/${win.order_id}/pay`);
+  settle(win.order_id);
   assert.equal(await bal(winner), s0 + 6 * price - Math.round((6 * price * bps) / 10000));
   // الإشعارات تُقرأ
   assert.ok((await unread(butcher)) >= 2); await api(butcher, 'POST', '/api/notifications/read'); assert.equal(await unread(butcher), 0);
@@ -1087,8 +1102,10 @@ test('صفحة السداد: ملخص الأمر للمشتري، والقبض �
   const paid = (await api(acc, 'POST', `/api/orders/${oid}/cash`)).data;
   assert.deepEqual([paid.order.status, paid.cash], ['paid', view.due]);
   assert.equal(await bal(buyer), b0);                                                               // النقد دخل وخرج: رصيد المشتري كما هو
-  assert.equal(await bal(seller), s0 + 200_00 - paid.order.commission - paid.order.transport_seller);
+  assert.equal(await bal(seller), s0, 'الثمن محجوز حتى الاستلام');
   assert.equal((await api(acc, 'POST', `/api/orders/${oid}/cash`)).code, 'BAD_STATE');              // لا قبض ثانٍ
   assert.equal((await api(buyer, 'GET', `/api/orders/${oid}/pay`)).data.status, 'paid');
+  settle(oid);
+  assert.equal(await bal(seller), s0 + 200_00 - paid.order.commission - paid.order.transport_seller);
   assert.ok((await api(buyer, 'GET', '/api/notifications')).data.items.some((n) => n.title === 'سُجّل دفعك النقدي'));
 });

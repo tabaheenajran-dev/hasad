@@ -262,7 +262,7 @@ CREATE TABLE IF NOT EXISTS orders (
   delivered_at INTEGER,
   boarding_days INTEGER NOT NULL DEFAULT 0,
   boarding_fee INTEGER NOT NULL DEFAULT 0,        -- رسم الإيواء المحصَّل من المشتري عند التسليم
-  status TEXT NOT NULL CHECK (status IN ('awaiting_weight','awaiting_payment','paid','delivered','void')),
+  status TEXT NOT NULL CHECK (status IN ('awaiting_weight','awaiting_payment','paid','delivered','void','refunded')),
   created_at INTEGER NOT NULL
 );
 -- عملية التوريد «أكمل الشحنة»: مطلوب ← مؤكد من الموردين ← مقبول بعد الوزن والفحص ← مسلَّم
@@ -487,6 +487,30 @@ export function openDb(path = ':memory:') {
     kind TEXT NOT NULL CHECK (kind IN ('join','payout','buy','sell')), ref_id INTEGER, lines TEXT NOT NULL, total INTEGER NOT NULL, currency TEXT NOT NULL, created_at INTEGER NOT NULL, UNIQUE (kind, opportunity_id, user_id, ref_id))`);
   widenChecks(db, 'reservations', [["CHECK (status IN ('held','confirmed','expired','refunded'))", "CHECK (status IN ('held','confirmed','expired','refunded','sold'))"]]);
   widenChecks(db, 'assets', [["CHECK (kind IN ('grain','sheep','feed','other'))", "CHECK (kind IN ('grain','sheep','feed','oil','other'))"]]);
+  widenChecks(db, 'orders', [["CHECK (status IN ('awaiting_weight','awaiting_payment','paid','delivered','void'))", "CHECK (status IN ('awaiting_weight','awaiting_payment','paid','delivered','void','refunded'))"]]);
+  { // حجز ثمن البيع حتى الاستلام: الرمز، والمحجوز، وما خرج منه
+    const oc = db.prepare('PRAGMA table_info(orders)').all().map((c) => c.name);
+    for (const [c, t] of [['hold_amount', 'INTEGER NOT NULL DEFAULT 0'], ['released', 'INTEGER NOT NULL DEFAULT 0'], ['refunded', 'INTEGER NOT NULL DEFAULT 0'],
+      ['handover_code', 'TEXT'], ['code_tries', 'INTEGER NOT NULL DEFAULT 0'], ['delivered_milli', 'INTEGER NOT NULL DEFAULT 0']])
+      if (!oc.includes(c)) db.exec(`ALTER TABLE orders ADD COLUMN ${c} ${t}`);
+  }
+  db.exec(`
+CREATE TABLE IF NOT EXISTS order_handovers (
+  id INTEGER PRIMARY KEY, order_id INTEGER NOT NULL REFERENCES orders(id),
+  qty_milli INTEGER NOT NULL, weight_milli INTEGER, note TEXT, no_code TEXT,
+  seller_amount INTEGER NOT NULL, commission_part INTEGER NOT NULL, transport_part INTEGER NOT NULL, buyer_part INTEGER NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','released','refunded')),
+  by_id INTEGER REFERENCES users(id), at INTEGER NOT NULL, release_at INTEGER NOT NULL, released_at INTEGER);
+CREATE INDEX IF NOT EXISTS order_handovers_due ON order_handovers(status, release_at);
+CREATE TABLE IF NOT EXISTS order_disputes (
+  id INTEGER PRIMARY KEY, order_id INTEGER NOT NULL REFERENCES orders(id), by_id INTEGER NOT NULL REFERENCES users(id),
+  reason TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','resolved')),
+  decision TEXT CHECK (decision IN ('release','partial','refund')), refund INTEGER NOT NULL DEFAULT 0, note TEXT,
+  created_at INTEGER NOT NULL, resolved_at INTEGER, resolved_by INTEGER);
+CREATE TABLE IF NOT EXISTS order_files (
+  id INTEGER PRIMARY KEY, ref_type TEXT NOT NULL CHECK (ref_type IN ('handover','dispute')), ref_id INTEGER NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('image','video','pdf')), mime TEXT NOT NULL, size INTEGER NOT NULL, file TEXT NOT NULL UNIQUE,
+  by_id INTEGER, created_at INTEGER NOT NULL);`);
   widenChecks(db, 'share_receipts', [["CHECK (kind IN ('join','payout'))", "CHECK (kind IN ('join','payout','buy','sell'))"]]);
   // سوق الحصص بين المشاركين، وتكلفة الحصة لكل مالك (من اشترى من مشارك آخر دفع سعرًا غير سعر الاشتراك)
   if (!db.prepare('PRAGMA table_info(reservations)').all().some((c) => c.name === 'unit_cost')) db.exec('ALTER TABLE reservations ADD COLUMN unit_cost INTEGER');

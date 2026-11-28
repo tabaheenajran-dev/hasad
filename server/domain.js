@@ -303,6 +303,8 @@ export function distribute(db, actor, oppId, now) {
   return tx(db, () => {
     const o = getOpp(db, oppId);
     need(o.status === 'sold', 'BAD_STATE', 'التوزيع يكون بعد إتمام البيع وتحصيله');
+    need(!one(db, "SELECT o.id FROM orders o JOIN auctions a ON a.id=o.auction_id WHERE a.opportunity_id=? AND o.status IN ('paid','delivered') AND o.hold_amount > o.released + o.refunded", oppId),
+      'BAD_STATE', 'ثمن البيع محجوز حتى يستلم المشتري وتمر مهلة الاعتراض. التوزيع بعدها.');
     const cash = opportunityCash(db, oppId);
     const pool = Math.max(0, cash);
     const exp = one(db, "SELECT COALESCE(SUM(amount),0) n FROM expenses WHERE opportunity_id=? AND kind='expense'", oppId).n;
@@ -854,11 +856,14 @@ function payOrderIn(db, user, orderId, now) {
     const commission = Math.round((o.total * o.commission_bps) / 10000);
     // كلٌّ يدفع نقلته: التوصيل يضاف إلى ما يدفعه المشتري، ونقل البائع إلى المركز يُخصم من ثمنه (ولا يتجاوز ما بقي له)
     const trSeller = Math.min(o.transport_seller, o.total - commission), transport = trSeller + o.transport_buyer;
-    move(db, { userId: o.buyer_id, currency: o.currency, amount: -(o.total + o.transport_buyer), kind: 'auction_payment', refType: 'order', refId: o.id, idem: `order:${o.id}:pay`, now });
-    move(db, { userId: o.seller_id, currency: o.currency, amount: o.total - commission - trSeller, kind: 'auction_proceeds', refType: 'order', refId: o.id, idem: `order:${o.id}:recv`, now });
-    if (commission > 0) move(db, { userId: REVENUE_ID, currency: o.currency, amount: commission, kind: 'market_commission', refType: 'order', refId: o.id, idem: `order:${o.id}:commission`, now });
-    if (transport > 0) move(db, { userId: REVENUE_ID, currency: o.currency, amount: transport, kind: 'transport_fee', refType: 'order', refId: o.id, idem: `order:${o.id}:transport`, now });
-    run(db, "UPDATE orders SET status='paid', commission=?, transport_seller=? WHERE id=?", commission, trSeller, o.id);
+    // الثمن كله يُحجز في حساب الأمانات، ولا يصل البائع إلا بعد الاستلام ومرور مهلة الاعتراض
+    const held = o.total + o.transport_buyer;
+    move(db, { userId: o.buyer_id, currency: o.currency, amount: -held, kind: 'auction_payment', refType: 'order', refId: o.id, idem: `order:${o.id}:pay`, now });
+    move(db, { userId: holdId(db), currency: o.currency, amount: held, kind: 'sale_hold', refType: 'order', refId: o.id, idem: `order:${o.id}:hold`, now });
+    const code = String(randomInt(0, 1_000_000)).padStart(6, '0');
+    run(db, "UPDATE orders SET status='paid', commission=?, transport_seller=?, hold_amount=?, handover_code=?, code_tries=0 WHERE id=?", commission, trSeller, held, code, o.id);
+    notify(db, o.buyer_id, `رمز استلام الأمر ${o.id}: ${code}`, 'أعطِ هذا الرمز لموظف المركز عند استلام البضاعة فقط، ولا تعطه لأحد قبلها. المبلغ محجوز لدى البيزار حتى تستلم.', '#/mine', now);
+    void transport;
     const a = getAuction(db, o.auction_id);
     if (a.opportunity_id) {
       const opp = getOpp(db, a.opportunity_id);
@@ -918,21 +923,176 @@ export function recordOrderWeight(db, actor, orderId, weightMilli, now) {
     return one(db, 'SELECT * FROM orders WHERE id=?', orderId);
   });
 }
-export function markDelivered(db, actor, orderId, now) {
+// ───────── الاستلام: برمز المشتري، بإثبات، وعلى دفعات، ثم مهلة اعتراض قبل وصول المال للبائع ─────────
+export const disputeHours = (db) => Number(one(db, "SELECT value FROM settings WHERE key='dispute_hours'")?.value ?? 24);
+// حساب الأمانات الذي يُحجز فيه ثمن البيع: حساب نظام يُنشأ مرة واحدة ويُحفظ رقمه في الإعدادات
+export function holdId(db) {
+  const v = one(db, "SELECT value FROM settings WHERE key='hold_account_id'")?.value;
+  if (v) return Number(v);
+  const id = Number(run(db, "INSERT INTO users (name, role) VALUES ('أمانات البيع حتى الاستلام', 'system')").lastInsertRowid);
+  run(db, "INSERT OR REPLACE INTO settings (key, value) VALUES ('hold_account_id', ?)", String(id));
+  return id;
+}
+const orderQty = (db, o) => o.quantity_milli ?? getAuction(db, o.auction_id).quantity_milli;
+export function markDelivered(db, actor, orderId, now, b = {}) {
   requireRole(actor, 'weigh');
+  const o0 = one(db, 'SELECT * FROM orders WHERE id=?', orderId) ?? fail('NOT_FOUND', 'الأمر غير موجود', 404);
+  need(o0.status === 'paid', 'BAD_STATE', 'التسليم بعد السداد');
+  { // الصلاحية والحالة أولًا، ثم الرمز
+    const a0 = getAuction(db, o0.auction_id);
+    if (o0.dest_center_id ?? a0.center_id) branchGuard(db, actor, o0.dest_center_id ?? a0.center_id);
+    need(a0.category !== 'livestock' || o0.arrived_at != null, 'BAD_STATE', 'سجّل وصول المواشي إلى المركز قبل تسليمها.');
+  }
+  const noCode = String(b.no_code_reason ?? '').trim();
+  if (noCode) need(ROLE.manage.includes(actor.role), 'FORBIDDEN', 'التسليم بلا رمز قرار مدير الفرع أو الإدارة', 403);
+  else {
+    need(o0.code_tries < 5, 'LOCKED', 'أُدخل رمز خاطئ 5 مرات. التسليم الآن يحتاج مدير الفرع مع ذكر السبب.', 423);
+    if (String(b.code ?? '').trim() !== o0.handover_code) {
+      run(db, 'UPDATE orders SET code_tries=code_tries+1 WHERE id=?', orderId);   // خارج المعاملة: تبقى المحاولة محسوبة
+      audit(db, actor, 'order.code_wrong', 'order', orderId, null, now);
+      fail('BAD_CODE', `رمز الاستلام غير صحيح. بقيت ${4 - o0.code_tries} محاولات.`);
+    }
+  }
   return tx(db, () => {
     const o = one(db, 'SELECT * FROM orders WHERE id=?', orderId);
-    need(o && o.status === 'paid', 'BAD_STATE', 'التسليم بعد السداد');
+    need(o.status === 'paid', 'BAD_STATE', 'التسليم بعد السداد');
     const a = getAuction(db, o.auction_id);
     if (o.dest_center_id ?? a.center_id) branchGuard(db, actor, o.dest_center_id ?? a.center_id); // يسلّم موظف فرع المركز الذي يستلم منه المشتري
     need(a.category !== 'livestock' || o.arrived_at != null, 'BAD_STATE', 'سجّل وصول المواشي إلى المركز قبل تسليمها.');
-    const b = boardingFor(db, o, a, now);
-    // رسم الإيواء يدفعه المشتري نقدًا في المركز عند الاستلام، ويدخل الإيرادات مرة واحدة
-    if (b.fee > 0) move(db, { userId: REVENUE_ID, currency: o.currency, amount: b.fee, kind: 'boarding_fee', refType: 'order', refId: o.id, idem: `order:${o.id}:boarding`, now });
-    run(db, "UPDATE orders SET status='delivered', delivered_at=?, boarding_days=?, boarding_fee=? WHERE id=?", now, b.days, b.fee, orderId);
-    audit(db, actor, 'order.deliver', 'order', orderId, { boarding_days: b.days, boarding_fee: b.fee }, now);
-    return one(db, 'SELECT * FROM orders WHERE id=?', orderId);
+    const qtyAll = orderQty(db, o), left = qtyAll - o.delivered_milli;
+    const whole = a.price_basis === 'lot' || a.price_basis === 'kg';      // الدفعة الكاملة والبيع بالوزن يُسلَّمان مرة واحدة
+    const qty = b.qty_milli == null || b.qty_milli === '' ? left : Number(b.qty_milli);
+    need(isInt(qty) && qty > 0 && qty <= left, 'INVALID', 'الكمية المسلَّمة غير صحيحة');
+    need(!whole || qty === left, 'INVALID', 'هذا الأمر يُسلَّم دفعة واحدة كاملة');
+    const weight = b.weight_milli == null || b.weight_milli === '' ? null : Number(b.weight_milli);
+    need(weight == null || (isInt(weight) && weight > 0), 'INVALID', 'الوزن غير صحيح');
+    const last = qty === left, prev = one(db, 'SELECT COALESCE(SUM(seller_amount),0) s, COALESCE(SUM(commission_part),0) c, COALESCE(SUM(transport_part),0) t, COALESCE(SUM(buyer_part),0) b FROM order_handovers WHERE order_id=?', o.id);
+    const sellerNet = o.total - o.commission - o.transport_seller, trAll = o.transport_seller + o.transport_buyer;
+    const part = (all, done) => (last ? all - done : Math.round((all * qty) / qtyAll));
+    const h = { seller: part(sellerNet, prev.s), com: part(o.commission, prev.c), tr: part(trAll, prev.t) };
+    h.buyer = h.seller + h.com + h.tr;
+    const releaseAt = now + disputeHours(db) * 3600_000;
+    const id = Number(run(db, `INSERT INTO order_handovers (order_id,qty_milli,weight_milli,note,no_code,seller_amount,commission_part,transport_part,buyer_part,by_id,at,release_at)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`, o.id, qty, weight, String(b.note ?? '').trim().slice(0, 1000) || null, noCode || null, h.seller, h.com, h.tr, h.buyer, actor.id, now, releaseAt).lastInsertRowid);
+    run(db, 'UPDATE orders SET delivered_milli=delivered_milli+? WHERE id=?', qty, o.id);
+    if (last) {
+      const bd = boardingFor(db, o, a, now);
+      // رسم الإيواء يدفعه المشتري نقدًا في المركز عند الاستلام، ويدخل الإيرادات مرة واحدة
+      if (bd.fee > 0) move(db, { userId: REVENUE_ID, currency: o.currency, amount: bd.fee, kind: 'boarding_fee', refType: 'order', refId: o.id, idem: `order:${o.id}:boarding`, now });
+      run(db, "UPDATE orders SET status='delivered', delivered_at=?, boarding_days=?, boarding_fee=? WHERE id=?", now, bd.days, bd.fee, orderId);
+    }
+    const hrs = disputeHours(db), unit = a.unit || '';
+    notify(db, o.buyer_id, last ? `استلمت أمرك رقم ${o.id}` : `استلمت دفعة من أمرك رقم ${o.id}`, `${nfm(qty)} ${unit}. إن وجدت عيبًا أو نقصًا اعترض خلال ${hrs} ساعة من صفحة «حصصي» أو «طلباتي»، وإلا يُحوَّل الثمن للبائع.`, '#/mine', now);
+    notify(db, o.seller_id, `سُلِّمت بضاعتك للمشتري (أمر ${o.id})`, `${nfm(qty)} ${unit}. يصلك ${moneyText(db, h.seller, o.currency)} بعد ${hrs} ساعة إن لم يعترض المشتري.`, '#/mine', now);
+    audit(db, actor, 'order.deliver', 'order', orderId, { handover: id, qty, no_code: noCode || undefined }, now);
+    return { ...one(db, 'SELECT * FROM orders WHERE id=?', orderId), handover_id: id, release_at: releaseAt };
   });
+}
+const nfm = (milli) => (milli / 1000).toLocaleString('en-US', { maximumFractionDigits: 3 });
+const hasOpenDispute = (db, orderId) => !!one(db, "SELECT id FROM order_disputes WHERE order_id=? AND status='open'", orderId);
+// تحويل دفعة مسلَّمة من الأمانات: للبائع صافيه، وللمنصة نسبتها وأجرة النقل. يُخصم من البائع ما أُعيد للمشتري إن وُجد
+function releaseHandover(db, h, now, cut = 0) {
+  const o = one(db, 'SELECT * FROM orders WHERE id=?', h.order_id), H = holdId(db), seller = h.seller_amount - cut;
+  const mv = (userId, amount, kind, tag) => { if (amount > 0) { move(db, { userId: H, currency: o.currency, amount: -amount, kind, refType: 'order', refId: o.id, idem: `handover:${h.id}:${tag}:out`, now });
+    move(db, { userId, currency: o.currency, amount, kind, refType: 'order', refId: o.id, idem: `handover:${h.id}:${tag}`, now }); } };
+  if (cut > 0) mv(o.buyer_id, cut, 'dispute_refund', 'refund');
+  mv(o.seller_id, seller, 'auction_proceeds', 'seller');
+  mv(REVENUE_ID, h.commission_part, 'market_commission', 'commission');
+  mv(REVENUE_ID, h.transport_part, 'transport_fee', 'transport');
+  run(db, "UPDATE order_handovers SET status='released', released_at=? WHERE id=?", now, h.id);
+  run(db, 'UPDATE orders SET released=released+?, refunded=refunded+? WHERE id=?', h.buyer_part - cut, cut, o.id);
+  if (o.seller_id !== ESCROW_ID) notify(db, o.seller_id, `وصلك ثمن بضاعتك (أمر ${o.id})`, `${moneyText(db, seller, o.currency)} في محفظتك.`, '#/wallet', now);
+}
+// كل ساعة تقريبًا: ما انتهت مهلة اعتراضه ولا خلاف عليه يُحوَّل
+export function releaseDue(db, now, orderId = null) {
+  for (const h of all(db, `SELECT * FROM order_handovers WHERE status='pending' AND release_at<=? ${orderId ? 'AND order_id=?' : ''} ORDER BY id`, now, ...(orderId ? [orderId] : []))) {
+    if (hasOpenDispute(db, h.order_id)) continue;
+    tx(db, () => releaseHandover(db, h, now));
+  }
+}
+export function openDispute(db, user, orderId, b, now) {
+  requireUser(user);
+  return tx(db, () => {
+    const o = one(db, 'SELECT * FROM orders WHERE id=?', orderId);
+    need(o && o.buyer_id === user.id, 'NOT_FOUND', 'الأمر غير موجود', 404);
+    need(one(db, "SELECT id FROM order_handovers WHERE order_id=? AND status='pending' AND release_at>?", o.id, now), 'BAD_STATE', `الاعتراض خلال ${disputeHours(db)} ساعة من الاستلام فقط`);
+    need(!hasOpenDispute(db, o.id), 'BAD_STATE', 'لديك اعتراض مفتوح على هذا الأمر');
+    const reason = String(b.reason ?? '').trim();
+    need(reason.length >= 5 && reason.length <= 1500, 'INVALID', 'اكتب سبب الاعتراض: ما العيب أو النقص؟');
+    const id = Number(run(db, 'INSERT INTO order_disputes (order_id,by_id,reason,created_at) VALUES (?,?,?,?)', o.id, user.id, reason, now).lastInsertRowid);
+    notify(db, o.seller_id, `اعتراض من المشتري على الأمر ${o.id}`, `${reason}. أُوقف تحويل المبلغ حتى تقرر الإدارة.`, '#/mine', now);
+    for (const s of all(db, "SELECT id FROM users WHERE role IN ('admin','ops') AND deleted_at IS NULL")) notify(db, s.id, `اعتراض جديد على الأمر ${o.id}`, reason, '#/admin', now);
+    audit(db, user, 'order.dispute', 'order', o.id, { dispute: id }, now);
+    return { id };
+  });
+}
+export function resolveDispute(db, actor, id, b, now) {
+  requireRole(actor, 'manage');
+  return tx(db, () => {
+    const dsp = one(db, 'SELECT * FROM order_disputes WHERE id=?', id) ?? fail('NOT_FOUND', 'الاعتراض غير موجود', 404);
+    need(dsp.status === 'open', 'BAD_STATE', 'حُسم هذا الاعتراض من قبل');
+    const o = one(db, 'SELECT * FROM orders WHERE id=?', dsp.order_id), decision = String(b.decision ?? ''), note = String(b.note ?? '').trim() || null;
+    need(['release', 'partial', 'refund'].includes(decision), 'INVALID', 'اختر القرار');
+    const pend = all(db, "SELECT * FROM order_handovers WHERE order_id=? AND status='pending' ORDER BY id", o.id);
+    let refund = 0;
+    if (decision === 'release') pend.forEach((h) => releaseHandover(db, h, now));
+    else if (decision === 'partial') {
+      refund = Number(b.refund);
+      const cap = pend.reduce((t, h) => t + h.seller_amount, 0);
+      need(isInt(refund) && refund > 0 && refund <= cap, 'INVALID', `مبلغ الخصم بين 0 و${moneyText(db, cap, o.currency)}`);
+      let left = refund;
+      for (const h of pend) { const cut = Math.min(left, h.seller_amount); left -= cut; releaseHandover(db, h, now, cut); }
+    } else {
+      // إعادة المبلغ كاملًا: كل ما بقي محجوزًا يعود للمشتري، والبضاعة تعود للبائع
+      refund = o.hold_amount - o.released - o.refunded;
+      need(refund > 0, 'BAD_STATE', 'لا مبلغ محجوزًا لهذا الأمر');
+      const H = holdId(db);
+      move(db, { userId: H, currency: o.currency, amount: -refund, kind: 'dispute_refund', refType: 'order', refId: o.id, idem: `dispute:${id}:refund:out`, now });
+      move(db, { userId: o.buyer_id, currency: o.currency, amount: refund, kind: 'dispute_refund', refType: 'order', refId: o.id, idem: `dispute:${id}:refund`, now });
+      run(db, "UPDATE order_handovers SET status='refunded' WHERE order_id=? AND status='pending'", o.id);
+      run(db, "UPDATE orders SET status='refunded', refunded=refunded+? WHERE id=?", refund, o.id);
+      const a = getAuction(db, o.auction_id);
+      if (a.opportunity_id) { // بيع أصل فرصة أُلغي: تعود الفرصة إلى الرعاية، وتُردّ رسوم المنصة
+        const fee = one(db, "SELECT amount FROM expenses WHERE opportunity_id=? AND kind='platform_fee'", a.opportunity_id)?.amount ?? 0;
+        if (fee > 0) {
+          move(db, { userId: REVENUE_ID, currency: o.currency, amount: -fee, kind: 'platform_fee', refType: 'opportunity', refId: a.opportunity_id, idem: `dispute:${id}:fee-back-out`, now });
+          move(db, { userId: ESCROW_ID, currency: o.currency, amount: fee, kind: 'platform_fee', refType: 'opportunity', refId: a.opportunity_id, idem: `dispute:${id}:fee-back`, now });
+          run(db, "DELETE FROM expenses WHERE opportunity_id=? AND kind='platform_fee'", a.opportunity_id);
+        }
+        run(db, 'UPDATE opportunities SET sale_amount=NULL WHERE id=?', a.opportunity_id);
+        run(db, "UPDATE auctions SET status='unsold', winner_bid_id=NULL WHERE id=?", a.id);
+        revertOppToHolding(db, a, 'أُعيد المبلغ للمشتري بعد اعتراض، والأصل عاد للرعاية', now);
+      }
+    }
+    run(db, "UPDATE order_disputes SET status='resolved', decision=?, refund=?, note=?, resolved_at=?, resolved_by=? WHERE id=?", decision, refund, note, now, actor.id, id);
+    const msg = decision === 'release' ? 'رُفض الاعتراض وأُتمّ البيع.' : decision === 'partial' ? `خصم ${moneyText(db, refund, o.currency)} أُعيد للمشتري، والباقي للبائع.` : `أُعيد المبلغ كاملًا (${moneyText(db, refund, o.currency)}) للمشتري، وتعود البضاعة للبائع.`;
+    for (const u of [o.buyer_id, o.seller_id]) notify(db, u, `قرار الاعتراض على الأمر ${o.id}`, `${msg}${note ? ` ${note}` : ''}`, '#/mine', now);
+    audit(db, actor, 'order.dispute_resolve', 'order', o.id, { dispute: id, decision, refund }, now);
+    return { decision, refund };
+  });
+}
+export const handoversOf = (db, orderId) => all(db, 'SELECT h.*, u.name by_name FROM order_handovers h LEFT JOIN users u ON u.id=h.by_id WHERE h.order_id=? ORDER BY h.id', orderId);
+export const disputesOf = (db, orderId) => all(db, 'SELECT * FROM order_disputes WHERE order_id=? ORDER BY id', orderId);
+// ملفات إثبات التسليم والاعتراض
+export function orderFileSlot(db, user, refType, refId) {
+  requireUser(user);
+  if (refType === 'handover') { requireRole(user, 'weigh'); need(one(db, 'SELECT id FROM order_handovers WHERE id=?', refId), 'NOT_FOUND', 'التسليم غير موجود', 404); }
+  else {
+    const dsp = one(db, 'SELECT d.*, o.buyer_id FROM order_disputes d JOIN orders o ON o.id=d.order_id WHERE d.id=?', refId) ?? fail('NOT_FOUND', 'الاعتراض غير موجود', 404);
+    need(dsp.buyer_id === user.id || ROLE.manage.includes(user.role), 'FORBIDDEN', 'لا تملك صلاحية', 403);
+    need(dsp.status === 'open', 'BAD_STATE', 'حُسم الاعتراض');
+  }
+  need(one(db, 'SELECT COUNT(*) n FROM order_files WHERE ref_type=? AND ref_id=?', refType, refId).n < 8, 'LIMIT', 'أقصى عدد للملفات 8');
+}
+export const addOrderFile = (db, user, refType, refId, f, now) => ({ id: Number(run(db, 'INSERT INTO order_files (ref_type,ref_id,kind,mime,size,file,by_id,created_at) VALUES (?,?,?,?,?,?,?,?)', refType, refId, f.kind, f.mime, f.size, f.file, user.id, now).lastInsertRowid), url: `/ofile/${f.file}` });
+export const orderFiles = (db, refType, refId) => all(db, 'SELECT id, kind, size, file FROM order_files WHERE ref_type=? AND ref_id=? ORDER BY id', refType, refId).map((f) => ({ id: f.id, kind: f.kind, url: `/ofile/${f.file}` }));
+// من يرى ملفات الأمر: المشتري والبائع والموظفون
+export function orderFileAccess(db, user, file) {
+  const f = one(db, 'SELECT * FROM order_files WHERE file=?', file);
+  if (!f || !user) return null;
+  const orderId = f.ref_type === 'handover' ? one(db, 'SELECT order_id FROM order_handovers WHERE id=?', f.ref_id)?.order_id : one(db, 'SELECT order_id FROM order_disputes WHERE id=?', f.ref_id)?.order_id;
+  const o = one(db, 'SELECT buyer_id, seller_id FROM orders WHERE id=?', orderId);
+  return o && (o.buyer_id === user.id || o.seller_id === user.id || ROLE.staff.includes(user.role)) ? f : null;
 }
 // إيواء المواشي: عدد الرؤوس × الأيام × رسم اليوم. اليوم يُحسب كاملًا متى بدأ، بعد ساعات الإعفاء
 export function boardingFor(db, o, a, now) {

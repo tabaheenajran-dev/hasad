@@ -12,7 +12,7 @@ import { videoSeconds } from './video.js';
 import { makeCodeSender } from './otp.js';
 import { withValue, portfolioSummary, toggleWatch, isWatching, reviewReservation, getShareReceipt, shareStatement } from './stake.js';
 import { SOON_SCHEMA, joinWaitlist, waitlist } from './soon.js';
-import { PROOF_SCHEMA, addProof, proofSlot, proofMagicOk, addProofFile, proofByFile, removeProof, listProofs, trackRecord } from './proof.js';
+import { PROOF_SCHEMA, addProof, proofSlot, proofSlotFor, proofMagicOk, addProofFile, proofByFile, removeProof, listProofs, trackRecord } from './proof.js';
 import { ASSISTANT_SCHEMA, assistantConfig, assistantReply, requestHuman, supportTickets, closeTicket } from './assistant.js';
 import { spawn, spawnSync } from 'node:child_process';
 import { renameSync } from 'node:fs';
@@ -46,6 +46,7 @@ export function createApp(db, { clock = () => Date.now(), uploads = process.env.
     d.expireRequests(db, now);
     d.accrueStorage(db, now);
     d.runInvestPlans(db, now);  // الاستثمار الشهري التلقائي في يومه
+    d.releaseDue(db, now);      // ثمن ما سُلِّم ومرّت مهلة اعتراضه يُحوَّل للبائع
   }
   const isStaff = (u) => !!u && ['admin', 'ops', 'warehouse', 'accountant'].includes(u.role);
   function currentUser(req) {
@@ -281,10 +282,14 @@ export function createApp(db, { clock = () => Date.now(), uploads = process.env.
     ['GET', /^\/api\/orders$/, ({ user, now }) => {
       if (!user) throw new d.AppError('UNAUTHENTICATED', 'سجّل الدخول أولًا', 401);
       const staff = ['admin', 'ops', 'warehouse', 'accountant'].includes(user.role);
-      return q(`SELECT o.*, a.title, a.category, a.center_id, (SELECT name FROM transport_villages WHERE id=o.dest_village_id) dest_village, (SELECT name FROM feed_centers WHERE id=o.dest_center_id) dest_center, a.quantity_milli lot_milli, a.price_basis, a.start_price unit_price, b.name buyer_name, (SELECT stars FROM ratings WHERE order_id=o.id) my_stars, s.name seller_name FROM orders o JOIN auctions a ON a.id=o.auction_id
+      return q(`SELECT o.*, a.title, a.category, a.center_id, (SELECT name FROM transport_villages WHERE id=o.dest_village_id) dest_village, (SELECT name FROM feed_centers WHERE id=o.dest_center_id) dest_center, a.quantity_milli lot_milli, a.price_basis, a.unit, a.start_price unit_price, b.name buyer_name, (SELECT stars FROM ratings WHERE order_id=o.id) my_stars, s.name seller_name FROM orders o JOIN auctions a ON a.id=o.auction_id
         JOIN users b ON b.id=o.buyer_id JOIN users s ON s.id=o.seller_id ${staff ? '' : 'WHERE o.buyer_id=?1 OR o.seller_id=?1'} ORDER BY o.id DESC`, ...(staff ? [] : [user.id]))
         // رسم الإيواء المستحق حتى الآن، ليراه المشتري قبل أن يأتي
-        .map((o) => (o.status === 'delivered' || o.arrived_at == null ? o : { ...o, boarding_due: d.boardingFor(db, o, { category: o.category, price_basis: o.price_basis, quantity_milli: o.lot_milli }, now) }));
+        .map((o) => (o.status === 'delivered' || o.arrived_at == null ? o : { ...o, boarding_due: d.boardingFor(db, o, { category: o.category, price_basis: o.price_basis, quantity_milli: o.lot_milli }, now) }))
+        // رمز الاستلام يراه المشتري وحده، ولا يراه البائع ولا الموظف
+        .map((o) => ({ ...o, handover_code: o.buyer_id === user.id && o.status === 'paid' ? o.handover_code : undefined, qty_all: o.quantity_milli ?? o.lot_milli,
+          handovers: d.handoversOf(db, o.id).map((h) => ({ ...h, files: d.orderFiles(db, 'handover', h.id) })),
+          disputes: d.disputesOf(db, o.id).map((x) => ({ ...x, files: d.orderFiles(db, 'dispute', x.id) })) }));
     }],
     ['POST', /^\/api\/orders\/(\d+)\/weight$/, ({ user, m, b, now }) => d.recordOrderWeight(db, user, +m[1], b.weight_milli, now)],
     // الأسواق القادمة: التسجيل قبل الافتتاح، وقائمة المسجلين للإدارة
@@ -320,7 +325,13 @@ export function createApp(db, { clock = () => Date.now(), uploads = process.env.
     ['GET', /^\/api\/orders\/(\d+)\/pay$/, ({ user, m }) => d.orderForPay(db, user, +m[1])],
     ['POST', /^\/api\/orders\/(\d+)\/cash$/, ({ user, m, now }) => d.payOrderCash(db, user, +m[1], now)],
     ['POST', /^\/api\/orders\/(\d+)\/pay$/, ({ user, m, now }) => d.payOrder(db, user, +m[1], now)],
-    ['POST', /^\/api\/orders\/(\d+)\/deliver$/, ({ user, m, now }) => d.markDelivered(db, user, +m[1], now)],
+    ['POST', /^\/api\/orders\/(\d+)\/deliver$/, ({ user, m, b, now }) => d.markDelivered(db, user, +m[1], now, b)],
+    ['POST', /^\/api\/orders\/(\d+)\/dispute$/, ({ user, m, b, now }) => d.openDispute(db, user, +m[1], b, now)],
+    ['POST', /^\/api\/disputes\/(\d+)\/resolve$/, ({ user, m, b, now }) => d.resolveDispute(db, user, +m[1], b, now)],
+    ['GET', /^\/api\/disputes$/, ({ user }) => { if (!user || !['admin', 'ops'].includes(user.role)) throw new d.AppError('FORBIDDEN', 'للإدارة', 403);
+      return q(`SELECT x.*, o.buyer_id, o.seller_id, o.total, o.currency, o.hold_amount, o.released, o.refunded, a.title, b.name buyer_name, s.name seller_name FROM order_disputes x JOIN orders o ON o.id=x.order_id JOIN auctions a ON a.id=o.auction_id
+        JOIN users b ON b.id=o.buyer_id JOIN users s ON s.id=o.seller_id ORDER BY x.status='open' DESC, x.id DESC LIMIT 100`)
+        .map((x) => ({ ...x, files: d.orderFiles(db, 'dispute', x.id), handovers: d.handoversOf(db, x.order_id).map((h) => ({ ...h, files: d.orderFiles(db, 'handover', h.id) })) })); }],
     ['POST', /^\/api\/orders\/(\d+)\/void$/, ({ user, m, now }) => d.voidUnpaidOrder(db, user, +m[1], now)],
 
     ['GET', /^\/api\/shipments$/, ({ user }) => d.listShipments(db, user)],
@@ -391,6 +402,21 @@ export function createApp(db, { clock = () => Date.now(), uploads = process.env.
     try {
       if (req.method === 'GET' && url.pathname.startsWith('/media/')) return serveMedia(req, res, url.pathname.slice(7));
       if (req.method === 'GET' && url.pathname.startsWith('/proof/')) return serveProof(req, res, url.pathname.slice(7));
+      if (req.method === 'GET' && url.pathname.startsWith('/ofile/')) {
+        const name = url.pathname.slice(7), f = /^[a-f0-9-]{36}\.(jpg|png|webp|mp4|mov|webm|pdf)$/.test(name) ? d.orderFileAccess(db, currentUser(req), name) : null;
+        if (!f || !existsSync(path.join(uploads, f.file))) { res.writeHead(404); return res.end('غير موجود'); }
+        res.writeHead(200, { 'Content-Type': f.mime, 'X-Content-Type-Options': 'nosniff', 'Content-Disposition': 'inline', 'Cache-Control': 'private, max-age=3600', 'Content-Length': statSync(path.join(uploads, f.file)).size });
+        return createReadStream(path.join(uploads, f.file)).pipe(res);
+      }
+      const ou = req.method === 'POST' && /^\/api\/(handovers|disputes)\/(\d+)\/file$/.exec(url.pathname);
+      if (ou) {
+        const user = currentUser(req), refType = ou[1] === 'handovers' ? 'handover' : 'dispute', refId = +ou[2];
+        d.orderFileSlot(db, user, refType, refId);
+        const slot = proofSlotFor(req.headers['content-type']);
+        const data = await receiveFile(req, slot, proofMagicOk, (saved) => d.addOrderFile(db, user, refType, refId, { kind: slot.kind, ...saved }, now));
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+        return res.end(JSON.stringify({ ok: true, now, data }));
+      }
       const pu = req.method === 'POST' && /^\/api\/proofs\/(\d+)\/file$/.exec(url.pathname);
       if (pu) {
         const data = await uploadProof(req, +pu[1], currentUser(req), now);

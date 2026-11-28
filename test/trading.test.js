@@ -12,6 +12,15 @@ after(() => server.close());
 const base = `http://127.0.0.1:${server.address().port}`;
 const api = async (cookie, method, p, body) => { const r = await fetch(base + p, { method, headers: cookie ? { cookie } : {}, body: body ? JSON.stringify(body) : undefined }); return { status: r.status, ...(await r.json()) }; };
 const login = async (id) => (await fetch(`${base}/api/login`, { method: 'POST', body: JSON.stringify({ user_id: id }) })).headers.get('set-cookie').split(';')[0];
+
+// الاستلام برمز المشتري ثم مرور مهلة الاعتراض (عبر الخادم)
+const handOver = async (orderId) => {
+  const wh = await login(10), o = db.prepare('SELECT o.*, a.category FROM orders o JOIN auctions a ON a.id=o.auction_id WHERE o.id=?').get(orderId);
+  if (o.category === 'livestock' && !o.arrived_at) await api(wh, 'POST', `/api/orders/${orderId}/arrived`);
+  const r = await api(wh, 'POST', `/api/orders/${orderId}/deliver`, { code: o.handover_code });
+  if (!r.ok) throw new Error(JSON.stringify(r));
+  T.now += 25 * 3600_000; await api(null, 'GET', '/api/bulletin');
+};
 const oppId = (code) => db.prepare('SELECT o.id FROM opportunities o JOIN assets a ON a.id=o.asset_id WHERE a.code=?').get(code).id;
 const bal = (u) => db.prepare("SELECT balance FROM wallets WHERE user_id=? AND currency='USD'").get(u)?.balance ?? 0;
 const owned = (u, o) => db.prepare("SELECT COALESCE(SUM(shares),0) n FROM reservations WHERE user_id=? AND opportunity_id=? AND status='confirmed'").get(u, o).n;
@@ -60,7 +69,7 @@ test('التوزيع بعد التداول: لكل مالك نصيبه بحصص�
   const a = (await api(ops, 'POST', `/api/opportunities/${id}/list`, { price_basis: 'lot', start_price: 4_500_00, min_increment: 50_00, duration_ms: 86_400_000 })).data.id;
   await api(buyer, 'POST', `/api/auctions/${a}/bid`, { amount: 4_600_00, idem: 'tr-bid-00001' });
   T.now += 86_400_000 + 1000; await api(null, 'GET', `/api/auctions/${a}`);
-  await api(buyer, 'POST', `/api/orders/${db.prepare('SELECT id FROM orders WHERE auction_id=?').get(a).id}/pay`);
+  { const oid = db.prepare('SELECT id FROM orders WHERE auction_id=?').get(a).id; await api(buyer, 'POST', `/api/orders/${oid}/pay`); await handOver(oid); }
   assert.ok((await api(acc, 'POST', `/api/opportunities/${id}/distribute`)).ok);
   const d = db.prepare('SELECT * FROM distributions WHERE opportunity_id=? AND user_id=24').get(id);
   assert.deepEqual([d.shares, d.cost], [3, 270_00]);

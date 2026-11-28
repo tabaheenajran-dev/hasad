@@ -12,6 +12,15 @@ after(() => server.close());
 const base = `http://127.0.0.1:${server.address().port}`;
 const api = async (cookie, method, p, body) => { const r = await fetch(base + p, { method, headers: cookie ? { cookie } : {}, body: body ? JSON.stringify(body) : undefined }); return { status: r.status, ...(await r.json()) }; };
 const login = async (id) => (await fetch(`${base}/api/login`, { method: 'POST', body: JSON.stringify({ user_id: id }) })).headers.get('set-cookie').split(';')[0];
+
+// الاستلام برمز المشتري ثم مرور مهلة الاعتراض (عبر الخادم)
+const handOver = async (orderId) => {
+  const wh = await login(10), o = db.prepare('SELECT o.*, a.category FROM orders o JOIN auctions a ON a.id=o.auction_id WHERE o.id=?').get(orderId);
+  if (o.category === 'livestock' && !o.arrived_at) await api(wh, 'POST', `/api/orders/${orderId}/arrived`);
+  const r = await api(wh, 'POST', `/api/orders/${orderId}/deliver`, { code: o.handover_code });
+  if (!r.ok) throw new Error(JSON.stringify(r));
+  T.now += 25 * 3600_000; await api(null, 'GET', '/api/bulletin');
+};
 const oppId = (code) => db.prepare('SELECT o.id FROM opportunities o JOIN assets a ON a.id=o.asset_id WHERE a.code=?').get(code).id;
 
 test('① المراجعة قبل التأكيد: ما يُخصم الآن، وللأصل وللاحتياط، والرسوم لاحقًا، والرصيد بعده', async () => {
@@ -55,6 +64,7 @@ test('② و③ التوزيع: إيصال بنصيبه من البيع والم
   await api(null, 'GET', `/api/auctions/${a}`);                                             // الإغلاق عند الطلب
   const ord = db.prepare('SELECT id FROM orders WHERE auction_id=?').get(a).id;
   assert.ok((await api(buyer, 'POST', `/api/orders/${ord}/pay`)).ok);
+  await handOver(ord);
   assert.ok((await api(acc, 'POST', `/api/opportunities/${id}/distribute`)).ok);
   const samer = await login(23);
   const rec = db.prepare("SELECT id, total FROM share_receipts WHERE kind='payout' AND opportunity_id=? AND user_id=23").get(id);
