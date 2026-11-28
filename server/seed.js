@@ -175,6 +175,17 @@ export function seed(db, now) {
   const rq = d.createRequest(db, firas, { category: 'livestock', species: 'sheep', product: 'خراف للذبح', quantity_milli: 8000, unit: 'head', center_id: c1, note: 'وزن الرأس بين 40 و50 كغ', days: 5 }, now - 3 * H);
   d.offerOnRequest(db, yusuf, rq.id, { price: 160_00, note: 'عواس، جاهزة خلال يومين' }, now - 2 * H);
 
+  // نشرة الأسعار التجريبية بالليرة السورية: نشرة أمس ثم نشرة اليوم، ليظهر التغير والمؤشر. أرقام للتجربة فقط وليست أسعار سوق
+  // أصناف العلف والحبوب سمّاها محمد (26-11-2026): تبن، ذرة صفراء، سمسم، جلبان، علف كبسة — والعلف بالطن
+  {
+    const mL = d.addBulletinMarket(db, ops, 'سوق منبج للمواشي', now - 2 * DAY).id, mF = d.addBulletinMarket(db, ops, 'مركز منبج للأعلاف والحبوب', now - 2 * DAY).id;
+    const rows = [[mL, 'خروف عواس', 'livestock', 'كغ قائم', 52_000, 53_500], [mL, 'نعجة عواس', 'livestock', 'رأس', 2_900_000, 2_850_000], [mL, 'جدي ماعز شامي', 'livestock', 'رأس', 1_600_000, 1_600_000], [mL, 'عجل تسمين', 'livestock', 'كغ قائم', 48_000, 49_000],
+      [mF, 'تبن', 'feed', 'طن', 1_800_000, 1_850_000], [mF, 'ذرة صفراء', 'grain', 'طن', 3_900_000, 3_800_000], [mF, 'سمسم', 'grain', 'طن', 14_500_000, 15_000_000], [mF, 'جلبان', 'grain', 'طن', 4_200_000, 4_200_000],
+      [mF, 'علف كبسة', 'feed', 'طن', 3_600_000, 3_700_000], [mF, 'شعير', 'grain', 'طن', 3_300_000, 3_350_000], [mF, 'قمح', 'grain', 'طن', 4_000_000, 4_100_000]];
+    const ids = rows.map(([market_id, name, category, unit, price]) => d.addBulletinItem(db, ops, { market_id, name, category, unit, price }, now - DAY - 6 * H).id);
+    d.setBulletinPrices(db, ops, rows.map((r, i) => ({ id: ids[i], price: r[5] })), now - 2 * H);
+  }
+
   // أمر تعبئة العلف من النموذج السابق: ١٬٠٠٠ كغ في أكياس ٢٠ كغ، أُنتج منها ٤٠٠ كغ
   db.prepare('INSERT INTO production_orders (id,title,bom,planned_kg,bag_kg,made_kg) VALUES (1,?,?,1000,20,400)').run('أمر تعبئة العلف', '١٬٠٠٠ كغ علف و٥٠ عبوة فارغة');
 }

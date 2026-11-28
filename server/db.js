@@ -388,6 +388,36 @@ CREATE TABLE IF NOT EXISTS fx_rates (
   set_by INTEGER REFERENCES users(id),
   at INTEGER NOT NULL
 );
+-- نشرة الأسعار اليومية: أسواق، وأصناف بأسعار الليرة السورية تحدّثها الإدارة، وسجل لكل تغيير
+CREATE TABLE IF NOT EXISTS bulletin_markets (
+  id INTEGER PRIMARY KEY,
+  name TEXT NOT NULL UNIQUE,
+  sort INTEGER NOT NULL DEFAULT 0,
+  active INTEGER NOT NULL DEFAULT 1,
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS bulletin_items (
+  id INTEGER PRIMARY KEY,
+  market_id INTEGER NOT NULL REFERENCES bulletin_markets(id),
+  name TEXT NOT NULL,
+  category TEXT NOT NULL CHECK (category IN ('livestock','feed','grain','other')),
+  unit TEXT NOT NULL,
+  price INTEGER NOT NULL CHECK (price > 0),          -- بالليرة السورية
+  prev_price INTEGER,                                  -- السعر قبل آخر تحديث، لحساب التغير
+  base_price INTEGER NOT NULL,                         -- أول سعر: أساس المؤشر = 100
+  sort INTEGER NOT NULL DEFAULT 0,
+  active INTEGER NOT NULL DEFAULT 1,
+  updated_by INTEGER REFERENCES users(id),
+  updated_at INTEGER NOT NULL,
+  UNIQUE (market_id, name)
+);
+CREATE TABLE IF NOT EXISTS bulletin_prices (
+  id INTEGER PRIMARY KEY,
+  item_id INTEGER NOT NULL REFERENCES bulletin_items(id),
+  price INTEGER NOT NULL,
+  set_by INTEGER REFERENCES users(id),
+  at INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS audit_log (
   id INTEGER PRIMARY KEY,
   actor_id INTEGER, action TEXT NOT NULL,

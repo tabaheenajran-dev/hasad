@@ -326,6 +326,115 @@ export function fxHistory(db, actor) {
   requireRole(actor, 'staff');
   return all(db, 'SELECT f.id, f.rate, f.at, u.name AS by_name FROM fx_rates f LEFT JOIN users u ON u.id = f.set_by ORDER BY f.id DESC LIMIT 30');
 }
+// ===== نشرة الأسعار اليومية =====
+// يضعها موظف الإدارة كل يوم بالليرة السورية حسب سعر الصرف الذي تحدده الإدارة. الأصناف والأسواق مفتوحة للإضافة
+export const BULLETIN_CATS = { livestock: 'مواشٍ', feed: 'أعلاف', grain: 'حبوب', other: 'أخرى' };
+const cleanName = (s, max = 60) => (typeof s === 'string' ? s.trim().replace(/\s+/g, ' ') : '');
+const pctBps = (p, q) => (q ? Math.round(((p - q) * 10000) / q) : null); // التغير بنقاط الأساس (1% = 100)
+export function bulletin(db, { all: withHidden = false } = {}) {
+  const markets = all(db, `SELECT id, name, sort, active FROM bulletin_markets ${withHidden ? '' : 'WHERE active=1'} ORDER BY sort, id`);
+  const items = all(db, `SELECT i.*, u.name AS by_name FROM bulletin_items i LEFT JOIN users u ON u.id = i.updated_by ${withHidden ? '' : 'WHERE i.active=1'} ORDER BY i.sort, i.id`);
+  let updated = null;
+  const out = markets.map((m) => {
+    const its = items.filter((i) => i.market_id === m.id).map((i) => {
+      if (i.active && (updated == null || i.updated_at > updated)) updated = i.updated_at;
+      return { id: i.id, name: i.name, category: i.category, cat_name: BULLETIN_CATS[i.category], unit: i.unit, price: i.price, prev_price: i.prev_price,
+        change_bps: pctBps(i.price, i.prev_price), active: !!i.active, updated_at: i.updated_at, by_name: withHidden ? i.by_name : undefined };
+    });
+    const live = its.filter((i) => i.active);
+    const base = new Map(items.map((i) => [i.id, i.base_price]));
+    // مؤشر السوق: متوسط (السعر ÷ أول سعر) × 100 لأصنافه، وتغيره متوسط تغير الأصناف التي لها سعر سابق
+    const index = live.length ? Math.round((live.reduce((s, i) => s + i.price / base.get(i.id), 0) / live.length) * 10000) / 100 : null;
+    const ch = live.filter((i) => i.change_bps != null);
+    return { id: m.id, name: m.name, active: !!m.active, items: its, index, change_bps: ch.length ? Math.round(ch.reduce((s, i) => s + i.change_bps, 0) / ch.length) : null };
+  });
+  return { markets: out, updated_at: updated, fx: fxRate(db) };
+}
+export function addBulletinMarket(db, actor, name, now) {
+  requireRole(actor, 'manage');
+  const n = cleanName(name);
+  need(n.length >= 2 && n.length <= 60, 'INVALID', 'اكتب اسم السوق (حرفان على الأقل).');
+  need(!one(db, 'SELECT 1 FROM bulletin_markets WHERE name=?', n), 'DUPLICATE', 'هذا السوق موجود.');
+  const sort = (one(db, 'SELECT MAX(sort) m FROM bulletin_markets')?.m ?? 0) + 1;
+  const id = Number(run(db, 'INSERT INTO bulletin_markets (name, sort, created_at) VALUES (?,?,?)', n, sort, now).lastInsertRowid);
+  audit(db, actor, 'bulletin.market.add', 'bulletin_markets', id, { name: n }, now);
+  return { id };
+}
+export function editBulletinMarket(db, actor, id, b, now) {
+  requireRole(actor, 'manage');
+  const m = one(db, 'SELECT * FROM bulletin_markets WHERE id=?', id);
+  need(m, 'NOT_FOUND', 'السوق غير موجود.', 404);
+  if (b.name != null) {
+    const n = cleanName(b.name);
+    need(n.length >= 2 && n.length <= 60, 'INVALID', 'اكتب اسم السوق (حرفان على الأقل).');
+    need(!one(db, 'SELECT 1 FROM bulletin_markets WHERE name=? AND id<>?', n, id), 'DUPLICATE', 'هذا السوق موجود.');
+    run(db, 'UPDATE bulletin_markets SET name=? WHERE id=?', n, id);
+  }
+  if (typeof b.active === 'boolean') run(db, 'UPDATE bulletin_markets SET active=? WHERE id=?', b.active ? 1 : 0, id);
+  audit(db, actor, 'bulletin.market.edit', 'bulletin_markets', id, b, now);
+  return { ok: true };
+}
+const okPrice = (p) => isInt(p) && p > 0 && p <= 1_000_000_000_000;
+export function addBulletinItem(db, actor, b, now) {
+  requireRole(actor, 'manage');
+  need(one(db, 'SELECT 1 FROM bulletin_markets WHERE id=?', b.market_id), 'NOT_FOUND', 'اختر السوق.', 404);
+  const n = cleanName(b.name), unit = cleanName(b.unit, 20);
+  need(n.length >= 2 && n.length <= 60, 'INVALID', 'اكتب اسم الصنف.');
+  need(BULLETIN_CATS[b.category], 'INVALID', 'اختر القسم: مواشٍ أو أعلاف أو حبوب أو أخرى.');
+  need(unit.length >= 1 && unit.length <= 20, 'INVALID', 'اكتب الوحدة، مثل: طن، رأس، كغ قائم.');
+  need(okPrice(b.price), 'INVALID', 'اكتب السعر بالليرة السورية، رقمًا صحيحًا أكبر من صفر.');
+  need(!one(db, 'SELECT 1 FROM bulletin_items WHERE market_id=? AND name=?', b.market_id, n), 'DUPLICATE', 'هذا الصنف موجود في السوق نفسه.');
+  const sort = (one(db, 'SELECT MAX(sort) m FROM bulletin_items')?.m ?? 0) + 1;
+  return tx(db, () => {
+    const id = Number(run(db, 'INSERT INTO bulletin_items (market_id,name,category,unit,price,base_price,sort,updated_by,updated_at) VALUES (?,?,?,?,?,?,?,?,?)', b.market_id, n, b.category, unit, b.price, b.price, sort, actor.id, now).lastInsertRowid);
+    run(db, 'INSERT INTO bulletin_prices (item_id, price, set_by, at) VALUES (?,?,?,?)', id, b.price, actor.id, now);
+    audit(db, actor, 'bulletin.item.add', 'bulletin_items', id, { name: n, price: b.price }, now);
+    return { id };
+  });
+}
+export function editBulletinItem(db, actor, id, b, now) {
+  requireRole(actor, 'manage');
+  const it = one(db, 'SELECT * FROM bulletin_items WHERE id=?', id);
+  need(it, 'NOT_FOUND', 'الصنف غير موجود.', 404);
+  const n = b.name != null ? cleanName(b.name) : it.name, unit = b.unit != null ? cleanName(b.unit, 20) : it.unit, cat = b.category ?? it.category;
+  need(n.length >= 2 && n.length <= 60, 'INVALID', 'اكتب اسم الصنف.');
+  need(unit.length >= 1 && unit.length <= 20, 'INVALID', 'اكتب الوحدة.');
+  need(BULLETIN_CATS[cat], 'INVALID', 'القسم غير صحيح.');
+  need(!one(db, 'SELECT 1 FROM bulletin_items WHERE market_id=? AND name=? AND id<>?', it.market_id, n, id), 'DUPLICATE', 'هذا الصنف موجود في السوق نفسه.');
+  run(db, 'UPDATE bulletin_items SET name=?, unit=?, category=?, active=? WHERE id=?', n, unit, cat, typeof b.active === 'boolean' ? (b.active ? 1 : 0) : it.active, id);
+  audit(db, actor, 'bulletin.item.edit', 'bulletin_items', id, b, now);
+  return { ok: true };
+}
+// تحديث الأسعار: صنف واحد أو نشرة اليوم كاملة دفعة واحدة. السعر نفسه لا يُسجَّل تغييرًا
+export function setBulletinPrices(db, actor, prices, now) {
+  requireRole(actor, 'manage');
+  need(Array.isArray(prices) && prices.length >= 1 && prices.length <= 500, 'INVALID', 'لا أسعار للحفظ.');
+  return tx(db, () => {
+    let changed = 0;
+    for (const p of prices) {
+      const it = one(db, 'SELECT * FROM bulletin_items WHERE id=?', p?.id);
+      need(it, 'NOT_FOUND', 'صنف غير موجود في النشرة.', 404);
+      need(okPrice(p.price), 'INVALID', `سعر «${it.name}» غير صحيح: اكتبه بالليرة، رقمًا صحيحًا أكبر من صفر.`);
+      if (p.price === it.price) continue;
+      run(db, 'UPDATE bulletin_items SET prev_price=price, price=?, updated_by=?, updated_at=? WHERE id=?', p.price, actor.id, now, it.id);
+      run(db, 'INSERT INTO bulletin_prices (item_id, price, set_by, at) VALUES (?,?,?,?)', it.id, p.price, actor.id, now);
+      audit(db, actor, 'bulletin.price', 'bulletin_items', it.id, { price: p.price, old: it.price }, now);
+      changed++;
+    }
+    return { changed };
+  });
+}
+export function deleteBulletinItem(db, actor, id, now) {
+  requireRole(actor, 'manage');
+  const it = one(db, 'SELECT * FROM bulletin_items WHERE id=?', id);
+  need(it, 'NOT_FOUND', 'الصنف غير موجود.', 404);
+  tx(db, () => { run(db, 'DELETE FROM bulletin_prices WHERE item_id=?', id); run(db, 'DELETE FROM bulletin_items WHERE id=?', id); });
+  audit(db, actor, 'bulletin.item.delete', 'bulletin_items', id, { name: it.name }, now);
+  return { ok: true };
+}
+export function bulletinHistory(db, itemId, limit = 30) {
+  return all(db, 'SELECT price, at FROM bulletin_prices WHERE item_id=? ORDER BY id DESC LIMIT ?', itemId, limit);
+}
 const orderBps = (db, a) => (a.opportunity_id ? 0 : marketCommission(db));
 // موظف الفرع يعمل على مراكز فرعه فقط. من لا فرع له (الإدارة العامة) يعمل على الكل
 function branchGuard(db, actor, centerId) {
