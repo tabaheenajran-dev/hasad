@@ -595,6 +595,44 @@ function insertAuction(db, sellerId, d, status, now) {
   return Number(r.lastInsertRowid);
 }
 
+// ───────── شريط البورصة: أسعار السوق الآن من العروض المفتوحة، بوحدة موحّدة لكل صنف ─────────
+// المواشي للرأس (بالنوع)، زيت الزيتون للتنكة (بالدرجة)، الحبوب للطن، الأعلاف للكيس. نطاق من أدنى إلى أعلى، وعدد العروض.
+export function marketTicker(db) {
+  const groups = new Map();
+  const add = (cat, sub, unit, currency, price) => {
+    if (!(price > 0) || !Number.isFinite(price)) return;
+    const k = `${cat}|${sub ?? ''}|${unit}|${currency}`;
+    const g = groups.get(k) ?? { cat, sub: sub ?? null, unit, currency, min: Infinity, max: 0, count: 0 };
+    g.min = Math.min(g.min, price); g.max = Math.max(g.max, price); g.count++;
+    groups.set(k, g);
+  };
+  const rows = all(db, "SELECT a.*, (SELECT MAX(amount) FROM bids b WHERE b.auction_id=a.id) top FROM auctions a WHERE a.status='open'");
+  for (const a of rows) {
+    const p = a.mode === 'auction' && a.top ? a.top : a.start_price, n = a.quantity_milli / 1000;
+    if (a.category === 'livestock') {
+      const sp = a.species || 'sheep';
+      if (a.price_basis === 'head') add('livestock', sp, 'head', a.currency, p);
+      else if (a.price_basis === 'lot' && n > 0) add('livestock', sp, 'head', a.currency, p / n);
+      else if (a.price_basis === 'kg' && a.avg_weight_kg) add('livestock', sp, 'head', a.currency, p * a.avg_weight_kg);
+    } else if (a.category === 'oil') {
+      if (a.price_basis === 'bag') add('oil', a.oil_grade, 'tin', a.currency, p);
+      else if (a.price_basis === 'lot' && n > 0) add('oil', a.oil_grade, 'tin', a.currency, p / n);
+    } else if (a.category === 'grain') {
+      if (a.price_basis === 'ton') add('grain', null, 'ton', a.currency, p);
+      else if (a.price_basis === 'bag' && a.bag_weight_kg) add('grain', null, 'ton', a.currency, (p * 1000) / a.bag_weight_kg);
+    } else if (a.category === 'feed' && a.price_basis === 'bag') add('feed', null, 'bag', a.currency, p);
+  }
+  // مخزون مراكز العلف والحبوب: الحبوب للطن، والعلف للكيس
+  for (const s of all(db, 'SELECT s.* FROM feed_stock s JOIN feed_centers c ON c.id=s.center_id WHERE c.active=1 AND s.bags>0')) {
+    if (s.category === 'grain') add('grain', null, 'ton', s.currency, s.unit === 'ton' ? s.price : (s.price * 1000) / s.bag_kg);
+    else add('feed', null, 'bag', s.currency, s.price);
+  }
+  const order = { livestock: 0, oil: 1, grain: 2, feed: 3 };
+  const subOrder = (g) => (g.cat === 'livestock' ? SPECIES.indexOf(g.sub) : g.cat === 'oil' ? OIL_GRADES.indexOf(g.sub) : 0);
+  return [...groups.values()].map((g) => ({ ...g, min: Math.round(g.min), max: Math.round(g.max) }))
+    .sort((x, y) => order[x.cat] - order[y.cat] || subOrder(x) - subOrder(y) || x.currency.localeCompare(y.currency));
+}
+
 export const LIVESTOCK_SELLERS = ['sheep_trader', 'breeder'];
 export function createAuction(db, user, d, now) {
   requireUser(user);

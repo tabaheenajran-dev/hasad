@@ -88,3 +88,13 @@ test('ترقية قاعدة قديمة: طلبات الشراء تقبل زيت 
   db2.close(); rmSync(dir, { recursive: true, force: true });
   void DatabaseSync;
 });
+
+test('شريط البورصة: أسعار السوق الآن بوحدة موحّدة، والزيت للتنكة بدرجته', async () => {
+  const t = (await api(null, 'GET', '/api/ticker')).data;
+  const sheep = t.find((g) => g.cat === 'livestock' && g.sub === 'sheep');
+  assert.ok(sheep && sheep.unit === 'head' && sheep.min > 0 && sheep.max >= sheep.min);
+  const oil = t.find((g) => g.cat === 'oil' && g.sub === 'extra_virgin');           // من العرض المعتمد في الاختبار الأول
+  assert.deepEqual([oil.unit, oil.min], ['tin', 95_00]); assert.ok(oil.count >= 1); // ومعه عروض الزيت في البيانات التجريبية
+  assert.ok(t.some((g) => g.cat === 'grain' && g.unit === 'ton') && t.some((g) => g.cat === 'feed' && g.unit === 'bag'));
+  const virgin = t.find((g) => g.sub === 'virgin'); assert.ok(!virgin || virgin.count === 1, 'العرض غير المعتمد لا يظهر في الشريط'); // البكر الظاهر هو عرض البيانات التجريبية المعتمد فقط
+});
