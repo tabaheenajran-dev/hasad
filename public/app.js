@@ -267,9 +267,13 @@ V.site = async () => {
       <div class="sf"><div><span class="lbl">${fixed ? 'السعر' : a.top_amount ? 'أعلى عرض' : 'سعر البداية'} ${basisOf(a)}</span><b class="sp">${money(price, a.currency)}</b></div>${fixed ? '' : `<div><span class="lbl">يُغلق خلال</span><b>${countdown(a.ends_at)}</b></div>`}</div></a>`; };
   const steps = [['اعرض أو اطلب', 'اعرض بضاعتك بسعر ثابت أو بالمزاد أو مستعجلًا، أو اطلب ما تحتاجه فتصلك عروض البائعين.'], ['تعتمد الإدارة العرض', 'يراجع موظف البيزار العرض والصور قبل نشره، ويُبلَّغ الأقربون إن كان مستعجلًا.'],
     ['ادفع من محفظتك', 'يُحفظ المبلغ لدى المنصة، ولا يصل للبائع قبل التسليم. عمولة المنصة معلنة قبل الدفع.'], ['استلم من المركز', 'يسلّم البائع البضاعة للمركز، فتُوزن وتُفحص، وتستلمها أو تُوصَل إلى قريتك بأجرة.']];
-  return `<header class="shead"><a class="sbrand" href="#/site"><span class="brandmark" aria-hidden="true">${ic('grain')}</span><span><b>البيزار</b><small>سوق الأعلاف والحبوب والمواشي والزيت</small></span></a>
-    <nav class="snav" aria-label="أقسام المنصة">${[['#/auctions', 'السوق والمزادات'], ['#/livestock', 'المواشي'], ['#/oil', 'زيت الزيتون'], ['#/feed', 'مراكز العلف والحبوب'], ['#/opps', 'فرص الحصص'], ['#/requests', 'طلبات الشراء'], ['#/prices', 'نشرة الأسعار']].map(([h, t]) => `<a href="${h}">${t}</a>`).join('') + [['#/veg', 'سوق الخضار'], ['#/export', 'التصدير'], ['#/fruits', 'سوق الفواكه والثمار']].map(([h, t]) => `<a href="${h}" class="soonlink">${t} <span class="soontag">قريبًا</span></a>`).join('')}</nav>
-    <div class="row">${fxOn ? `<span class="fxchip" title="سعر الصرف الذي حددته الإدارة اليوم">سعر صرف اليوم: الدولار <b class="num">${nf.format(b.fx.rate / 100)}</b> ل.س</span>` : ''}${S.me ? `<a class="btn sm" href="#/">ادخل إلى حسابك</a>` : `<a class="btn sm ghost" href="#/register">دخول</a><a class="btn sm" href="#/register">سجّل حسابًا</a>`}</div></header>
+  const MAIN = [['#/auctions', 'السوق والمزادات'], ['#/livestock', 'المواشي'], ['#/oil', 'زيت الزيتون'], ['#/feed', 'العلف والحبوب'], ['#/requests', 'طلبات الشراء'], ['#/prices', 'نشرة الأسعار'], ['#/opps', 'فرص الحصص']];
+  const SOONS = [['#/veg', 'سوق الخضار', 'leaf'], ['#/fruits', 'سوق الفواكه والثمار', 'fruit'], ['#/export', 'التصدير', 'ship']];
+  return `<header class="shead"><div class="shead-top"><a class="sbrand" href="#/site"><span class="brandmark" aria-hidden="true">${ic('grain')}</span><span><b>البيزار</b><small>سوق الأعلاف والحبوب والمواشي والزيت</small></span></a>
+    <div class="sacts">${fxOn ? `<span class="fxchip" title="سعر الصرف الذي حددته الإدارة اليوم">سعر صرف اليوم: الدولار <b class="num">${nf.format(b.fx.rate / 100)}</b> ل.س</span>` : ''}${S.me ? `<a class="btn sm" href="#/">ادخل إلى حسابك</a>` : `<a class="btn sm ghost" href="#/register">دخول</a><a class="btn sm" href="#/register">سجّل حسابًا</a>`}</div></div>
+    <nav class="snav" aria-label="أقسام المنصة"><div class="snav-in">${MAIN.map(([h, t]) => `<a href="${h}">${t}</a>`).join('')}
+      <details class="smore"><summary>أسواق قادمة <span class="soontag">قريبًا</span></summary><div class="smenu">${SOONS.map(([h, t, i]) => `<a href="${h}">${ic(i)}<span>${t}</span></a>`).join('')}</div></details>
+      ${SOONS.map(([h, t]) => `<a class="soon-inline" href="${h}">${t} <span class="soontag">قريبًا</span></a>`).join('')}</div></nav></header>
   <section class="shero"><div class="shero-in">
     <div class="shero-t"><span class="sloc">مركز حصاد البلد، منبج، ريف حلب</span>
       <h1>بِع واشترِ العلف والحبوب والمواشي وزيت الزيتون، وادفع واستلم من مركز موثوق.</h1>
@@ -1421,6 +1425,8 @@ const FORMS = {
 };
 document.addEventListener('submit', (e) => { const f = e.target.closest('form[data-form]'); if (!f) return; e.preventDefault(); FORMS[f.dataset.form]?.(f); });
 
+document.addEventListener('click', (e) => { document.querySelectorAll('details.smore[open]').forEach((d) => { if (!d.contains(e.target) || e.target.closest('.smenu a')) d.open = false; }); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') document.querySelectorAll('details.smore[open]').forEach((d) => { d.open = false; d.querySelector('summary').focus(); }); });
 const ACTS = {
   soonJump: () => { $('#soonjoin')?.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); $('#soonjoin input[name=phone]')?.focus({ preventScroll: true }); },
   supportDone: (id) => run(() => api('POST', `/api/support/${id}/done`), 'أُغلق الطلب.').then(route),

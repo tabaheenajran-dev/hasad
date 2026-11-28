@@ -443,3 +443,27 @@ body.site .bzc-fab{bottom:24px}
 .soonwho{border:0;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:8px}.soonwho legend{font-weight:700;margin-bottom:6px;padding:0}
 .soonwho .chip{display:inline-flex;align-items:center;gap:6px;cursor:pointer}.soonwho input{width:auto;min-height:0;margin:0;accent-color:var(--green)}
 .snav .soonlink{color:#55675d}
+
+/* ───── رأس موقع المنصة: سطر للشعار والدخول، وسطر واحد للأقسام ───── */
+.shead{display:block;padding:0}
+.shead-top{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:12px max(24px,calc((100% - 1240px)/2))}
+.sacts{display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+.snav{display:block;border-top:1px solid var(--line);background:#fbfcfa;padding:0 max(16px,calc((100% - 1240px)/2))}
+.snav-in{display:flex;align-items:center;gap:2px;flex-wrap:nowrap}
+.snav-in>a,.smore>summary{position:relative;padding:12px 12px;border-radius:0;color:#2c4034;font-size:14.5px;font-weight:500;white-space:nowrap}
+.snav-in>a:hover,.smore>summary:hover{background:none;color:var(--green)}
+.snav-in>a:hover::after{content:"";position:absolute;inset:auto 12px 0;height:3px;border-radius:3px 3px 0 0;background:var(--green)}
+.smore{position:relative;margin-inline-start:auto}
+.smore>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:6px}
+.smore>summary::-webkit-details-marker{display:none}
+.smore>summary::after{content:"";width:7px;height:7px;border:solid currentColor;border-width:0 0 1.6px 1.6px;transform:rotate(-45deg) translateY(-2px);margin-inline-start:2px}
+.smore[open]>summary::after{transform:rotate(135deg) translateY(-1px)}
+.smenu{position:absolute;z-index:20;top:calc(100% + 4px);inset-inline-end:0;min-width:240px;background:#fff;border:1px solid var(--line);border-radius:14px;box-shadow:0 12px 30px #142a2124;padding:6px;display:grid}
+.smenu a{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:10px;color:var(--ink);font-size:14.5px}
+.smenu a:hover{background:var(--bg)}.smenu .ic{width:20px;height:20px;color:var(--green)}
+.soon-inline{display:none}
+@media (max-width:860px){
+  .shead-top{padding:10px 14px}.sacts{flex-wrap:nowrap}.sacts .fxchip{display:none}.shead-top .sbrand small{display:none}
+  .snav{padding:0 6px}.snav-in{overflow-x:auto;scrollbar-width:none}.snav-in::-webkit-scrollbar{display:none}
+  .smore{display:none}.snav-in>a.soon-inline{display:inline-flex;align-items:center;gap:4px;color:#55675d}
+}
