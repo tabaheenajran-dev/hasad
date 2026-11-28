@@ -1524,9 +1524,15 @@ V.printCert = async (id) => {
       <circle r="62" fill="#fffdf6"/></svg>`;
   const micro = `<div class="cert2-micro" aria-hidden="true">${'البيزار · شهادة ملكية حصص · '.repeat(14)}</div>`;
   // الطباعة: الشهادة وحدها على صفحة A4 بالعرض مهما كان تخطيط الصفحة حولها
-  return `<style>@page{size:A4 landscape;margin:8mm}@media print{html,body{height:194mm!important;overflow:hidden!important;margin:0!important;padding:0!important}body *{visibility:hidden!important}
-    .cert2,.cert2 *{visibility:visible!important}.cert2{position:fixed!important;top:0!important;left:0!important;right:auto!important;transform:none!important;width:281mm!important;height:194mm!important;max-width:none!important;margin:0!important;box-sizing:border-box!important;display:flex!important}
-    .cert2-in{flex:1 1 0;min-width:0!important;width:100%!important;box-sizing:border-box!important;display:flex!important;flex-direction:column;justify-content:space-between}.cert2-in>*,.cert2-body>*{min-width:0!important;max-width:100%!important}.cert2-txt{width:auto!important}.cert2-micro{overflow:hidden!important;white-space:nowrap}.noprint{display:none!important}}</style>${docNav(o.id, 'cert', { cert: true })}
+  // الطباعة: الشهادة وحدها على ورقة A4 بالعرض. عرضها نسبة من الورقة لا رقم ثابت، فلا تُقص مهما كان مقياس الطباعة في الجهاز.
+  // هامش الصفحة صفر حتى لا يطبع المتصفح التاريخ والرابط على الحواف، والهامش الفعلي 8 مم حول الشهادة
+  return `<style>@page{size:A4 landscape;margin:0}
+  @media print{html,body{margin:0!important;padding:0!important;background:#fff!important;height:auto!important;min-height:0!important;width:auto!important}
+    body>*:not(.layout),.layout>*:not(.workspace),.workspace>*:not(main),#app>*:not(.cert2),.noprint{display:none!important}
+    .layout,.workspace,main#app{display:block!important;margin:0!important;padding:0!important;min-height:0!important;height:auto!important;width:auto!important;max-width:none!important;border:0!important}
+    main#app{padding:8mm 8mm 0!important;box-sizing:border-box!important}
+    .cert2{position:static!important;transform:none!important;width:100%!important;max-width:none!important;height:auto!important;aspect-ratio:281/192;margin:0!important;box-sizing:border-box!important;display:flex!important;break-inside:avoid;page-break-inside:avoid;overflow:visible!important}
+    .cert2-in{flex:1 1 0;min-width:0!important;width:100%!important;box-sizing:border-box!important;display:flex!important;flex-direction:column;justify-content:space-between}.cert2-in>*,.cert2-body>*{min-width:0!important;max-width:100%!important}.cert2-txt{width:auto!important}.cert2-micro{overflow:hidden!important;white-space:nowrap}}</style>${docNav(o.id, 'cert', { cert: true })}
   <article class="cert2" style="background-image:${waveFrame}">
     <div class="cert2-in">${micro}
       <header class="cert2-head">${brandBlock()}<div class="cert2-no"><span>رقم الشهادة</span><b class="num" dir="ltr">${esc(c.serial)}</b><small>صدرت في ${longDate(c.issued_at)}</small></div></header>
