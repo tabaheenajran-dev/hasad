@@ -46,17 +46,18 @@ CREATE TABLE IF NOT EXISTS transport_routes (
 CREATE TABLE IF NOT EXISTS requests (
   id INTEGER PRIMARY KEY,
   user_id INTEGER NOT NULL REFERENCES users(id),
-  category TEXT NOT NULL CHECK (category IN ('grain','feed','livestock','meat')),
+  category TEXT NOT NULL CHECK (category IN ('grain','feed','livestock','meat','oil')),
   species TEXT, product TEXT NOT NULL,
   quantity_milli INTEGER NOT NULL CHECK (quantity_milli > 0),
-  unit TEXT NOT NULL CHECK (unit IN ('head','carcass','bag','ton')), bag_kg INTEGER,
+  unit TEXT NOT NULL CHECK (unit IN ('head','carcass','bag','ton','tin')), bag_kg INTEGER, -- tin: تنكة زيت، وزنها في bag_kg
   center_id INTEGER NOT NULL REFERENCES feed_centers(id),
   max_price INTEGER, currency TEXT NOT NULL DEFAULT 'USD', note TEXT,
   status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','fulfilled','cancelled','expired')),
   accepted_offer_id INTEGER, order_id INTEGER,
   filled_milli INTEGER NOT NULL DEFAULT 0,        -- ما قُبل من الكمية حتى الآن، من بائع أو أكثر
   repeat_weekly INTEGER NOT NULL DEFAULT 0, next_at INTEGER, -- طلب يتكرر كل أسبوع حتى يوقفه صاحبه
-  expires_at INTEGER NOT NULL, created_at INTEGER NOT NULL
+  expires_at INTEGER NOT NULL, created_at INTEGER NOT NULL,
+  oil_grade TEXT                                  -- درجة الزيت المطلوبة
 );
 CREATE TABLE IF NOT EXISTS request_offers (
   id INTEGER PRIMARY KEY,
@@ -426,9 +427,33 @@ CREATE TABLE IF NOT EXISTS audit_log (
 );
 `;
 
+// توسيع قيد CHECK في قاعدة قائمة: SQLite لا يعدّل القيود، فيُعاد بناء الجدول بالتعريف الجديد وتُنقل صفوفه كما هي
+function widenChecks(db, table, pairs) {
+  const sql = db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name=?").get(table)?.sql;
+  if (!sql) return;
+  let next = sql;
+  for (const [from, to] of pairs) if (next.includes(from)) next = next.replace(from, to);
+  if (next === sql) return;
+  const idx = db.prepare("SELECT sql FROM sqlite_master WHERE type='index' AND tbl_name=? AND sql IS NOT NULL").all(table).map((r) => r.sql);
+  db.exec('PRAGMA foreign_keys = OFF');
+  try {
+    db.exec('BEGIN');
+    db.exec(next.replace(/CREATE TABLE (IF NOT EXISTS )?"?\w+"?/, `CREATE TABLE ${table}__new`));
+    db.exec(`INSERT INTO ${table}__new SELECT * FROM ${table}`);
+    db.exec(`DROP TABLE ${table}`);
+    db.exec(`ALTER TABLE ${table}__new RENAME TO ${table}`);
+    for (const q of idx) db.exec(q);
+    db.exec('COMMIT');
+  } catch (e) { db.exec('ROLLBACK'); throw e; } finally { db.exec('PRAGMA foreign_keys = ON'); }
+}
+
 export function openDb(path = ':memory:') {
   const db = new DatabaseSync(path);
   db.exec(SCHEMA);
+  // زيت الزيتون في طلبات الشراء (بالتنكة) وفي نشرة الأسعار، لقواعد أُنشئت قبل ذلك
+  widenChecks(db, 'requests', [["CHECK (category IN ('grain','feed','livestock','meat'))", "CHECK (category IN ('grain','feed','livestock','meat','oil'))"], ["CHECK (unit IN ('head','carcass','bag','ton'))", "CHECK (unit IN ('head','carcass','bag','ton','tin'))"]]);
+  widenChecks(db, 'bulletin_items', [["CHECK (category IN ('livestock','feed','grain','other'))", "CHECK (category IN ('livestock','feed','grain','oil','other'))"]]);
+  if (!db.prepare('PRAGMA table_info(requests)').all().some((c) => c.name === 'oil_grade')) db.exec('ALTER TABLE requests ADD COLUMN oil_grade TEXT');
   // ترقية قاعدة أقدم: أعمدة المواشي
   const cols = db.prepare('PRAGMA table_info(auctions)').all().map((c) => c.name);
   for (const [c, t] of [['species', 'TEXT'], ['breed', 'TEXT'], ['sex', 'TEXT'], ['age_months', 'INTEGER'], ['avg_weight_kg', 'INTEGER'], ['health_note', 'TEXT']])

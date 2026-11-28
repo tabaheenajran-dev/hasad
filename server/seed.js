@@ -89,6 +89,11 @@ export function seed(db, now) {
   fx(yusuf, { title: 'خراف عواس، عمر سنة', category: 'livestock', species: 'sheep', breed: 'عواس', sex: 'male', age_months: 12, avg_weight_kg: 48, health_note: 'محصّنة، بطاقة بيطرية عند المعاينة', quantity_milli: 15_000, unit: 'رأس', price_basis: 'head', location: 'مزرعة أم يوسف', inspection_at: 'المعاينة عند المربية بعد العصر', start_price: 165_00 }, 7);
   fx(samer, { title: 'نخالة قمح', category: 'feed', quantity_milli: 200_000, unit: 'كيس', price_basis: 'bag', bag_weight_kg: 40, location: 'مستودع سامر الأحمد', inspection_at: 'الاستلام خلال أيام العمل', start_price: 8_25 }, 14);
 
+  // زيت الزيتون في السوق بشروط المنصة نفسها: بيع مباشر بالتنكة، ومزاد، وبيع مستعجل
+  fx(khaled, { title: 'زيت زيتون بكر ممتاز، موسم 2025/2026', category: 'oil', oil_grade: 'extra_virgin', oil_season: '2025/2026', oil_acidity: 40, oil_press: 'معصرة منبج الحديثة', quantity_milli: 30_000, unit: 'تنكة', price_basis: 'bag', bag_weight_kg: 16, location: 'مزرعة أبو خالد', inspection_at: 'التذوق والفحص عند الاستلام في المركز', start_price: 98_00 }, 10);
+  mk(yusuf, { title: 'زيت زيتون بكر، عفرين', category: 'oil', oil_grade: 'virgin', oil_season: '2025/2026', oil_acidity: 75, quantity_milli: 20_000, unit: 'تنكة', price_basis: 'bag', bag_weight_kg: 16, location: 'مزرعة أم يوسف', inspection_at: 'عيّنة في المركز قبل المزاد', start_price: 80_00, min_increment: 1_00 }, 20 * H);
+  { const id = d.createAuction(db, samer, { mode: 'fixed', currency: 'USD', title: 'زيت زيتون عادي، بيع مستعجل', category: 'oil', oil_grade: 'ordinary', quantity_milli: 12_000, unit: 'تنكة', price_basis: 'bag', bag_weight_kg: 16, location: 'مستودع سامر الأحمد', inspection_at: 'الاستلام اليوم وغدًا', start_price: 62_00, duration_ms: 2 * DAY, urgent: true }, now - H); d.approveAuction(db, ops, id, now - H); }
+
   // ٤) اختبار القبول: قطيع ٧٬٢٠٠ على ٨٠ حصة، بيع بخسارة، بانتظار التوزيع (ليلى: ٥ حصص ← مستحق ٤٠٠ وخسارة ٥٠)
   const t2 = now - 12 * DAY;
   const herd = d.createOpportunity(db, admin, {

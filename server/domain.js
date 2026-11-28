@@ -1434,9 +1434,10 @@ export function readNotifications(db, user, now) { requireUser(user); run(db, 'U
 
 // ───────── طلبات الشراء: يطلب المستخدم صنفًا، فيصل طلبه إلى المسجلين من أصحابه، ويختار من عروضهم ─────────
 // من يصله كل طلب: بحسب نوع حسابه
-const REQ_TARGETS = { grain: ['grain_trader'], feed: ['feed_trader'], livestock: ['sheep_trader', 'breeder'], meat: ['butcher', 'sheep_trader', 'breeder'] };
-const REQ_UNITS = { grain: ['ton', 'bag'], feed: ['bag', 'ton'], livestock: ['head'], meat: ['carcass'] };
-const REQ_UNIT_AR = { head: 'رأس', carcass: 'ذبيحة', bag: 'كيس', ton: 'طن' };
+// زيت الزيتون لا نوع حساب له: يصل طلبه إلى كل من عرض زيتًا في المنصة من قبل
+const REQ_TARGETS = { grain: ['grain_trader'], feed: ['feed_trader'], livestock: ['sheep_trader', 'breeder'], meat: ['butcher', 'sheep_trader', 'breeder'], oil: [] };
+const REQ_UNITS = { grain: ['ton', 'bag'], feed: ['bag', 'ton'], livestock: ['head'], meat: ['carcass'], oil: ['tin'] };
+const REQ_UNIT_AR = { head: 'رأس', carcass: 'ذبيحة', bag: 'كيس', ton: 'طن', tin: 'تنكة' };
 export function createRequest(db, user, d, now) {
   requireUser(user);
   need(Object.hasOwn(REQ_TARGETS, d.category), 'INVALID', 'اختر نوع المنتج.');
@@ -1445,18 +1446,22 @@ export function createRequest(db, user, d, now) {
   need(product.length >= 2 && product.length <= 80, 'INVALID', 'اكتب المنتج المطلوب.');
   need(isInt(d.quantity_milli) && d.quantity_milli > 0 && (d.unit === 'ton' || d.quantity_milli % 1000 === 0), 'INVALID', 'أدخل كمية صحيحة.');
   need(d.unit !== 'bag' || (isInt(d.bag_kg) && d.bag_kg > 0 && d.bag_kg <= 100), 'INVALID', 'حدّد وزن الكيس.');
+  need(d.unit !== 'tin' || (isInt(d.bag_kg) && d.bag_kg > 0 && d.bag_kg <= 30), 'INVALID', 'حدّد وزن التنكة بالكيلو.');
   need(d.category !== 'livestock' || SPECIES.includes(d.species), 'INVALID', 'اختر نوع المواشي.');
+  need(d.category !== 'oil' || OIL_GRADES.includes(d.oil_grade), 'INVALID', 'اختر درجة الزيت.');
   need(one(db, 'SELECT id FROM feed_centers WHERE id=? AND owner_id IS NULL AND active=1', d.center_id), 'INVALID', 'اختر مركز التجميع الذي تستلم منه.');
   need(d.max_price == null || (isInt(d.max_price) && d.max_price > 0), 'INVALID', 'السعر الأقصى غير صحيح.');
   need(isInt(d.days) && d.days >= 1 && d.days <= 30, 'INVALID', 'مدة الطلب بين يوم و30 يومًا.');
   need(!d.repeat_weekly || d.days <= 7, 'INVALID', 'الطلب الأسبوعي مدته أسبوع أو أقل.');
   return tx(db, () => {
     need(one(db, "SELECT COUNT(*) n FROM requests WHERE user_id=? AND status='open'", user.id).n < 10, 'LIMIT', 'عندك 10 طلبات مفتوحة. أغلق بعضها أولًا.', 429);
-    const id = Number(run(db, 'INSERT INTO requests (user_id,category,species,product,quantity_milli,unit,bag_kg,center_id,max_price,note,expires_at,created_at,repeat_weekly,next_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
-      user.id, d.category, d.category === 'livestock' ? d.species : null, product, d.quantity_milli, d.unit, d.unit === 'bag' ? d.bag_kg : null, d.center_id, d.max_price ?? null, note, now + d.days * 24 * 3600 * 1000, now,
-      d.repeat_weekly ? 1 : 0, d.repeat_weekly ? now + 7 * 24 * 3600 * 1000 : null).lastInsertRowid);
+    const id = Number(run(db, 'INSERT INTO requests (user_id,category,species,product,quantity_milli,unit,bag_kg,center_id,max_price,note,expires_at,created_at,repeat_weekly,next_at,oil_grade) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+      user.id, d.category, d.category === 'livestock' ? d.species : null, product, d.quantity_milli, d.unit, ['bag', 'tin'].includes(d.unit) ? d.bag_kg : null, d.center_id, d.max_price ?? null, note, now + d.days * 24 * 3600 * 1000, now,
+      d.repeat_weekly ? 1 : 0, d.repeat_weekly ? now + 7 * 24 * 3600 * 1000 : null, d.category === 'oil' ? d.oil_grade : null).lastInsertRowid);
     // يصل الطلب إلى المسجلين من أصحاب هذا الصنف، عدا صاحبه
-    const targets = all(db, `SELECT id FROM users WHERE role='user' AND id<>? AND account_type IN (${REQ_TARGETS[d.category].map(() => '?').join(',')})`, user.id, ...REQ_TARGETS[d.category]);
+    const targets = d.category === 'oil'
+      ? all(db, "SELECT DISTINCT u.id FROM users u JOIN auctions a ON a.seller_id=u.id WHERE a.category='oil' AND u.role='user' AND u.id<>? AND u.deleted_at IS NULL", user.id)
+      : all(db, `SELECT id FROM users WHERE role='user' AND id<>? AND account_type IN (${REQ_TARGETS[d.category].map(() => '?').join(',')})`, user.id, ...REQ_TARGETS[d.category]);
     // وموظفو التشغيل يصلهم كل طلب، ليتابعوه أو يورّدوه من مخزون المنصة
     for (const t of all(db, "SELECT id FROM users WHERE role IN ('ops','admin')")) run(db, 'INSERT INTO notifications (user_id,title,body,link,created_at) VALUES (?,?,?,?,?)', t.id, 'طلب شراء جديد', product, `#/requests/${id}`, now);
     for (const t of targets) notify(db, t.id, 'طلب شراء جديد', `${product}، ${d.quantity_milli / 1000} ${REQ_UNIT_AR[d.unit]}`, `#/requests/${id}`, now);
@@ -1478,7 +1483,7 @@ export function expireRequests(db, now) {
   for (const r of all(db, 'SELECT * FROM requests WHERE repeat_weekly=1 AND next_at<=?', now)) {
     const owner = one(db, 'SELECT * FROM users WHERE id=?', r.user_id);
     run(db, 'UPDATE requests SET repeat_weekly=0, next_at=NULL WHERE id=?', r.id);
-    try { createRequest(db, owner, { category: r.category, species: r.species, product: r.product, quantity_milli: r.quantity_milli, unit: r.unit, bag_kg: r.bag_kg, center_id: r.center_id, max_price: r.max_price, note: r.note,
+    try { createRequest(db, owner, { category: r.category, species: r.species, product: r.product, quantity_milli: r.quantity_milli, unit: r.unit, bag_kg: r.bag_kg, center_id: r.center_id, max_price: r.max_price, note: r.note, oil_grade: r.oil_grade,
       days: Math.max(1, Math.min(7, Math.round((r.expires_at - r.created_at) / (24 * 3600 * 1000)))), repeat_weekly: true }, r.next_at); }
     catch (e) { notify(db, r.user_id, 'توقف طلبك الأسبوعي', `${r.product}: ${e.message}`, '#/requests', now); }
   }
@@ -1540,10 +1545,10 @@ export function acceptOffer(db, user, id, offerId, now) {
     const o = one(db, "SELECT * FROM request_offers WHERE id=? AND request_id=? AND status='pending'", offerId, id) ?? fail('NOT_FOUND', 'العرض غير متاح', 404);
     const left = r.quantity_milli - r.filled_milli;
     need(o.quantity_milli <= left, 'EXCEEDS', `كمية هذا العرض أكبر من المتبقي في طلبك (${left / 1000}). اطلب من البائع تعديلها.`);
-    const basis = r.unit === 'ton' ? 'ton' : r.unit === 'bag' ? 'bag' : 'head';
+    const basis = r.unit === 'ton' ? 'ton' : ['bag', 'tin'].includes(r.unit) ? 'bag' : 'head'; // التنكة تُسعَّر بالوحدة كالكيس
     const aid = insertAuction(db, o.seller_id, { mode: 'fixed', title: `${r.product} (طلب رقم ${r.id})`, category: r.category, species: r.species, sex: r.category === 'livestock' ? 'mixed' : undefined,
       quantity_milli: o.quantity_milli, unit: REQ_UNIT_AR[r.unit], price_basis: basis, bag_weight_kg: r.bag_kg, currency: r.currency, start_price: o.price, duration_ms: 24 * 3600 * 1000,
-      location: 'بحسب البائع', inspection_at: 'عند التسليم في المركز', center_id: r.center_id }, 'sold', now);
+      location: 'بحسب البائع', inspection_at: 'عند التسليم في المركز', center_id: r.center_id, oil_grade: r.oil_grade }, 'sold', now);
     run(db, 'UPDATE auctions SET sold_milli=quantity_milli WHERE id=?', aid);
     const total = totalFor(basis, o.price, o.quantity_milli);
     const oid = Number(run(db, "INSERT INTO orders (auction_id,buyer_id,seller_id,currency,total,quantity_milli,idem_key,commission_bps,status,created_at) VALUES (?,?,?,?,?,?,?,?, 'awaiting_payment', ?)",

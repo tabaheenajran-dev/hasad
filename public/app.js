@@ -656,11 +656,11 @@ V.staff = async () => {
 };
 
 // ───────── طلبات الشراء ─────────
-const RQ_CAT = { livestock: 'مواشٍ', meat: 'ذبائح', feed: 'أعلاف', grain: 'حبوب' }, RQ_UNIT = { head: 'رأس', carcass: 'ذبيحة', bag: 'كيس', ton: 'طن' };
-const RQ_UNITS = { livestock: ['head'], meat: ['carcass'], feed: ['bag', 'ton'], grain: ['ton', 'bag'] };
+const RQ_CAT = { livestock: 'مواشٍ', meat: 'ذبائح', feed: 'أعلاف', grain: 'حبوب', oil: 'زيت زيتون' }, RQ_UNIT = { head: 'رأس', carcass: 'ذبيحة', bag: 'كيس', ton: 'طن', tin: 'تنكة' };
+const RQ_UNITS = { livestock: ['head'], meat: ['carcass'], feed: ['bag', 'ton'], grain: ['ton', 'bag'], oil: ['tin'] };
 const RQ_ST = { open: ['مفتوح للعروض', 'ok'], fulfilled: ['اختير عرض', 'info'], cancelled: ['ملغى', 'bad'], expired: ['انتهت مدته', 'done'] };
 const OF_ST = { pending: ['بانتظار القرار', 'warn'], accepted: ['مقبول', 'ok'], rejected: ['اختير غيره', 'done'], withdrawn: ['مسحوب', 'done'] };
-const rqQty = (r) => `<span class="num">${nf.format(r.quantity_milli / 1000)}</span> ${RQ_UNIT[r.unit]}${r.bag_kg ? `، كيس ${r.bag_kg} كغ` : ''}`;
+const rqQty = (r) => `<span class="num">${nf.format(r.quantity_milli / 1000)}</span> ${RQ_UNIT[r.unit]}${r.bag_kg ? `، ${r.unit === 'tin' ? 'تنكة' : 'كيس'} ${r.bag_kg} كغ` : ''}`;
 const rqRow = (r) => `<a class="lrow" href="#/requests/${r.id}">${mark(r.category === 'meat' ? 'meat' : r.category)}
   <div><h3>${esc(r.product)}</h3><div class="sub">${RQ_CAT[r.category]}${r.species ? `، ${SPECIES[r.species]}` : ''}، يطلبه ${esc(r.buyer_name)}<br>الاستلام من ${esc(r.center_name || '')}</div></div>
   <div><span class="lbl">الكمية</span><span class="val">${rqQty(r)}</span></div>
@@ -681,11 +681,13 @@ V.requestNew = async () => {
   <fieldset class="types" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr))"><legend>نوع المنتج</legend>
     ${Object.entries(RQ_CAT).map(([k, t]) => `<label class="type"><input type="radio" name="rqNew" value="${k}" ${cat === k ? 'checked' : ''} data-rqnew><span class="mark ${k === 'livestock' ? 'sheep' : k}">${ic(k === 'livestock' ? 'sheep' : k)}</span><span><b>${t}</b></span></label>`).join('')}</fieldset>
   <form class="card f" data-form="requestNew" data-cat="${cat}">
+    ${cat === 'oil' ? `<label>درجة الزيت<select name="oil_grade">${Object.entries(OIL_GRADE).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></label>` : ''}
     ${cat === 'livestock' ? `<label>نوع المواشي<select name="species">${Object.entries(SPECIES).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></label>` : ''}
-    <label class="${cat === 'livestock' ? '' : 'full'}">المنتج المطلوب<input name="product" required minlength="2" maxlength="80" placeholder="${{ livestock: 'مثال: خراف عواس للذبح', meat: 'مثال: ذبائح خراف', feed: 'مثال: علف تسمين أغنام', grain: 'مثال: شعير علفي' }[cat]}"></label>
+    <label class="${['livestock', 'oil'].includes(cat) ? '' : 'full'}">المنتج المطلوب<input name="product" required minlength="2" maxlength="80" placeholder="${{ livestock: 'مثال: خراف عواس للذبح', meat: 'مثال: ذبائح خراف', feed: 'مثال: علف تسمين أغنام', grain: 'مثال: شعير علفي', oil: 'مثال: زيت زيتون بكر ممتاز، موسم هذا العام' }[cat]}"></label>
     <label>الكمية<input name="qty" type="number" min="${RQ_UNITS[cat].includes('ton') ? '0.001' : '1'}" step="${RQ_UNITS[cat].includes('ton') ? '0.001' : '1'}" required></label>
     <label>الوحدة<select name="unit">${RQ_UNITS[cat].map((u) => `<option value="${u}">${RQ_UNIT[u]}</option>`).join('')}</select></label>
     ${RQ_UNITS[cat].includes('bag') ? '<label>وزن الكيس (كغ)، إن طلبت بالكيس<input name="bag_kg" type="number" min="1" max="100" value="50"></label>' : ''}
+    ${RQ_UNITS[cat].includes('tin') ? '<label>وزن التنكة (كغ)<input name="bag_kg" type="number" min="1" max="30" value="16" required></label>' : ''}
     <label>مركز الاستلام<select name="center_id" required>${dcs.map((c) => `<option value="${c.id}">${esc(c.name)}</option>`).join('')}</select></label>
     <label>أقصى سعر للوحدة (اختياري)<input name="max_price" type="number" min="0.01" step="0.01"></label>
     <label>مدة الطلب<select name="days"><option value="1">يوم</option><option value="3" selected>٣ أيام</option><option value="7">أسبوع</option><option value="14">أسبوعان</option></select></label>
@@ -700,7 +702,7 @@ V.request = async (id) => {
   return `<a href="#/requests">العودة إلى الطلبات</a>
   <div class="split"><div class="grid">
     <div class="card"><div class="row between">${mark(r.category === 'meat' ? 'meat' : r.category)}${tag(RQ_ST[r.status])}</div><h1 class="title" style="margin:10px 0 12px">${esc(r.product)}</h1>
-      <dl class="kv"><dt>النوع</dt><dd>${RQ_CAT[r.category]}${r.species ? `، ${SPECIES[r.species]}` : ''}</dd><dt>الكمية</dt><dd>${rqQty(r)}${r.filled_milli ? `، قُبل منها <span class="num">${nf.format(r.filled_milli / 1000)}</span> وبقي <span class="num">${nf.format((r.quantity_milli - r.filled_milli) / 1000)}</span>` : ''}</dd>${r.repeat_weekly ? `<dt>التكرار</dt><dd>كل أسبوع، التالي ${dt(r.next_at)}</dd>` : ''}<dt>الاستلام</dt><dd>من ${esc(r.center_name || '')}</dd>
+      <dl class="kv"><dt>النوع</dt><dd>${RQ_CAT[r.category]}${r.species ? `، ${SPECIES[r.species]}` : ''}${r.oil_grade ? `، ${OIL_GRADE[r.oil_grade]}` : ''}</dd><dt>الكمية</dt><dd>${rqQty(r)}${r.filled_milli ? `، قُبل منها <span class="num">${nf.format(r.filled_milli / 1000)}</span> وبقي <span class="num">${nf.format((r.quantity_milli - r.filled_milli) / 1000)}</span>` : ''}</dd>${r.repeat_weekly ? `<dt>التكرار</dt><dd>كل أسبوع، التالي ${dt(r.next_at)}</dd>` : ''}<dt>الاستلام</dt><dd>من ${esc(r.center_name || '')}</dd>
       ${r.max_price ? `<dt>أقصى سعر</dt><dd>${money(r.max_price, r.currency)} لل${RQ_UNIT[r.unit]}</dd>` : ''}${r.note ? `<dt>ملاحظات</dt><dd>${esc(r.note)}</dd>` : ''}<dt>صاحب الطلب</dt><dd>${esc(r.buyer_name)}</dd><dt>${open ? 'ينتهي خلال' : 'نُشر'}</dt><dd>${open ? countdown(r.expires_at) : dt(r.created_at)}</dd></dl>
       <div class="row" style="margin-top:10px">${mine && open ? `<button class="btn sm danger" data-act="rqCancel" data-id="${r.id}">ألغِ الطلب</button>` : ''}${mine && r.repeat_weekly ? `<button class="btn sm ghost" data-act="rqStop" data-id="${r.id}">أوقف التكرار الأسبوعي</button>` : ''}</div>
       ${r.filled_milli && (mine || isStaff()) ? `<p style="margin:10px 0 0"><a class="btn sm" href="#/mine">افتح أوامر التسليم وسدِّد</a></p>` : ''}</div>
@@ -1189,7 +1191,7 @@ const FORMS = {
       [prices.length ? `نُشرت أسعار اليوم (${prices.length})` : '', ne ? `عُدّل ${ne} صنفًا` : ''].filter(Boolean).join('، ') + '.'); },
   bulItemAdd: (f) => run(() => api('POST', '/api/admin/bulletin/items', { market_id: +f.dataset.market, name: f.name.value, category: f.category.value, unit: f.unit.value, price: Math.round(+f.price.value) }), 'أُضيف الصنف إلى النشرة.'),
   bulMarketAdd: (f) => run(() => api('POST', '/api/admin/bulletin/markets', { name: f.name.value }), 'أُضيف السوق.'),
-  requestNew: (f) => run(() => api('POST', '/api/requests', { category: f.dataset.cat, species: f.species?.value, product: f.product.value.trim(), quantity_milli: Math.round(parseFloat(f.qty.value) * 1000), unit: f.unit.value,
+  requestNew: (f) => run(() => api('POST', '/api/requests', { category: f.dataset.cat, species: f.species?.value, oil_grade: f.oil_grade?.value, product: f.product.value.trim(), quantity_milli: Math.round(parseFloat(f.qty.value) * 1000), unit: f.unit.value,
     bag_kg: f.bag_kg?.value ? +f.bag_kg.value : null, center_id: +f.center_id.value, max_price: f.max_price.value ? toMinor(f.max_price.value) : null, days: +f.days.value, note: f.note.value.trim(), repeat_weekly: f.weekly.checked }), null, (r) => { toast(`نُشر طلبك ووصل إلى ${r.notified} بائعًا.`); location.hash = `#/requests/${r.id}`; }),
   rqOffer: (f) => run(() => api('POST', `/api/requests/${f.dataset.id}/offer`, { price: toMinor(f.price.value), quantity_milli: Math.round(parseFloat(f.qty.value) * 1000), note: f.note.value.trim() }), 'أُرسل عرضك إلى صاحب الطلب.'),
   centerHours: (f) => run(() => api('POST', `/api/feed/centers/${f.dataset.id}/hours`, { open_24h: f.all24.checked, open_from: f.from.value, open_to: f.to.value }), 'حُفظت ساعات المركز.'),
