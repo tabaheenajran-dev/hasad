@@ -750,3 +750,109 @@ fieldset.vetf legend{font-weight:700;color:var(--green);padding:0 6px}
 @media (max-width:900px){.ohero2{grid-template-columns:1fr}.ofacts{grid-template-columns:repeat(2,minmax(0,1fr))}.ohow2{grid-template-columns:1fr}.ohero-in{padding:28px 20px}}
 @media print{.br-img img{max-height:200px}}
 @media (min-width:901px){.ostrat-p .ostats{grid-template-columns:repeat(3,minmax(0,1fr))}}
+
+/* ===== مستندات الفرصة ===== */
+.docnav{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;max-width:1000px;margin:0 auto 16px}
+.docnav nav{display:flex;gap:4px;background:#e8eee9;border-radius:12px;padding:4px;flex-wrap:wrap}.docnav nav a{padding:7px 12px;border-radius:9px;color:var(--muted);text-decoration:none;font-size:14px}.docnav nav a.on{background:#fff;color:var(--pine);font-weight:700;box-shadow:0 1px 3px #0001}
+.qr{display:block;border-radius:6px}
+/* الشهادة */
+.cert2{max-width:1000px;margin:0 auto;padding:16px;border-radius:6px;background-color:#f6f1df;box-shadow:0 22px 48px -26px #142a2177;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.cert2-in{position:relative;background:#fffdf6;border:2px solid var(--pine);outline:1px solid var(--wheat);outline-offset:-7px;padding:10px 44px;display:grid;gap:10px}
+.cert2-micro{font-size:6.5px;letter-spacing:.06em;color:#8fae6d;white-space:nowrap;overflow:hidden;text-align:center;line-height:1.4;user-select:none}
+.cert2-head{display:flex;justify-content:space-between;align-items:flex-start;margin-top:8px}.cert2-head .doc-brand b{color:var(--pine)}.cert2-head .doc-brand small{color:var(--muted)}
+.cert2-no{display:grid;justify-items:end;font-size:12px;color:var(--muted);text-align:end}.cert2-no b{font-size:17px;color:var(--pine);letter-spacing:.06em}
+.cert2-t{font-family:var(--display);font-size:54px;color:var(--pine);margin:0;text-align:center;line-height:1.3}
+.cert2-body{display:grid;grid-template-columns:1fr 230px;gap:28px;align-items:center}
+.cert2-txt{text-align:center;display:grid;gap:4px}.cert2-lead{margin:0;font-size:16px;color:var(--muted)}
+.cert2-name{margin:2px 0 6px;font-size:36px;font-weight:700;color:var(--green);border-bottom:1px solid var(--wheat);justify-self:center;padding:0 34px 6px;line-height:1.35}
+.cert2-opp{margin:2px 0;font-size:24px;font-weight:700;color:var(--pine)}.cert2-rule{font-size:12.5px;color:var(--muted);margin:8px auto 0;max-width:52ch;line-height:1.8}
+.cert2-m{position:relative;width:230px;height:230px}.cert2-medal{width:100%;height:100%}
+.cert2-mv{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;text-align:center;line-height:1.15}.cert2-mv b{font-size:52px;color:var(--pine)}.cert2-mv span{font-size:13px;color:var(--muted)}.cert2-mv small{margin-top:4px;font-weight:700;color:var(--wheat);font-size:15px}
+.cert2-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));border-top:1px solid #e6dfc8;border-bottom:1px solid #e6dfc8;margin:0}
+.cert2-grid>div{padding:10px 12px;border-inline-start:1px solid #e6dfc8}.cert2-grid>div:first-child{border-inline-start:0}.cert2-grid dt{font-size:11.5px;color:var(--muted)}.cert2-grid dd{margin:0;font-weight:700;font-size:14px}
+.cert2-foot{display:flex;justify-content:space-between;align-items:flex-end;gap:20px;padding-bottom:4px}
+.cert2-sign{display:flex;align-items:flex-end;gap:16px}.cert2-sign small{display:block;color:var(--muted);font-size:12px}
+.cert2-line{display:block;width:190px;height:26px;border-bottom:1px solid var(--pine);margin-bottom:4px}
+.cert2-qr{display:flex;align-items:center;gap:12px}.cert2-qr>div{display:grid;gap:2px;max-width:200px;font-size:11.5px;color:var(--muted)}.cert2-qr b{font-size:19px;color:var(--pine);letter-spacing:.08em}
+/* سند ملكية الأصل */
+.deed{max-width:860px}
+.deed-head{display:flex;align-items:center;gap:20px;background:var(--pine);color:#fff;padding:22px 28px;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.deed-head .doc-brand b{color:#fff}.deed-head .doc-brand small{color:#b9cdbf}.deed-head .qr{margin-inline-start:auto;border:4px solid #fff}
+.deed-t{display:grid;gap:2px;margin-inline-start:auto;text-align:end}.deed-t span{font-family:var(--display);font-size:32px;color:var(--lime);line-height:1.2}.deed-t b{font-size:16px;letter-spacing:.05em}.deed-t small{color:#b9cdbf;font-size:12px}
+.deed-head .qr{margin-inline-start:0}
+.deed-lead{margin:0;padding:20px 28px;font-size:15px;line-height:1.9;border-bottom:1px solid var(--line);background:#fbfaf3}
+.deed-sec{padding:16px 28px;border-bottom:1px solid var(--line)}.deed-sec h3,.deed-card h3{margin:0 0 10px;font-size:15px;color:var(--green)}
+.deed-chain{list-style:none;margin:0;padding:0;display:grid;grid-auto-flow:column;grid-auto-columns:1fr;position:relative}
+.deed-chain::before{content:"";position:absolute;top:13px;inset-inline:12%;height:2px;background:#dfe6dc}
+.deed-chain li{position:relative;display:grid;justify-items:center;text-align:center;gap:4px}
+.deed-chain i{width:28px;height:28px;border-radius:50%;background:#fff;border:2px solid #cfd8cc;display:grid;place-items:center;font-style:normal;font-weight:700;color:#fff;font-size:14px}
+.deed-chain li.ok i{background:var(--green);border-color:var(--green)}.deed-chain b{font-size:13px}.deed-chain span{font-size:12px;color:var(--muted)}
+.deed-cols{display:grid;grid-template-columns:1fr 1fr;border-bottom:1px solid var(--line)}.deed-card{padding:16px 28px}.deed-card+.deed-card{border-inline-start:1px solid var(--line)}
+.deed-card dl{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;margin:0;font-size:14px}.deed-card dt{color:var(--muted)}.deed-card dd{margin:0;font-weight:700}
+.deed-w{display:flex;align-items:center;gap:10px;background:#f4f7f2;border-radius:12px;padding:12px 14px}.deed-w div{display:grid}.deed-w span{font-size:11.5px;color:var(--muted)}.deed-w b{font-size:18px}.deed-w i{font-style:normal;color:var(--muted);font-size:18px}.deed-w .net b{color:var(--green);font-size:24px}
+.deed-own p{margin:8px 0 0;font-size:14px}.deed-small{font-size:13px;color:var(--muted);margin:8px 0 0}
+.deed-k{display:inline-block;font-size:11.5px;font-weight:700;padding:1px 8px;border-radius:6px;background:#eef3ea;color:var(--green);margin-inline-end:4px}.deed-k.k-vet{background:#e7f0f7;color:#245a7a}.deed-k.k-weigh{background:#fbf1dc;color:#7a5a00}
+.onlyprint-i{display:none}
+.deed-foot{display:flex;justify-content:space-around;align-items:flex-end;gap:16px;padding:22px 28px 6px}.deed-sig{display:grid;justify-items:center;text-align:center}.deed-sig small{color:var(--muted);font-size:12px}
+.deed-note{margin:0;padding:8px 28px 6px;font-size:12px;color:var(--muted);text-align:center}
+/* نشرة الفرصة */
+.broc{max-width:860px;margin:0 auto;display:grid;gap:20px}
+.bp{background:#fff;border:1px solid var(--line);border-radius:18px;overflow:hidden;box-shadow:0 18px 40px -24px #142a2140;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.bp-cover{position:relative;height:330px;background:var(--pine)}.bp-cover>img{width:100%;height:100%;object-fit:cover;display:block}
+.bp-cover-in{position:absolute;inset:0;padding:22px 28px;display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-end;gap:6px;color:#fff;background:linear-gradient(0deg,#142a21f0 8%,#142a2155 60%,#142a2133)}
+.bp-cover-in .doc-brand{position:absolute;top:20px;inset-inline-start:28px}.bp-cover-in .doc-brand b{color:#fff}.bp-cover-in .doc-brand small{color:#dfe9dc}
+.bp-cover-in h1{margin:0;font-family:var(--display);font-size:44px;line-height:1.25}.bp-cover-in p{margin:0;color:#dfe9dc}
+.bp-st{background:#ffffff26;border:1px solid #ffffff55;border-radius:999px;padding:2px 12px;font-size:12.5px}
+.bp-kpi{display:grid;grid-template-columns:repeat(4,1fr);border-bottom:1px solid var(--line)}.bp-kpi div{padding:14px 18px;display:grid;gap:2px}.bp-kpi div+div{border-inline-start:1px solid var(--line)}.bp-kpi span{font-size:12px;color:var(--muted)}.bp-kpi b{font-size:20px;color:var(--pine)}
+.bp-2{display:grid;grid-template-columns:1fr 190px;gap:24px;padding:20px 28px 24px}.bp h2{font-size:17px;color:var(--green);margin:0 0 8px}.bp-2 p{margin:0 0 16px;line-height:1.9}
+.bp-why{margin:0;padding-inline-start:18px;display:grid;gap:6px;line-height:1.7}.bp-why li::marker{color:var(--wheat)}
+.bp-qr{display:grid;justify-items:center;text-align:center;gap:4px;align-content:start;background:#f4f7f2;border-radius:14px;padding:14px}.bp-qr span{font-size:12.5px;color:var(--muted)}.bp-qr small{font-size:10.5px;color:var(--muted);word-break:break-all}
+.bp2{padding:24px 28px}.bp2 h2{margin-top:6px}
+.bp-strat{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin-bottom:8px}
+.bp-s{border:1px solid var(--line);border-radius:14px;padding:12px 14px;display:grid;gap:8px;align-content:start}.bp-s.def{border-color:var(--green);background:#f6faf2}
+.bp-s-h{display:flex;justify-content:space-between;gap:8px}.bp-s-h span{font-size:11.5px;background:var(--green);color:#fff;border-radius:6px;padding:1px 8px;align-self:start}.bp-s p{margin:0;font-size:13px;color:var(--muted)}
+.bp-bar{display:flex;align-items:center;gap:8px}.bp-bar i{height:10px;border-radius:5px;background:var(--green);min-width:4px}.bp-bar i.neg{background:var(--bad)}.bp-bar b{font-size:18px;color:var(--pine)}
+.bp-s dl{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;margin:0;font-size:13px}.bp-s dt{color:var(--muted)}.bp-s dd{margin:0;font-weight:700}
+.bp-warn{font-size:12.5px;color:#7a5a00;background:#fff3d6;border-radius:10px;padding:8px 12px;margin:0 0 18px}
+.bp-how{list-style:none;margin:0 0 18px;padding:0;display:grid;grid-template-columns:repeat(5,1fr);gap:8px;counter-reset:b}
+.bp-how li{counter-increment:b;display:grid;gap:2px;border-top:3px solid var(--green);padding-top:8px}.bp-how b::before{content:counter(b) ". ";color:var(--wheat)}.bp-how span{font-size:12.5px;color:var(--muted)}
+.bp-risk{border-inline-start:4px solid var(--bad);background:#fbf1ee;border-radius:10px;padding:10px 14px;margin-bottom:14px}.bp-risk h3{margin:0 0 4px;font-size:15px;color:var(--bad)}.bp-risk p{margin:0;font-size:13.5px;line-height:1.8}
+.bp2 .doc-meta{margin:0 -28px}
+/* ملف التوقعات */
+.proj{max-width:900px}.pj-banner{margin:0;padding:10px 28px;background:#fff3d6;color:#7a5a00;font-size:13.5px;font-weight:700}
+.pj-f{margin:10px 0 0;font-size:13px;background:#f4f7f2;border-radius:10px;padding:8px 12px}.pj-note{font-size:12.5px;color:var(--muted);margin:8px 0 0}
+.pj-def{font-size:11px;background:var(--green);color:#fff;border-radius:6px;padding:1px 6px}
+.pj-sc{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:10px}.pj-s{border:1px solid var(--line);border-radius:14px;padding:12px 14px;display:grid;gap:2px}.pj-s>span{font-size:12px;color:var(--muted);min-height:34px}
+.pj-s strong{font-size:26px;color:var(--green)}.pj-s.neg strong{color:var(--bad)}.pj-s small{font-size:12.5px;color:var(--muted)}.pj-s:nth-child(2){border-color:var(--green);background:#f6faf2}
+.pj-chart{width:100%;height:auto;margin-top:8px}
+/* صفحة التحقق */
+.vhero{display:grid;grid-template-columns:1.2fr 1fr;gap:28px;align-items:center;background:var(--pine);color:#fff;border-radius:22px;padding:34px;background-image:radial-gradient(circle at 12% 120%,#235641 0,transparent 55%)}
+.vhero h1{font-family:var(--display);font-size:clamp(28px,3.6vw,40px);margin:0 0 8px;line-height:1.3}.vhero p{margin:0;color:#cfe0d3;max-width:52ch;line-height:1.8}
+.vform{display:grid;gap:8px}.vform label{font-weight:700;color:var(--lime)}.vform>div{display:flex;gap:8px}
+.vform input{flex:1;min-width:0;font-size:22px;letter-spacing:.14em;text-transform:uppercase;padding:12px 16px;border-radius:12px;border:0;text-align:center;font-variant-numeric:tabular-nums}
+.vcard{position:relative;max-width:720px;margin:22px auto 0;background:#fffdf6;border:2px solid var(--pine);outline:1px solid var(--wheat);outline-offset:-7px;border-radius:6px;padding:24px 30px;display:grid;gap:6px;overflow:hidden}
+.vcard.none{border-color:#9aa79f;text-align:center}.vcard-h{display:flex;justify-content:space-between;gap:12px}
+.vcard-name{margin:8px 0 0;font-size:28px;font-weight:700;color:var(--green)}.vcard-l{margin:0;font-size:16px}
+.vcard-g{display:flex;gap:28px;flex-wrap:wrap;margin:6px 0}.vcard-g dt{font-size:12px;color:var(--muted)}.vcard-g dd{margin:0;font-weight:700}
+.vcard-x{margin:4px 0 8px;font-size:14px;color:#40554a;max-width:56ch}.vcard .btn{justify-self:start}.vcard.none .vcard-x{justify-self:center}
+.vstamp{position:absolute;top:22px;inset-inline-end:150px;transform:rotate(-12deg);border:3px double currentColor;border-radius:10px;padding:2px 16px;font-size:26px;font-weight:700;opacity:.85}
+.vcard.ok .vstamp{color:var(--green)}.vcard.bad .vstamp{color:var(--bad)}.vcard.none .vstamp{position:static;transform:none;justify-self:center;color:#7c8a82;font-size:18px}
+.vhow{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;max-width:1000px;margin:26px auto 0}.vhow>div{display:grid;gap:6px;align-content:start}.vhow b{color:var(--pine)}.vhow ul{margin:0;padding-inline-start:18px;line-height:1.8;color:#40554a}.vhow p{margin:0;color:#40554a;font-size:14px;line-height:1.7}
+.vmini{position:relative;height:92px;border:1.5px solid var(--pine);outline:1px solid var(--wheat);outline-offset:-4px;border-radius:4px;background:#fffdf6;padding:12px 14px;display:grid;gap:6px;align-content:start}
+.vmini i{display:block;height:6px;width:60%;background:#e3e9e1;border-radius:3px}.vmini i.w{width:40%}
+.vmini-c{position:absolute;bottom:10px;inset-inline-end:58px;font-size:10px;letter-spacing:.1em;font-weight:700;color:var(--pine);background:var(--lime);padding:1px 6px;border-radius:4px;direction:ltr}
+.vmini-q{position:absolute;bottom:8px;inset-inline-end:12px;width:36px;height:36px;background:repeating-conic-gradient(var(--pine) 0 25%,#fff 0 50%) 0 0/9px 9px;border:2px solid #fff;outline:1px solid var(--pine)}
+@media screen and (max-width:900px){.cert2-in{padding:10px 18px}.cert2-t{font-size:38px}.cert2-body{grid-template-columns:1fr;justify-items:center}.cert2-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.cert2-grid>div{border-inline-start:0;border-top:1px solid #e6dfc8}.cert2-foot{flex-direction:column;align-items:stretch}.cert2-name{font-size:28px}
+  .deed-head{flex-wrap:wrap;padding:18px}.deed-t{margin-inline-start:0;text-align:start}.deed-chain{grid-auto-flow:row}.deed-chain::before{display:none}.deed-chain li{grid-template-columns:28px 1fr auto;justify-items:start;text-align:start;align-items:center}.deed-cols{grid-template-columns:1fr}.deed-card+.deed-card{border-inline-start:0;border-top:1px solid var(--line)}.deed-lead,.deed-sec,.deed-card{padding-inline:18px}
+  .bp-kpi{grid-template-columns:repeat(2,1fr)}.bp-2{grid-template-columns:1fr;padding-inline:18px}.bp2{padding-inline:18px}.bp-how{grid-template-columns:1fr}.bp-cover-in h1{font-size:32px}.bp2 .doc-meta{margin:0 -18px}
+  .pj-sc{grid-template-columns:1fr}.vhero{grid-template-columns:1fr;padding:24px 18px}.vhow{grid-template-columns:1fr}.vstamp{inset-inline-end:16px;top:auto;bottom:18px}.vcard{padding:20px 18px}.vcard-h{flex-direction:column}.vform input{font-size:18px}}
+@media print{.docnav{display:none!important}.cert2{box-shadow:none;max-width:none;padding:10px}.cert2-in{padding:6px 34px}.cert2-t{font-size:46px}
+  .broc{gap:0;max-width:none}.bp{border:0;border-radius:0;box-shadow:none;break-after:page}.bp:last-child{break-after:auto}.bp-cover{height:300px}
+  .deed,.proj{border:0;box-shadow:none;max-width:none}.onlyprint-i{display:inline}.deed-chain li,.pj-s,.bp-s{break-inside:avoid}}
+@media print{.layout,.workspace,main.wrap{min-height:0!important;height:auto!important}}
+.cert2-demo{margin:0;text-align:center;font-size:12px}@media print{main.wrap{padding:0!important}.cert2-in{gap:6px}.cert2-m{width:200px;height:200px}.cert2-body{grid-template-columns:1fr 200px}}
+.cert-seal{width:90px;height:90px}.cert-seal small{font-size:8px;display:block;margin-top:2px;white-space:nowrap}@media print{.deed-lead{padding:12px 24px}.deed-sec,.deed-card{padding:10px 24px}.deed-foot{padding:12px 24px 0;break-inside:avoid}.deed-foot,.deed-note{break-before:avoid}}
+@media print{.deed{font-size:13px}.deed-lead{font-size:13.5px;line-height:1.75}.deed-head{padding:16px 24px}.deed-chain i{width:24px;height:24px}.deed-w{padding:8px 12px}.deed .doc-lines td{padding-block:6px}}
+.proj .doc-lines td:first-child,.proj .doc-lines th:first-child{min-width:200px}.proj .doc-lines td.dm{white-space:nowrap;font-size:12.5px}.bp-kpi b .num{direction:ltr}
+.vcard .doc-brand b{color:var(--pine)}.vcard .doc-brand small{color:var(--muted)}.vstamp{top:auto;bottom:64px;inset-inline-end:34px}
+@media screen and (max-width:900px){.vstamp{position:static;transform:rotate(-6deg);justify-self:start;font-size:20px;margin:4px 0}.cert2{padding:8px}}

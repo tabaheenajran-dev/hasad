@@ -77,7 +77,10 @@ test('② و③ التوزيع: إيصال بنصيبه من البيع والم
   const t = new Date(T.now + 3 * 3600_000), month = `${t.getUTCFullYear()}-${String(t.getUTCMonth() + 1).padStart(2, '0')}`;
   const st = (await api(samer, 'GET', `/api/statement?month=${month}`)).data;
   assert.ok(st.rows.some((r) => r.kind === 'payout' && r.amount === rc.total));
-  assert.ok(st.rows.some((r) => r.kind === 'fee'));
+  // رسوم الاشتراك قد تقع في الشهر السابق إن اجتاز الاختبار حدّ الشهر
+  const p = new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth() - 1, 1)), prev = `${p.getUTCFullYear()}-${String(p.getUTCMonth() + 1).padStart(2, '0')}`;
+  const st0 = (await api(samer, 'GET', `/api/statement?month=${prev}`)).data;
+  assert.ok(st.rows.some((r) => r.kind === 'fee') || st0.rows.some((r) => r.kind === 'fee'));
   assert.equal(st.totals.payouts, st.rows.filter((r) => r.kind === 'payout').reduce((t2, r) => t2 + r.amount, 0));
   assert.equal((await api(null, 'GET', '/api/statement')).status, 401);
 });

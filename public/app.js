@@ -704,16 +704,16 @@ V.opp = async (id) => {
         <div class="ost"><span>المدة</span><b>${daysTxt(x.hold_days)}</b></div><div class="ost"><span>سعر البيع المقدّر</span><b>${moneyShort(x.est_sale, c)}</b></div><div class="ost"><span>المصاريف المقدّرة</span><b>${moneyShort(x.est_expenses, c)}</b></div><div class="ost"><span>رسوم المنصة</span><b>${moneyShort(Math.round((x.est_sale * o.fee_bps) / 10000), c)}</b></div></div>
       ${can('admin', 'ops') && x.id ? `<button type="button" class="btn sm ghost" data-act="stratDel" data-id="${x.id}" style="margin-top:8px">احذف هذه الخطة</button>` : ''}</div>`).join('')}
     <p class="small muted" style="margin:10px 0 0">تقديرات، وليست نتائج. قد يُباع الأصل بأقل من المتوقع وتخسر جزءًا من رأس مالك. القرار بين الاحتفاظ والبيع يُعلن هنا قبل تنفيذه.</p>
-    <button type="button" class="linkbtn small" data-act="projCsv">نزّل ملف التوقعات (CSV)</button></section>` : '';
+    <a class="small" href="#/print/proj/${o.id}">افتح ملف التوقعات: السيناريوهات وسعر التعادل</a></section>` : '';
   const stratForm = can('admin', 'ops') ? `<details class="card admlink"><summary>للإدارة: أضف خطة بيع</summary><form class="grid" data-form="stratNew" data-id="${o.id}" style="gap:8px;margin-top:10px">
     <label>اسم الخطة<input name="label" required maxlength="80" placeholder="مثل: تسمين 60 يومًا ثم البيع"></label><label>الوصف<textarea name="description" rows="2" maxlength="400"></textarea></label>
     <div class="row" style="gap:8px;flex-wrap:wrap"><label style="flex:1">المدة بالأيام<input name="hold_days" type="number" min="1" max="999"></label><label style="flex:1">سعر البيع المقدّر ($)<input name="est_sale" type="number" step="0.01" min="0" required></label><label style="flex:1">المصاريف المقدّرة ($)<input name="est_expenses" type="number" step="0.01" min="0" required></label></div>
     <label class="row" style="gap:6px"><input type="checkbox" name="is_default"> اجعلها الخطة المعتمدة</label><button class="btn sm">أضف الخطة</button></form></details>` : '';
   const docs = `<section class="card" id="o-docs"><h2>المستندات</h2><div class="odocs">
     ${o.my_shares ? `<a class="odoc" href="#/print/cert/${o.id}"><b>شهادة ملكية حصصك</b><span>برقم تسلسلي ورمز تحقق، <span class="num">${o.my_shares}</span> حصة</span></a>` : ''}
-    <a class="odoc" href="#/print/asset/${o.id}"><b>وثيقة ملكية الأصل</b><span>الفاتورة والوزن والشهادة البيطرية ومكان الحفظ</span></a>
+    <a class="odoc" href="#/print/asset/${o.id}"><b>سند ملكية الأصل</b><span>الفاتورة والوزن والشهادة البيطرية ومكان الحفظ</span></a>
     <a class="odoc" href="#/print/brochure/${o.id}"><b>نشرة الفرصة</b><span>ملخص من صفحة واحدة، للطباعة أو الحفظ PDF</span></a>
-    ${st.length ? '<button type="button" class="odoc" data-act="projCsv"><b>ملف التوقعات</b><span>الخطط وأرقامها التقديرية، CSV</span></button>' : ''}
+    ${st.length ? `<a class="odoc" href="#/print/proj/${o.id}"><b>ملف التوقعات</b><span>الخطط والسيناريوهات وسعر التعادل، PDF أو CSV</span></a>` : ''}
     <a class="odoc" href="#/verify"><b>تحقق من شهادة</b><span>أدخل رمز التحقق المطبوع على الشهادة</span></a></div></section>`;
   const FAQ = [['ماذا أملك بالضبط؟', `تملك نسبة من الأصل بعدد حصصك من ${nf.format(o.shares_total)} حصة، ونصيبًا بالنسبة نفسها من صافي بيعه. تثبت ذلك شهادة ملكية الحصص.`],
     ['هل العائد مضمون؟', 'لا. العائد المعروض تقدير مبني على أسعار السوق اليوم. إن بيع الأصل بأقل من تكلفته تخسر جزءًا من رأس مالك.'],
@@ -1073,87 +1073,181 @@ V.printVet = async (id) => {
 // ───────── شهادة ملكية الحصص، ووثيقة ملكية الأصل، والتحقق العام ─────────
 const KIND_AR = { grain: 'حبوب', feed: 'أعلاف', sheep: 'مواشٍ', oil: 'زيت زيتون', other: 'أصل' };
 const longDate = (ms) => new Date(ms).toLocaleDateString('ar', { numberingSystem: 'latn', day: 'numeric', month: 'long', year: 'numeric' });
+// ===== مستندات الفرصة: هوية واحدة للشهادة والسند والنشرة والتوقعات =====
+// رمز QR يُرسم محليًا (مكتبة qrcode-generator، رخصة MIT) فلا تخرج بيانات الشهادة إلى أي خدمة خارجية
+const qrSvg = (text, px = 112, dark = '#142a21') => {
+  if (!window.qrcode) return '';
+  const q = window.qrcode(0, 'M'); q.addData(text); q.make(); const n = q.getModuleCount(); let d = '';
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (q.isDark(r, c)) d += `M${c} ${r}h1v1h-1z`;
+  return `<svg class="qr" viewBox="-2 -2 ${n + 4} ${n + 4}" width="${px}" height="${px}" role="img" aria-label="رمز QR" shape-rendering="crispEdges"><rect x="-2" y="-2" width="${n + 4}" height="${n + 4}" fill="#fff"/><path d="${d}" fill="${dark}"/></svg>`;
+};
+// زخرفة «غيلوش» كالتي في الأوراق المالية: منحنيات متداخلة يصعب نسخها بدقة
+const guilloche = (R, k, rings, col, w = 0.6) => {
+  let out = '';
+  for (let j = 0; j < rings; j++) {
+    const base = R * (0.62 + j * 0.055), amp = R * 0.07, ph = (j * Math.PI) / rings; let d = '';
+    for (let t = 0; t <= 720; t++) { const th = (t / 720) * Math.PI * 2, r = base + amp * Math.sin(k * th + ph);
+      d += `${t ? 'L' : 'M'}${(r * Math.cos(th)).toFixed(1)} ${(r * Math.sin(th)).toFixed(1)}`; }
+    out += `<path d="${d}Z" fill="none" stroke="${col}" stroke-width="${w}"/>`;
+  }
+  return out;
+};
+// إطار متموّج للشهادة كخلفية SVG
+const waveFrame = (() => { let p = ''; for (let i = 0; i < 5; i++) { let d = ''; for (let x = 0; x <= 48; x += 2) d += `${x ? 'L' : 'M'}${x} ${(12 + 7 * Math.sin((x / 48) * Math.PI * 2 + i * 0.7)).toFixed(2)}`; p += `<path d='${d}' fill='none' stroke='%23${['235641', 'b57a12', '235641', '8fae6d', '235641'][i]}' stroke-width='.7' opacity='.75'/>`; }
+  return `url(data:image/svg+xml,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' width='48' height='24'>${p.replace(/%23/g, '#')}</svg>`).replace(/'/g, '%27')})`; })();
+const docNav = (id, cur, { cert = false, extra = '' } = {}) => {
+  const L = [cert && ['cert', `#/print/cert/${id}`, 'شهادة الحصص'], ['asset', `#/print/asset/${id}`, 'سند ملكية الأصل'], ['brochure', `#/print/brochure/${id}`, 'نشرة الفرصة'], ['proj', `#/print/proj/${id}`, 'ملف التوقعات']].filter(Boolean);
+  return `<div class="docnav noprint"><a href="#/opps/${id}">رجوع إلى الفرصة</a><nav aria-label="مستندات الفرصة">${L.map(([k, h, t]) => `<a href="${h}" class="${k === cur ? 'on' : ''}" ${k === cur ? 'aria-current="page"' : ''}>${t}</a>`).join('')}</nav><span class="row">${extra}<button class="btn" type="button" data-act="print">اطبع أو احفظ PDF</button></span></div>`;
+};
+const brandBlock = (sub = 'مركز حصاد البلد، منبج، ريف حلب') => `<div class="doc-brand"><span class="doc-mark" aria-hidden="true">${ic('grain')}</span><span><b>البيزار</b><small>${sub}</small></span></div>`;
+const demoNote = (what) => (S.users?.length ? `<p class="doc-demo">وضع تجريبي: ${what} ليست مستندًا قانونيًا.</p>` : '');
+const netShareOf = (o, sale, exp) => Math.round((sale + o.shares_total * o.share_price - o.asset_cost - exp - Math.round((sale * o.fee_bps) / 10000)) / o.shares_total);
+const retOf = (o, net) => Math.round(((net - o.share_price) / o.share_price) * 10000);
+
+// ① شهادة ملكية الحصص
 V.printCert = async (id) => {
   const c = await api('GET', `/api/opportunities/${id}/certificate`), o = c.opportunity, url = `${location.origin}/#/verify/${c.code}`;
-  return `<div class="row between noprint docbar"><a href="#/opps/${o.id}">رجوع إلى الفرصة</a><span class="row"><a class="btn ghost" href="#/print/asset/${o.id}">وثيقة ملكية الأصل</a><button class="btn" type="button" data-act="print">اطبع أو احفظ PDF</button></span></div>
-  <article class="cert">
-    <div class="cert-in">
-      <header class="cert-head"><div class="doc-brand"><span class="doc-mark" aria-hidden="true">${ic('grain')}</span><span><b>البيزار</b><small>مركز حصاد البلد، منبج، ريف حلب</small></span></div>
-        <div class="cert-no"><span>رقم الشهادة</span><b class="num" dir="ltr">${esc(c.serial)}</b></div></header>
-      <h1 class="cert-t">شهادة ملكية حصص</h1>
-      <p class="cert-lead">تشهد منصة البيزار بأن</p>
-      <p class="cert-name">${esc(c.holder)}</p>
-      <p class="cert-lead">يملك <b class="num">${c.shares}</b> حصة من أصل <b class="num">${c.shares_total}</b> حصة، أي <b class="num">${nf.format(c.pct_bps / 100)}%</b> من فرصة</p>
-      <p class="cert-opp">${esc(o.title)}</p>
-      <dl class="cert-grid">
+  const pct = c.pct_bps / 10000, R = 92, arc = 2 * Math.PI * 84;
+  const medal = `<svg class="cert2-medal" viewBox="-110 -110 220 220" aria-hidden="true">
+      <circle r="106" fill="#fffdf6" stroke="#b57a12" stroke-width="1.2"/><g opacity=".55">${guilloche(R, 18, 7, '#235641', 0.45)}${guilloche(R * 0.7, 12, 4, '#b57a12', 0.45)}</g>
+      <circle r="84" fill="none" stroke="#e7e0c8" stroke-width="7"/><circle r="84" fill="none" stroke="#235641" stroke-width="7" stroke-linecap="round" stroke-dasharray="${(arc * pct).toFixed(1)} ${arc.toFixed(1)}" transform="rotate(-90)"/>
+      <circle r="62" fill="#fffdf6"/></svg>`;
+  const micro = `<div class="cert2-micro" aria-hidden="true">${'البيزار · شهادة ملكية حصص · '.repeat(14)}</div>`;
+  return `<style>@page{size:A4 landscape;margin:7mm}</style>${docNav(o.id, 'cert', { cert: true })}
+  <article class="cert2" style="background-image:${waveFrame}">
+    <div class="cert2-in">${micro}
+      <header class="cert2-head">${brandBlock()}<div class="cert2-no"><span>رقم الشهادة</span><b class="num" dir="ltr">${esc(c.serial)}</b><small>صدرت في ${longDate(c.issued_at)}</small></div></header>
+      <h1 class="cert2-t">شهادة ملكية حصص</h1>
+      <div class="cert2-body">
+        <div class="cert2-txt"><p class="cert2-lead">تشهد منصة البيزار بأن</p><p class="cert2-name">${esc(c.holder)}</p>
+          <p class="cert2-lead">يملك حصصًا مؤكدة في فرصة</p><p class="cert2-opp">${esc(o.title)}</p>
+          <p class="cert2-rule">ويستحق بنسبتها نصيبًا من صافي بيع الأصل، ربحًا أو خسارة. ${esc(o.distribution_rule || '')}</p></div>
+        <div class="cert2-m">${medal}<div class="cert2-mv"><b class="num">${c.shares}</b><span>حصة من <span class="num">${c.shares_total}</span></span><small class="num" dir="ltr">${nf.format(c.pct_bps / 100)}%</small></div></div>
+      </div>
+      <dl class="cert2-grid">
         <div><dt>رمز الأصل</dt><dd class="num" dir="ltr">${esc(o.asset_code)}</dd></div>
         <div><dt>الأصل</dt><dd>${KIND_AR[o.asset_kind] || ''}، ${qty(o.quantity_milli, o.unit)}</dd></div>
-        <div><dt>مكان الأصل</dt><dd>${esc(o.location || '—')}</dd></div>
+        <div><dt>مكان الحفظ</dt><dd>${esc(o.location || '—')}</dd></div>
         <div><dt>تكلفة الحصص</dt><dd>${money(c.cost, c.currency)}</dd></div>
-        <div><dt>مالك منذ</dt><dd>${longDate(c.since)}</dd></div>
-        <div><dt>تاريخ الإصدار</dt><dd>${longDate(c.issued_at)}</dd></div>
-      </dl>
-      <p class="cert-rule">${esc(o.distribution_rule || 'يوزَّع صافي البيع بعد المصاريف الفعلية ورسوم المنصة بنسبة عدد الحصص.')} يدير الأصل ${esc(o.manager || 'مركز حصاد البلد')} نيابة عن المشاركين.</p>
-      <footer class="cert-foot">
-        <div class="cert-sign"><span class="cert-seal" aria-hidden="true">البيزار<br><small>صدرت إلكترونيًا</small></span><div><b>إدارة منصة البيزار</b><small>مدير الأصل: ${esc(o.manager || 'مركز حصاد البلد')}</small></div></div>
-        <div class="cert-verify"><span>للتحقق من صحة الشهادة</span><b class="num" dir="ltr">${esc(c.code)}</b><small dir="ltr">${esc(url)}</small></div>
-      </footer>
+        <div><dt>مالك منذ</dt><dd>${longDate(c.since)}</dd></div></dl>
+      <footer class="cert2-foot">
+        <div class="cert2-sign"><span class="cert-seal" aria-hidden="true">البيزار<br><small>صدرت إلكترونيًا</small></span><div><span class="cert2-line"></span><b>إدارة منصة البيزار</b><small>مدير الأصل: ${esc(o.manager || 'مركز حصاد البلد')}</small></div></div>
+        <div class="cert2-qr">${qrSvg(url, 96)}<div><span>امسح الرمز أو أدخل رمز التحقق في albizar.com/#/verify</span><b class="num" dir="ltr">${esc(c.code.replace(/(.{4})/g, '$1 ').trim())}</b></div></div>
+      </footer>${S.users?.length ? '<p class="doc-demo cert2-demo">وضع تجريبي: هذه الشهادة ليست مستندًا قانونيًا.</p>' : ''}${micro}
     </div>
   </article>
   <p class="small muted noprint" style="text-align:center;margin-top:10px">إن بعت حصصًا أو اشتريت غيرها تصدر شهادة جديدة برقم جديد، وتُلغى السابقة.${c.history.length > 1 ? ` الشهادات السابقة: ${c.history.slice(1).map((h) => `<span class="num" dir="ltr">${esc(h.serial)}</span> (${h.shares} حصة)`).join('، ')}.` : ''}</p>
-  ${S.users?.length ? '<p class="doc-demo" style="text-align:center">وضع تجريبي: هذه الشهادة ليست مستندًا قانونيًا.</p>' : ''}`;
+`;
 };
+
+// ② سند ملكية الأصل
 V.printAsset = async (id) => {
   const r = await api('GET', `/api/opportunities/${id}/asset-document`), o = r.opportunity, a = r.asset, c = o.currency;
-  const KP = { purchase: 'فاتورة وشراء', weigh: 'شهادة ميزان', vet: 'شهادة بيطرية', count: 'جرد وعدّ' };
-  const rows = r.proofs.map((p) => `<tr><td><b>${KP[p.kind] || ''}</b>: ${esc(p.title)}${p.note ? `<small>${esc(p.note)}</small>` : ''}</td><td class="dm">${dt(p.created_at)}</td><td class="dm">${p.weight_g != null ? `${nf.format(p.weight_g / 1000)} كغ` : p.count_n != null ? `${p.count_n}` : '—'}</td>
-    <td class="dm noprint">${p.files.length ? p.files.map((f, i) => `<a href="${f.url}" target="_blank" rel="noopener">ملف ${i + 1}</a>`).join(' ') : '—'}</td><td class="dm onlyprint">${p.files.length} ملف</td></tr>`).join('');
-  return `<div class="row between noprint docbar"><a href="#/opps/${o.id}">رجوع إلى الفرصة</a><span class="row"><button class="btn" type="button" data-act="print">اطبع أو احفظ PDF</button></span></div>
-  <article class="doc">
-    <header class="doc-head"><div class="doc-brand"><span class="doc-mark" aria-hidden="true">${ic('grain')}</span><span><b>البيزار</b><small>مركز حصاد البلد، منبج، ريف حلب</small><small dir="ltr">albizar.com</small></span></div>
-      <div class="doc-id"><span class="doc-kind">وثيقة ملكية الأصل</span><span>رمز الأصل <b class="num" dir="ltr">${esc(a.code)}</b></span><span>${longDate(Date.now())}</span><span class="doc-status">${O_ST[o.status]?.[0] || ''}</span></div></header>
-    <section class="doc-box" style="border-top:0"><p class="doc-note" style="margin:14px 0 0;font-size:14px;color:var(--ink)">تشهد منصة البيزار بأن الأصل الموصوف أدناه اشتُري لحساب فرصة «<b>${esc(o.title)}</b>»، وهو مملوك لمشاركيها بنسبة حصصهم (<b class="num">${r.shares_held}</b> حصة مؤكدة من <b class="num">${o.shares_total}</b>، لدى <b class="num">${r.holders}</b> مشاركًا)، ويديره ${esc(o.manager || 'مركز حصاد البلد')} نيابة عنهم حتى بيعه وتوزيع صافيه.</p></section>
-    <dl class="doc-meta">
-      <div><dt>الأصل</dt><dd>${esc(a.title)}</dd></div><div><dt>النوع والكمية</dt><dd>${KIND_AR[a.kind] || ''}، ${qty(a.quantity_milli, a.unit)}</dd></div>
-      <div><dt>مكان الحفظ</dt><dd>${esc(a.location || '—')}</dd></div><div><dt>تكلفة الشراء</dt><dd>${money(a.cost, c)}</dd></div></dl>
-    <dl class="doc-meta">
-      <div><dt>اكتمل التمويل</dt><dd>${r.dates.funded ? longDate(r.dates.funded) : '—'}</dd></div><div><dt>اشتُري الأصل</dt><dd>${r.dates.purchased ? longDate(r.dates.purchased) : '—'}</dd></div>
-      <div><dt>وزن الشراء الصافي</dt><dd>${a.weight_net_kg != null ? `<span class="num">${nf.format(a.weight_net_kg)}</span> كغ` : '—'}</dd></div><div><dt>المعاينة عند الشراء</dt><dd>${esc(a.inspection || '—')}</dd></div></dl>
-    ${a.weight_net_kg != null ? `<p class="doc-note">الوزن القائم <span class="num">${nf.format(a.weight_gross_kg)}</span> كغ، ناقص الفارغ <span class="num">${nf.format(a.weight_tare_kg)}</span> كغ، يساوي الصافي <b class="num">${nf.format(a.weight_net_kg)}</b> كغ.</p>` : ''}
-    <section class="doc-box"><h3>الشهادات والإثباتات المرفقة</h3>
-      ${rows ? `<table class="doc-lines"><thead><tr><th>الوثيقة</th><th class="dm">التاريخ</th><th class="dm">الوزن أو العدد</th><th class="dm">الملفات</th></tr></thead><tbody>${rows}</tbody></table>` : '<p class="doc-note">لم تُرفع وثائق بعد.</p>'}</section>
-    <section class="doc-box"><h3>البيع والتوزيع</h3><p class="doc-note" style="margin:8px 0 0">${esc(o.sale_method || '')}. ${esc(o.distribution_rule || '')}</p></section>
-    <footer class="doc-foot"><p>صدرت إلكترونيًا من منصة البيزار. كل وثيقة مذكورة محفوظة بملفها في صفحة الفرصة، قسم «إثبات الأصل».</p>
-      ${S.users?.length ? '<p class="doc-demo">وضع تجريبي: هذه الوثيقة ليست مستندًا قانونيًا.</p>' : ''}</footer>
+  const KP = { purchase: 'فاتورة الشراء', weigh: 'شهادة ميزان', vet: 'شهادة بيطرية', count: 'جرد وعدّ' };
+  const first = (k) => r.proofs.find((p) => p.kind === k), lastW = [...r.proofs].reverse().find((p) => p.weight_g != null);
+  const steps = [['اكتمل التمويل', r.dates.funded], ['اشتُري الأصل', r.dates.purchased ?? first('purchase')?.created_at], ['شهادة الميزان', first('weigh')?.created_at],
+    a.kind === 'sheep' && ['الشهادة البيطرية', first('vet')?.created_at], ['الحفظ والرعاية', r.dates.holding]].filter(Boolean);
+  const net = a.weight_net_kg ?? (lastW ? lastW.weight_g / 1000 : null);
+  const pctHeld = Math.round((r.shares_held / o.shares_total) * 100), url = `${location.origin}/#/opps/${o.id}`;
+  return `${docNav(o.id, 'asset')}
+  <article class="doc deed">
+    <header class="deed-head">${brandBlock()}<div class="deed-t"><span>سند ملكية الأصل</span><b class="num" dir="ltr">${esc(a.code)}</b><small>${longDate(Date.now())} · ${O_ST[o.status]?.[0] || ''}</small></div>${qrSvg(url, 84)}</header>
+    <p class="deed-lead">تشهد منصة البيزار بأن الأصل الموصوف في هذا السند اشتُري لحساب فرصة «<b>${esc(o.title)}</b>»، وأنه مملوك لمشاركيها بنسبة حصصهم، ويديره ${esc(o.manager || 'مركز حصاد البلد')} نيابة عنهم حتى بيعه وتوزيع صافيه.</p>
+    <section class="deed-sec"><h3>سلسلة الحيازة</h3><ol class="deed-chain">${steps.map(([t, at]) => `<li class="${at ? 'ok' : ''}"><i aria-hidden="true">${at ? '✓' : ''}</i><b>${t}</b><span>${at ? longDate(at) : 'بانتظار'}</span></li>`).join('')}</ol></section>
+    <div class="deed-cols">
+      <section class="deed-card"><h3>الأصل</h3><dl>
+        <dt>الوصف</dt><dd>${esc(a.title)}</dd><dt>النوع والكمية</dt><dd>${KIND_AR[a.kind] || ''}، ${qty(a.quantity_milli, a.unit)}</dd>
+        <dt>مكان الحفظ</dt><dd>${esc(a.location || '—')}</dd><dt>تكلفة الشراء</dt><dd>${money(a.cost, c)}</dd><dt>المعاينة</dt><dd>${esc(a.inspection || '—')}</dd></dl></section>
+      <section class="deed-card"><h3>الوزن</h3>${a.weight_net_kg != null ? `<div class="deed-w"><div><span>القائم</span><b class="num">${nf.format(a.weight_gross_kg)}</b></div><i>−</i><div><span>الفارغ</span><b class="num">${nf.format(a.weight_tare_kg)}</b></div><i>=</i><div class="net"><span>الصافي كغ</span><b class="num">${nf.format(a.weight_net_kg)}</b></div></div>`
+        : net != null ? `<div class="deed-w"><div class="net"><span>آخر وزن مسجّل، كغ</span><b class="num">${nf.format(net)}</b></div></div><p class="deed-small">${esc(lastW.title)}، ${longDate(lastW.created_at)}</p>` : '<p class="deed-small">يُسجَّل عند الشراء.</p>'}
+        <h3 style="margin-top:14px">الملكية</h3><div class="deed-own"><div class="ostrip bar1"><i class="c" style="width:${pctHeld}%"></i></div><p><b class="num">${r.shares_held}</b> حصة مؤكدة من <b class="num">${o.shares_total}</b>، لدى <b class="num">${r.holders}</b> مشاركًا</p></div></section>
+    </div>
+    <section class="deed-sec"><h3>الشهادات والإثباتات المرفقة</h3>
+      ${r.proofs.length ? `<table class="doc-lines"><thead><tr><th>الوثيقة</th><th class="dm">التاريخ</th><th class="dm">الوزن أو العدد</th><th class="dm">الملفات</th></tr></thead><tbody>${r.proofs.map((p) => `<tr><td><span class="deed-k k-${p.kind}">${KP[p.kind] || ''}</span> ${esc(p.title)}${p.note ? `<small>${esc(p.note)}</small>` : ''}</td><td class="dm">${longDate(p.created_at)}</td><td class="dm">${p.weight_g != null ? `<span class="num">${nf.format(p.weight_g / 1000)}</span> كغ` : p.count_n != null ? `<span class="num">${p.count_n}</span>` : '—'}</td><td class="dm"><span class="noprint">${p.files.length ? p.files.map((f, i) => `<a href="${f.url}" target="_blank" rel="noopener">ملف ${i + 1}</a>`).join(' ') : '—'}</span><span class="onlyprint-i">${p.files.length} ملف</span></td></tr>`).join('')}</tbody></table>` : '<p class="deed-small">لم تُرفع وثائق بعد.</p>'}</section>
+    <section class="deed-sec"><h3>البيع والتوزيع</h3><p class="deed-small" style="color:var(--ink)">${esc(o.sale_method || '')}. ${esc(o.distribution_rule || '')}</p></section>
+    <footer class="deed-foot"><div class="deed-sig"><span class="cert2-line"></span><b>${esc(o.manager || 'مركز حصاد البلد')}</b><small>مدير الأصل</small></div><span class="cert-seal" aria-hidden="true">البيزار<br><small>صدرت إلكترونيًا</small></span><div class="deed-sig"><span class="cert2-line"></span><b>منصة البيزار</b><small>الجهة المُصدِرة</small></div></footer>
+    <p class="deed-note">كل وثيقة مذكورة محفوظة بملفها في صفحة الفرصة، قسم «إثبات الأصل». امسح الرمز أعلى السند لفتحها.${S.users?.length ? ' <b class="doc-demo">وضع تجريبي: هذه الوثيقة ليست مستندًا قانونيًا.</b>' : ''}</p>
   </article>`;
 };
+
+// ③ نشرة الفرصة: صفحتان
 V.printBrochure = async (id) => {
-  const o = await api('GET', `/api/opportunities/${id}`), a = o.asset, c = o.currency, st = o.strategies || [];
-  const img = o.gallery?.find((g) => g.kind === 'image')?.url || catImg(o), ill = !o.gallery?.some((g) => g.kind === 'image');
-  return `<div class="row between noprint docbar"><a href="#/opps/${o.id}">رجوع إلى الفرصة</a><button class="btn" type="button" data-act="print">اطبع أو احفظ PDF</button></div>
-  <article class="doc brochure">
-    <header class="doc-head"><div class="doc-brand"><span class="doc-mark" aria-hidden="true">${ic('grain')}</span><span><b>البيزار</b><small>نشرة فرصة استثمار</small><small dir="ltr">albizar.com/#/opps/${o.id}</small></span></div>
-      <div class="doc-id"><span class="doc-kind">${esc(o.title)}</span><span>رمز الأصل <b class="num" dir="ltr">${esc(a.code)}</b></span><span>${longDate(Date.now())}</span><span class="doc-status">${O_ST[o.status]?.[0] || ''}</span></div></header>
-    <figure class="br-img"><img src="${img}" alt="">${ill ? '<figcaption>صورة توضيحية للصنف</figcaption>' : ''}</figure>
-    <dl class="doc-meta"><div><dt>الأصل</dt><dd>${qty(a.quantity_milli, a.unit)}، ${esc(a.location || '')}</dd></div><div><dt>سعر الحصة</dt><dd>${money(o.share_price, c)}</dd></div>
-      <div><dt>الحصص</dt><dd><span class="num">${o.confirmed_shares}</span> مؤكدة من <span class="num">${o.shares_total}</span></dd></div><div><dt>رسوم المنصة</dt><dd><span class="num">${nf.format(o.fee_bps / 100)}%</span> من حصيلة البيع</dd></div></dl>
-    ${o.discount_bps > 100 ? `<p class="doc-note">اشتُري الأصل بـ ${money(o.asset_cost, c)}، وقيمته بسعر نشرة الأسعار اليوم ${money(o.market.market, c)}، أي أقل من سعر السوق بـ ${pctB(o.discount_bps, false)}.</p>` : ''}
-    <section class="doc-box"><h3>عن الفرصة</h3><p class="doc-note" style="margin:8px 0 0;color:var(--ink)">${esc(o.description || '')}</p></section>
-    ${st.length ? `<section class="doc-box"><h3>خطط البيع وتوقعاتها</h3><table class="doc-lines"><thead><tr><th>الخطة</th><th class="dm">المدة</th><th class="dm">سعر البيع المقدّر</th><th class="dm">الصافي للحصة</th><th class="dm">العائد</th></tr></thead><tbody>
-      ${st.map((x) => `<tr><td><b>${esc(x.label)}</b>${x.is_default ? ' (المعتمدة)' : ''}${x.description ? `<small>${esc(x.description)}</small>` : ''}</td><td class="dm">${daysTxt(x.hold_days)}</td><td class="dm">${moneyShort(x.est_sale, c)}</td><td class="dm">${moneyShort(x.net_per_share, c)}</td><td class="dm">${pctB(x.return_bps)}</td></tr>`).join('')}</tbody></table>
-      <p class="doc-note">توقعات مبنية على افتراضات السوق، وليست نتائج. قد تخسر جزءًا من رأس مالك.</p></section>` : ''}
-    <section class="doc-box"><h3>كيف تعمل</h3><p class="doc-note" style="margin:8px 0 0">تشترك بالحصص، فيشتري المركز الأصل ويحفظه وينشر أوزانه وشهاداته، ثم يبيعه في مزاد على المنصة. المال محجوز حتى يؤكد المشتري الاستلام، ثم يوزَّع الصافي بنسبة الحصص. ${esc(o.distribution_rule || '')}</p></section>
-    <dl class="doc-meta"><div><dt>من يدير الأصل</dt><dd>${esc(o.manager || '—')}</dd></div><div><dt>طريقة البيع</dt><dd>${esc(o.sale_method || '—')}</dd></div><div><dt>إن لم يكتمل التمويل</dt><dd>${esc(o.if_not_funded || '—')}</dd></div><div><dt>يُغلق التمويل</dt><dd>${longDate(o.funding_deadline)}</dd></div></dl>
-    <footer class="doc-foot"><p>صدرت من منصة البيزار. الأرقام كما في صفحة الفرصة وقت الطباعة.</p>${S.users?.length ? '<p class="doc-demo">وضع تجريبي.</p>' : ''}</footer>
+  const o = await api('GET', `/api/opportunities/${id}`), a = o.asset, c = o.currency, st = o.strategies || [], def = st.find((x) => x.is_default) || st[0];
+  const img = o.gallery?.find((g) => g.kind === 'image')?.url || catImg(o), ill = !o.gallery?.some((g) => g.kind === 'image'), url = `${location.origin}/#/opps/${o.id}`;
+  const done = ['sold', 'distributed'].includes(o.status), maxR = Math.max(1, ...st.map((x) => Math.abs(x.return_bps)));
+  const why = [o.discount_bps > 100 && `اشتُري الأصل بأقل من قيمته بسعر نشرة اليوم بـ ${pctB(o.discount_bps, false)}.`, `يدير الأصل ${esc(o.manager || 'مركز حصاد البلد')}، وتُنشر أوزانه وصوره وشهاداته في صفحة الفرصة.`,
+    'البيع في مزاد مفتوح على المنصة، والمال محجوز حتى يؤكد المشتري الاستلام.', 'تستطيع بيع حصصك لمشارك آخر قبل بيع الأصل.'].filter(Boolean);
+  return `${docNav(o.id, 'brochure', { cert: !!o.my_shares })}
+  <div class="broc">
+    <section class="bp bp1">
+      <div class="bp-cover"><img src="${img}" alt="">${ill ? '<span class="oc-ill">صورة توضيحية للصنف</span>' : ''}
+        <div class="bp-cover-in">${brandBlock('نشرة فرصة')}<span class="bp-st">${O_ST[o.status]?.[0] || ''}</span><h1>${esc(o.title)}</h1><p><span class="num" dir="ltr">${esc(a.code)}</span>، ${qty(a.quantity_milli, a.unit)}، ${esc(a.location || '')}</p>
+          ${o.discount_bps > 100 && !done ? `<span class="oc-deal st">أقل من سعر السوق ${pctB(o.discount_bps, false)}</span>` : ''}</div></div>
+      <div class="bp-kpi"><div><span>${done ? 'عاد للحصة' : 'العائد المتوقع'}</span><b>${done ? pctB(o.value.change_bps) : def ? pctB(def.return_bps) : '—'}</b></div><div><span>المدة</span><b>${daysTxt(o.hold_days)}</b></div><div><span>سعر الحصة</span><b>${money(o.share_price, c)}</b></div><div><span>الحصص</span><b><span class="num">${o.confirmed_shares}</span> / <span class="num">${o.shares_total}</span></b></div></div>
+      <div class="bp-2"><div><h2>عن الفرصة</h2><p>${esc(o.description || '')}</p><h2>لماذا هذه الفرصة</h2><ul class="bp-why">${why.map((w) => `<li>${w}</li>`).join('')}</ul></div>
+        <aside class="bp-qr">${qrSvg(url, 120)}<b>افتح الفرصة</b><span>الأرقام الحية والصور والشهادات</span><small dir="ltr">${esc(url.replace(/^https?:\/\//, ''))}</small></aside></div>
+    </section>
+    <section class="bp bp2">
+      ${st.length ? `<h2>خطط البيع وتوقعاتها</h2><div class="bp-strat">${st.map((x) => `<div class="bp-s ${x === def ? 'def' : ''}"><div class="bp-s-h"><b>${esc(x.label)}</b>${x === def ? '<span>المعتمدة</span>' : ''}</div>${x.description ? `<p>${esc(x.description)}</p>` : ''}
+          <div class="bp-bar"><i class="${x.return_bps < 0 ? 'neg' : ''}" style="width:${Math.round((Math.abs(x.return_bps) / maxR) * 100)}%"></i><b>${pctB(x.return_bps)}</b></div>
+          <dl><dt>المدة</dt><dd>${daysTxt(x.hold_days)}</dd><dt>البيع المقدّر</dt><dd>${moneyShort(x.est_sale, c)}</dd><dt>الصافي للحصة</dt><dd>${moneyShort(x.net_per_share, c)}</dd></dl></div>`).join('')}</div>
+        <p class="bp-warn">توقعات مبنية على افتراضات السوق، وليست نتائج. التفاصيل في «ملف التوقعات».</p>` : ''}
+      <h2>كيف تعمل</h2><ol class="bp-how"><li><b>تشترك</b><span>وتصلك شهادة ملكية الحصص</span></li><li><b>نشتري الأصل</b><span>بفاتورة ووزن وشهادات</span></li><li><b>نحفظ ونرعى</b><span>ونَنشر كل تحديث</span></li><li><b>نبيع في مزاد</b><span>والمال محجوز حتى الاستلام</span></li><li><b>نوزّع الصافي</b><span>بنسبة الحصص إلى محفظتك</span></li></ol>
+      <div class="bp-risk"><h3>المخاطر</h3><p>قد يُباع الأصل بأقل من المتوقع فتخسر جزءًا من رأس مالك. قد تتغير الأسعار أو يتأخر البيع، وقد تنفق رؤوس من المواشي. المبالغ لا تُستردّ قبل البيع إلا ببيع حصصك لمشارك آخر.</p></div>
+      <dl class="doc-meta"><div><dt>من يدير الأصل</dt><dd>${esc(o.manager || '—')}</dd></div><div><dt>رسوم المنصة</dt><dd><span class="num">${nf.format(o.fee_bps / 100)}%</span> من حصيلة البيع</dd></div><div><dt>إن لم يكتمل التمويل</dt><dd>${esc(o.if_not_funded || '—')}</dd></div><div><dt>يُغلق التمويل</dt><dd>${longDate(o.funding_deadline)}</dd></div></dl>
+      <footer class="doc-foot"><p>صدرت من منصة البيزار في ${longDate(Date.now())}. الأرقام كما في صفحة الفرصة وقت الطباعة.</p>${demoNote('هذه النشرة')}</footer>
+    </section>
+  </div>`;
+};
+
+// ④ ملف التوقعات
+V.printProj = async (id) => {
+  const o = await api('GET', `/api/opportunities/${id}`); S.opp = o;
+  const c = o.currency, st = o.strategies || [], def = st.find((x) => x.is_default) || st[0], fee = o.fee_bps / 10000;
+  if (!def) return `${docNav(o.id, 'proj')}<div class="card empty">لم تُنشر خطط بيع لهذه الفرصة بعد.</div>`;
+  const be = (exp) => Math.round((o.asset_cost + exp) / (1 - fee)); // سعر البيع الذي يعيد للحصة سعرها
+  const sc = [['متشائم', 'البيع أقل بـ 10% والمصاريف أعلى بـ 10%', Math.round(def.est_sale * 0.9), Math.round(def.est_expenses * 1.1)], ['أساسي', 'أرقام الخطة المعتمدة كما هي', def.est_sale, def.est_expenses], ['متفائل', 'البيع أعلى بـ 10%', Math.round(def.est_sale * 1.1), def.est_expenses]]
+    .map(([t, d, sale, exp]) => { const net = netShareOf(o, sale, exp); return { t, d, sale, exp, net, ret: retOf(o, net) }; });
+  const steps = [-20, -15, -10, -5, 0, 5, 10, 15, 20].map((p) => { const sale = Math.round(def.est_sale * (1 + p / 100)), net = netShareOf(o, sale, def.est_expenses); return { p, sale, ret: retOf(o, net) }; });
+  const mx = Math.max(...steps.map((s) => Math.abs(s.ret)), 1), W = 600, rowH = 30, mid = W / 2;
+  const chart = `<svg class="pj-chart" viewBox="0 0 ${W + 160} ${steps.length * rowH + 10}" role="img" aria-label="العائد مع تغيّر سعر البيع">
+    <line x1="${mid}" y1="0" x2="${mid}" y2="${steps.length * rowH}" stroke="#9aa79f" stroke-width="1"/>
+    ${steps.map((s, i) => { const w = (Math.abs(s.ret) / mx) * (mid - 20), y = i * rowH + 6, neg = s.ret < 0, x = neg ? mid - w : mid;
+      return `<rect x="${x.toFixed(1)}" y="${y}" width="${w.toFixed(1)}" height="${rowH - 12}" rx="3" fill="${neg ? '#b4472f' : s.p === 0 ? '#142a21' : '#235641'}"/>
+      <text x="${W + 155}" y="${y + 13}" font-size="12" fill="${s.p === 0 ? '#142a21' : '#55675d'}" font-weight="${s.p === 0 ? 700 : 400}" text-anchor="start">${s.p === 0 ? 'سعر الخطة' : `${s.p > 0 ? 'أعلى' : 'أقل'} بـ ${Math.abs(s.p)}%`}</text>
+      <text x="${neg ? x - 6 : x + w + 6}" y="${y + 13}" font-size="12" font-weight="700" fill="${neg ? '#b4472f' : '#142a21'}" text-anchor="${neg ? 'end' : 'start'}" direction="ltr">${s.ret > 0 ? '+' : ''}${(s.ret / 100).toFixed(1)}%</text>`; }).join('')}</svg>`;
+  return `${docNav(o.id, 'proj', { cert: !!o.my_shares, extra: '<button class="btn ghost" type="button" data-act="projCsv">نزّل CSV</button>' })}
+  <article class="doc proj">
+    <header class="doc-head">${brandBlock('ملف التوقعات')}<div class="doc-id"><span class="doc-kind">${esc(o.title)}</span><span>رمز الأصل <b class="num" dir="ltr">${esc(o.asset.code)}</b></span><span>${longDate(Date.now())}</span></div></header>
+    <p class="pj-banner">توقعات مبنية على افتراضات السوق في تاريخ هذا الملف، وليست نتائج ولا وعدًا بعائد. الأرقام الملزمة هي صافي البيع الفعلي.</p>
+    <section class="doc-box"><h3>الأرقام الثابتة</h3><dl class="doc-meta pj-meta"><div><dt>سعر الحصة</dt><dd>${money(o.share_price, c)}</dd></div><div><dt>عدد الحصص</dt><dd class="num">${o.shares_total}</dd></div><div><dt>تكلفة شراء الأصل</dt><dd>${money(o.asset_cost, c)}</dd></div><div><dt>رسوم المنصة</dt><dd><span class="num">${nf.format(o.fee_bps / 100)}%</span> من البيع</dd></div></dl>
+      <p class="pj-f">الصافي للحصة = (سعر البيع + رأس المال المجمَّع − تكلفة الأصل − المصاريف − رسوم المنصة) ÷ عدد الحصص</p></section>
+    <section class="doc-box"><h3>الخطط</h3><table class="doc-lines"><thead><tr><th>الخطة</th><th class="dm">المدة</th><th class="dm">البيع المقدّر</th><th class="dm">المصاريف</th><th class="dm">الصافي للحصة</th><th class="dm">العائد</th><th class="dm">سعر التعادل</th></tr></thead><tbody>
+      ${st.map((x) => `<tr><td><b>${esc(x.label)}</b>${x === def ? ' <span class="pj-def">المعتمدة</span>' : ''}${x.description ? `<small>${esc(x.description)}</small>` : ''}</td><td class="dm">${daysTxt(x.hold_days)}</td><td class="dm">${moneyShort(x.est_sale, c)}</td><td class="dm">${moneyShort(x.est_expenses, c)}</td><td class="dm">${moneyShort(x.net_per_share, c)}</td><td class="dm">${pctB(x.return_bps)}</td><td class="dm">${moneyShort(be(x.est_expenses), c)}</td></tr>`).join('')}</tbody></table>
+      <p class="pj-note">سعر التعادل: أقل سعر بيع للأصل يعيد لكل حصة سعرها دون ربح ولا خسارة.</p></section>
+    <section class="doc-box"><h3>ثلاثة سيناريوهات للخطة المعتمدة</h3><div class="pj-sc">${sc.map((s) => `<div class="pj-s ${s.ret < 0 ? 'neg' : ''}"><b>${s.t}</b><span>${s.d}</span><strong>${pctB(s.ret)}</strong><small>الصافي للحصة ${moneyShort(s.net, c)}</small><small>البيع ${moneyShort(s.sale, c)}</small></div>`).join('')}</div>
+      <p class="pj-note">نسب السيناريوهات افتراضات للتوضيح، وليست تقديرًا لاحتمال وقوعها.</p></section>
+    <section class="doc-box"><h3>حساسية العائد لسعر البيع</h3><p class="pj-note" style="margin-top:4px">كيف يتغير عائد الحصة إذا بيع الأصل بأعلى أو أقل من سعر الخطة المعتمدة (${moneyShort(def.est_sale, c)})، مع بقاء المصاريف كما هي.</p>${chart}<p class="pj-note"><b>سعر التعادل للخطة المعتمدة ${moneyShort(be(def.est_expenses), c)}</b>، أي ${be(def.est_expenses) <= def.est_sale ? 'أقل' : 'أعلى'} من سعر الخطة بـ <span class="num">${nf.format(Math.abs(Math.round((be(def.est_expenses) / def.est_sale - 1) * 1000) / 10))}%</span>. تحته يخسر المشارك من رأس ماله.</p></section>
+    <footer class="doc-foot"><p>صدرت من منصة البيزار. نزّل الأرقام نفسها بصيغة CSV من زر «نزّل CSV» في صفحة الملف.</p>${demoNote('هذه التوقعات')}</footer>
   </article>`;
 };
+
+// ⑤ صفحة التحقق من الشهادات
 V.verify = async (code) => {
   const r = code ? await api('GET', `/api/verify/${encodeURIComponent(code)}`).catch(() => ({ valid: false })) : null;
-  return `<div class="head"><div><h1 class="title">التحقق من شهادة ملكية حصص</h1><p class="lead">اكتب رمز التحقق المطبوع أسفل الشهادة.</p></div></div>
-  <section class="card" style="max-width:560px"><form class="row" data-form="verifyCert" style="gap:8px"><label class="sr-only" for="vcode">رمز التحقق</label><input id="vcode" name="code" dir="ltr" value="${esc(code || '')}" placeholder="مثل 3FA9C0D21B7E" style="flex:1" required><button class="btn">تحقّق</button></form>
-  ${r ? (r.valid ? `<div class="vres ok"><b>شهادة صحيحة وسارية</b><p>رقم <span class="num" dir="ltr">${esc(r.serial)}</span>: ${esc(r.holder)} يملك <b class="num">${r.shares}</b> من <span class="num">${r.shares_total}</span> حصة في «${esc(r.title)}»، صدرت في ${longDate(r.issued_at)}.</p><a href="#/opps/${r.opportunity_id}">اعرض الفرصة</a></div>`
-    : r.serial ? `<div class="vres bad"><b>شهادة ملغاة</b><p>الشهادة رقم <span class="num" dir="ltr">${esc(r.serial)}</span> أُلغيت في ${longDate(r.revoked_at)} لأن عدد حصص صاحبها تغيّر، وصدرت بدلها شهادة جديدة.</p></div>`
-    : '<div class="vres bad"><b>الرمز غير موجود</b><p>تأكد من الرمز كما هو مطبوع في الشهادة.</p></div>') : ''}</section>`;
+  const res = !r ? '' : r.valid || r.serial ? `<section class="vcard ${r.valid ? 'ok' : 'bad'}" aria-live="polite"><span class="vstamp">${r.valid ? 'سارية' : 'ملغاة'}</span>
+      <div class="vcard-h">${brandBlock('شهادة ملكية حصص')}<div class="cert2-no"><span>رقم الشهادة</span><b class="num" dir="ltr">${esc(r.serial)}</b></div></div>
+      <p class="vcard-name">${esc(r.holder)}</p><p class="vcard-l">يملك <b class="num">${r.shares}</b> من <b class="num">${r.shares_total}</b> حصة في «${esc(r.title)}»</p>
+      <dl class="vcard-g"><div><dt>رمز الأصل</dt><dd class="num" dir="ltr">${esc(r.asset_code)}</dd></div><div><dt>صدرت في</dt><dd>${longDate(r.issued_at)}</dd></div>${r.valid ? '' : `<div><dt>أُلغيت في</dt><dd>${longDate(r.revoked_at)}</dd></div>`}</dl>
+      <p class="vcard-x">${r.valid ? 'الشهادة مطابقة لسجلات المنصة، وعدد الحصص فيها هو ما يملكه صاحبها اليوم.' : 'تغيّر عدد حصص صاحب هذه الشهادة بعد صدورها، فأُلغيت وصدرت بدلها شهادة جديدة. اطلب منه الشهادة الأحدث.'}</p>
+      <a class="btn ghost sm" href="#/opps/${r.opportunity_id}">اعرض الفرصة</a></section>`
+    : `<section class="vcard none" aria-live="polite"><span class="vstamp">غير موجودة</span><p class="vcard-name">لم نجد شهادة بهذا الرمز</p><p class="vcard-x">تأكد من الرمز كما هو مطبوع أسفل الشهادة: 12 حرفًا ورقمًا بالإنجليزية. إن كانت الشهادة ورقية وبقي الرمز لا يطابق، فلا تعتمد عليها.</p></section>`;
+  return `<section class="vhero"><div><h1>تحقّق من شهادة ملكية الحصص</h1><p>كل شهادة تصدرها البيزار تحمل رمز تحقق فريدًا. أدخله هنا، أو امسح رمز QR المطبوع عليها، لتعرف هل هي صحيحة وسارية.</p></div>
+    <form class="vform" data-form="verifyCert"><label for="vcode">رمز التحقق</label><div><input id="vcode" name="code" dir="ltr" autocomplete="off" spellcheck="false" maxlength="20" value="${esc(code || '')}" placeholder="XXXX XXXX XXXX" required><button class="btn lime-b">تحقّق</button></div></form></section>
+  ${res}
+  <section class="vhow"><div><b>ما الذي نتحقق منه</b><ul><li>أن الشهادة صدرت من المنصة فعلًا.</li><li>أن عدد الحصص فيها هو ما يملكه صاحبها اليوم.</li><li>أنها لم تُلغَ بعد بيع أو شراء حصص.</li></ul></div>
+    <div><b>أين أجد الرمز</b><div class="vmini" aria-hidden="true"><i></i><i></i><i class="w"></i><span class="vmini-c">XXXX XXXX XXXX</span><span class="vmini-q"></span></div><p>أسفل الشهادة، بجانب رمز QR.</p></div>
+    <div><b>خصوصية صاحب الشهادة</b><p>لا نعرض إلا الاسم الأول والحرف الأول من اسم العائلة وعدد الحصص. لا رقم هاتف ولا مبالغ.</p></div></section>`;
 };
 
 // ② إيصال المشاركة أو التوزيع
@@ -1776,6 +1870,7 @@ async function route() {
   else if ((x = m(/^\/print\/cert\/(\d+)$/))) view = V.printCert(x[1]);
   else if ((x = m(/^\/print\/asset\/(\d+)$/))) view = V.printAsset(x[1]);
   else if ((x = m(/^\/print\/brochure\/(\d+)$/))) view = V.printBrochure(x[1]);
+  else if ((x = m(/^\/print\/proj\/(\d+)$/))) view = V.printProj(x[1]);
   else if ((x = m(/^\/verify(?:\/([A-Za-z0-9]+))?$/))) view = V.verify(x[1]);
   else if ((x = m(/^\/print\/statement(?:\/(\d{4}-\d{2}))?$/))) view = V.printStatement(x[1]);
   else if ((x = m(/^\/review\/(\d+)$/))) view = V.review(x[1]);
@@ -1834,7 +1929,7 @@ const milli = (v) => Math.round(parseFloat(v) * 1000);
 
 const upFiles = async (url, files, btn, label) => { let i = 0; for (const file of files) { btn.textContent = `يرفع ${++i} من ${files.length}`; let r; try { r = await fetch(url, { method: 'POST', headers: { 'Content-Type': file.type || 'application/octet-stream' }, body: file }); } catch { throw new Error('انقطع الاتصال أثناء الرفع. أعد المحاولة.'); } const j = await r.json(); if (!j.ok) throw new Error(`${file.name}: ${j.message}`); } btn.textContent = label; };
 const FORMS = {
-  verifyCert: (f) => { location.hash = `#/verify/${encodeURIComponent(f.code.value.trim())}`; },
+  verifyCert: (f) => { location.hash = `#/verify/${encodeURIComponent(f.code.value.replace(/\s+/g, '').toUpperCase())}`; },
   adocUp: (f) => { const btn = $('button', f); btn.disabled = true; const file = f.file.files[0];
     return run(async () => {
       const q = new URLSearchParams({ kind: f.kind.value, no: f.no.value.trim(), issuer: f.issuer.value.trim(), date: f.date.value, weight: f.weight.value });
