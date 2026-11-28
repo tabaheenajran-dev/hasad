@@ -486,3 +486,7 @@ body.site .bzc-fab{bottom:24px}
 .pfrow .v{display:grid;justify-items:end;gap:3px;text-align:end}
 .pfrow:hover{background:#f7faf6}
 @media (max-width:860px){.pfrow{grid-template-columns:minmax(0,1fr) auto}.pfrow svg{display:none}.stkprice>b{font-size:28px}.pfcard .pfval{font-size:30px}}
+/* الشكل القديم مع قيمة اليوم */
+.sum:has(>div:nth-child(4)){grid-template-columns:repeat(4,minmax(0,1fr))}
+@media (max-width:860px){.sum:has(>div:nth-child(4)){grid-template-columns:1fr}}
+.foot.vnow{border-top:0;padding-top:0;margin-top:-4px}.foot.vnow .chg{margin-inline-start:4px}

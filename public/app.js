@@ -121,7 +121,7 @@ setInterval(tick, 1000);
 const phone = matchMedia('(max-width: 860px)'); // صفحة الإدارة للكمبيوتر فقط
 phone.addEventListener('change', () => { if ((location.hash || '') === '#/admin') route(); });
 const NAV = [
-  ['السوق', [['#/', 'الرئيسية', 'home'], ['#/auctions', 'السوق والمزادات', 'gavel'], ['#/livestock', 'المواشي', 'sheep'], ['#/oil', 'زيت الزيتون', 'oil'], ['#/opps', 'فرص الحصص', 'shares'], ['#/mine', 'محفظتي', 'slip'], ['#/requests', 'طلبات الشراء', 'slip'], ['#/urgent', 'بيع مستعجل', 'truck'], ['#/feed', 'مراكز العلف والحبوب', 'feed'], ['#/prices', 'نشرة الأسعار', 'chart'], ]],
+  ['السوق', [['#/', 'الرئيسية', 'home'], ['#/auctions', 'السوق والمزادات', 'gavel'], ['#/livestock', 'المواشي', 'sheep'], ['#/oil', 'زيت الزيتون', 'oil'], ['#/opps', 'فرص الحصص', 'shares'], ['#/mine', 'حصصي', 'slip'], ['#/requests', 'طلبات الشراء', 'slip'], ['#/urgent', 'بيع مستعجل', 'truck'], ['#/feed', 'مراكز العلف والحبوب', 'feed'], ['#/prices', 'نشرة الأسعار', 'chart'], ]],
   ['التشغيل', [['#/supply', 'توريد المنصة', 'truck'], ['#/ops', 'أكمل الشحنة', 'board'], ['#/make', 'التصنيع والتعبئة', 'factory'], ['#/admin', 'الإدارة والتسويات', 'shield'], ['#/support', 'خدمة العملاء', 'slip']], true],
   ['قريبًا', [['#/veg', 'سوق الخضار', 'leaf'], ['#/fruits', 'سوق الفواكه والثمار', 'fruit'], ['#/export', 'التصدير', 'ship']]],
   ['تعرّف', [['#/site', 'موقع المنصة', 'home'], ['#/scenario', 'سيناريو التطبيق', 'route'], ['#/staff', 'دخول الموظفين', 'shield']]],
@@ -205,12 +205,13 @@ function lineChart(vals, base, { h = 180 } = {}) {
     <circle cx="${X(n).toFixed(1)}" cy="${Y(vals.at(-1)).toFixed(1)}" r="4.5" fill="${color}"/></svg>`;
 }
 function oppCard(o) {
-  const v = o.value, pct = Math.round((o.confirmed_shares / o.shares_total) * 100), series = v.series.map((x) => x.per_share);
-  return `<a class="card opp stk" href="#/opps/${o.id}"><div class="row between">${mark(o.asset.kind)}<span class="row">${o.watching ? '<span class="star on" title="تتابعها" aria-label="تتابعها">★</span>' : ''}<span class="stub num">${esc(o.asset.code)}</span></span></div>
+  const v = o.value;
+  return `<a class="card opp" href="#/opps/${o.id}"><div class="row between">${mark(o.asset.kind)}<span class="row">${o.watching ? '<span class="star on" title="تتابعها" aria-label="تتابعها">★</span>' : ''}<span class="stub num">${esc(o.asset.code)}</span></span></div>
     <div><h3>${esc(o.title)}</h3><div class="muted small">${qty(o.asset.quantity_milli, o.asset.unit)}، ${esc(o.asset.location || '')}</div></div>
-    <div class="stk-v"><div><span class="muted small">${v.basis === 'cost' ? 'سعر الحصة' : 'قيمة الحصة اليوم'}</span><b class="big">${money(v.per_share, o.currency)}</b>${v.basis !== 'cost' ? pnlChip(v.change_bps) : ''}</div>${series.length > 1 ? spark(series, 96, 36, sparkColor(v.change_bps)) : ''}</div>
-    ${o.status === 'open' ? `<div class="bar" role="progressbar" aria-label="نسبة التمويل" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><i style="width:${pct}%"></i></div><div class="row between small"><span class="muted">مُوِّل <b class="num">${pct}%</b>، متاح <b class="num">${o.available_shares}</b> حصة</span>${tag(O_ST[o.status])}</div>`
-      : `<div class="row between small"><span class="muted">${VAL_NOTE[v.basis]}</span>${tag(O_ST[o.status])}</div>`}</a>`;
+    ${shareGrid(o)}
+    <div class="row between small"><span class="muted">مؤكد <b class="num">${o.confirmed_shares}</b> من <b class="num">${o.shares_total}</b> حصة</span>${tag(O_ST[o.status])}</div>
+    <div class="foot"><span class="muted small">سعر الحصة</span><b class="big">${money(o.share_price, o.currency)}</b></div>
+    ${v && v.basis !== 'cost' ? `<div class="foot vnow"><span class="muted small">قيمتها اليوم ${pnlChip(v.change_bps)}</span><b>${money(v.per_share, o.currency)}</b></div>` : ''}</a>`;
 }
 
 // ───────── الشاشات ─────────
@@ -548,13 +549,12 @@ V.auction = async (id) => {
 };
 
 V.opps = async () => {
-  const [list, pf] = await Promise.all([api('GET', '/api/opportunities'), S.me ? api('GET', '/api/portfolio/summary').catch(() => null) : null]);
+  const list = await api('GET', '/api/opportunities');
   const f = S.oppF || 'all', FILT = [['all', 'الكل'], ['open', 'مفتوحة للاشتراك'], ['live', 'في السوق الآن'], ['done', 'انتهت'], ['watch', 'أتابعها']];
   const live = ['asset_purchased', 'holding', 'listed'], done = ['sold', 'distributed', 'cancelled'];
   const shown = list.filter((o) => f === 'all' || (f === 'open' && o.status === 'open') || (f === 'live' && live.includes(o.status)) || (f === 'done' && done.includes(o.status)) || (f === 'watch' && o.watching));
-  const strip = pf ? `<a class="card pfstrip" href="#/mine"><span><span class="muted small">قيمة محفظتك اليوم</span><b class="big">${money(pf.totals.value)}</b></span><span>${pnlChip(pf.totals.pnl_bps, pf.totals.pnl)}<small class="muted">منذ الاشتراك</small></span><span class="go">محفظتي ›</span></a>` : '';
-  return `<div class="head"><div><h1>فرص الحصص</h1><p class="lead">الحصة نصيب مالي من صافي بيع الأصل كاملًا. كل فرصة مرتبطة بدفعة مرقمة أو قطيع موثّق، والنتيجة ربح أو خسارة حسب سعر البيع.</p></div><a class="btn ghost" href="#/mine">محفظتي</a></div>
-    ${strip}<div class="mchips" role="group" aria-label="تصفية الفرص">${FILT.filter(([k]) => k !== 'watch' || S.me).map(([k, t]) => `<button type="button" class="chip ${f === k ? 'on' : ''}" aria-pressed="${f === k}" data-act="oppF" data-id="${k}">${t}</button>`).join('')}</div>
+  return `<div class="head"><div><h1>فرص الحصص</h1><p class="lead">الحصة نصيب مالي من صافي بيع الأصل كاملًا. كل فرصة مرتبطة بدفعة مرقمة أو قطيع موثّق، والنتيجة ربح أو خسارة حسب سعر البيع.</p></div><a class="btn ghost" href="#/mine">حصصي</a></div>
+    <div class="mchips" role="group" aria-label="تصفية الفرص">${FILT.filter(([k]) => k !== 'watch' || S.me).map(([k, t]) => `<button type="button" class="chip ${f === k ? 'on' : ''}" aria-pressed="${f === k}" data-act="oppF" data-id="${k}">${t}</button>`).join('')}</div>
     <div class="grid g3">${shown.map(oppCard).join('') || `<div class="card empty">${f === 'watch' ? 'لا تتابع أي فرصة بعد. افتح فرصة واضغط «تابع».' : 'لا فرص هنا الآن.'}</div>`}</div>`;
 };
 
@@ -563,27 +563,24 @@ V.opp = async (id) => {
   const a = o.asset, idx = FLOW.indexOf(o.status), spent = o.expenses.reduce((t, e) => t + e.amount, 0);
   const canJoin = o.status === 'open' && o.available_shares > 0;
   const v = o.value, series = v.series.map((x) => x.per_share);
-  const head = `<div class="card stkhead"><div class="row between"><div class="row">${mark(a.kind)}<div><h1 class="title" style="margin:0">${esc(o.title)}</h1><span class="muted small"><span class="num">${esc(a.code)}</span>، ${O_ST[o.status][0]}</span></div></div>
-      ${S.me ? `<button type="button" class="btn sm ${o.watching ? '' : 'ghost'} watchbtn" data-act="oppWatch" data-id="${o.id}" aria-pressed="${!!o.watching}">${o.watching ? '★ تتابعها' : '☆ تابع'}</button>` : ''}</div>
-    <div class="stkprice"><span class="muted small">${v.basis === 'cost' ? 'سعر الحصة' : 'قيمة الحصة'}</span><b>${money(v.per_share, o.currency)}</b>
-      ${v.basis !== 'cost' ? `<span class="row">${pnlChip(v.change_bps, v.per_share - v.cost_per_share, o.currency)}<small class="muted">منذ الاشتراك بـ ${money(v.cost_per_share, o.currency)}</small></span>` : ''}
-      ${v.basis === 'market' && v.day_change_bps ? `<span class="small">آخر تحديث للنشرة: ${pnlChip(v.day_change_bps)}</span>` : ''}</div>
-    ${lineChart(series, v.cost_per_share)}
-    <p class="small muted" style="margin:6px 0 0">${VAL_NOTE[v.basis]}${v.item && v.basis === 'market' ? `: ${esc(v.item.name)} <b class="num">${nf.format(v.item.price)}</b> ل.س/${esc(v.item.unit)} في ${esc(v.item.market)}، ${esc(v.item.governorate || '')}، × <span class="num">${nf.format(v.units_milli / 1000)}</span> ${esc(v.item.unit)}. القيمة تقديرية، والنتيجة الملزمة صافي البيع الفعلي.` : v.item && v.basis === 'cost' ? `. بعد شراء الأصل تتحرك القيمة مع سعر ${esc(v.item.name)} في النشرة.` : ''}</p></div>`;
   // للإدارة: ربط الفرصة بصنف من النشرة لتُحسب قيمة الحصة يوميًا
   const bulItems = can('admin', 'ops') ? (S.bul || await api('GET', '/api/bulletin')).markets.flatMap((m) => m.items.map((i) => [i.id, `${i.name}، ${mName(m)} (${i.unit})`])) : [];
   const linkForm = can('admin', 'ops') ? `<form class="card row" data-form="oppLink" data-id="${o.id}" style="gap:8px;align-items:end"><label style="flex:2">قيمة الحصة من صنف النشرة<select name="item"><option value="">بلا ربط (القيمة = سعر الاشتراك)</option>${bulItems.map(([id, t]) => `<option value="${id}" ${id === o.bulletin_item_id ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>
     <label style="flex:1">كمية الأصل بوحدة الصنف<input name="units" type="number" step="0.001" min="0" value="${o.value_units_milli ? o.value_units_milli / 1000 : ''}" placeholder="مثل 1260 كغ أو 15 طن"></label><button class="btn sm">احفظ الربط</button></form>` : '';
-  return `<a href="#/opps">العودة إلى الفرص</a>${head}${linkForm}
+  return `<a href="#/opps">العودة إلى الفرص</a>${linkForm}
   <div class="split"><div class="grid">
-    <div class="card"><div class="row between">${mark(a.kind)}<span class="row"><span class="stub num">${esc(a.code)}</span>${tag(O_ST[o.status])}</span></div>
-      <h2 style="margin:10px 0 6px">عن الفرصة</h2><p class="lead" style="margin-bottom:14px">${esc(o.description || '')}</p>
+    <div class="card"><div class="row between">${mark(a.kind)}<span class="row">${S.me ? `<button type="button" class="btn sm ${o.watching ? '' : 'ghost'}" data-act="oppWatch" data-id="${o.id}" aria-pressed="${!!o.watching}">${o.watching ? '★ تتابعها' : '☆ تابع'}</button>` : ''}<span class="stub num">${esc(a.code)}</span>${tag(O_ST[o.status])}</span></div>
+      <h1 class="title" style="margin:10px 0 6px">${esc(o.title)}</h1><p class="lead" style="margin-bottom:14px">${esc(o.description || '')}</p>
       <dl class="kv"><dt>الكمية</dt><dd>${qty(a.quantity_milli, a.unit)}</dd><dt>الموقع</dt><dd>${esc(a.location || '—')}</dd>
       <dt>من يدير الأصل</dt><dd>${esc(o.manager || '—')}</dd><dt>طريقة البيع</dt><dd>${esc(o.sale_method || '—')}</dd>
       <dt>قاعدة التوزيع</dt><dd>${esc(o.distribution_rule || '—')}</dd><dt>إن لم يكتمل التمويل</dt><dd>${esc(o.if_not_funded || '—')}</dd>
       <dt>إثبات الوزن</dt><dd>${a.weight_net_kg != null ? `إجمالي <span class="num">${nf.format(a.weight_gross_kg)}</span> ناقص فارغ <span class="num">${nf.format(a.weight_tare_kg)}</span> يساوي صافي <b class="num">${nf.format(a.weight_net_kg)}</b> كغ` : '<span class="muted">يُسجَّل عند شراء الأصل</span>'}</dd>
       <dt>الفحص أو المعاينة</dt><dd>${a.inspection ? esc(a.inspection) : '<span class="muted">تُسجَّل عند شراء الأصل</span>'}</dd></dl></div>
     <div class="card"><h2 style="margin-bottom:14px">مسار الفرصة</h2><ol class="steps">${FLOW.map((st, i) => `<li class="${o.status === 'cancelled' ? '' : i < idx ? 'done' : i === idx ? 'now' : ''}">${O_ST[st][0]}</li>`).join('')}</ol></div>
+    ${v.basis !== 'cost' || v.item ? `<div class="card"><div class="row between"><h2>قيمة الحصة</h2><b class="num" style="font-size:20px">${money(v.per_share, o.currency)}</b></div>
+      ${v.basis !== 'cost' ? `<div class="tk"><span>منذ الاشتراك بـ ${money(v.cost_per_share, o.currency)}</span><b>${pnlChip(v.change_bps, v.per_share - v.cost_per_share, o.currency)}</b></div>` : ''}
+      ${lineChart(series, v.cost_per_share)}
+      <p class="small muted" style="margin:6px 0 0">${VAL_NOTE[v.basis]}${v.item && v.basis === 'market' ? `: ${esc(v.item.name)} <b class="num">${nf.format(v.item.price)}</b> ل.س/${esc(v.item.unit)} في ${esc(v.item.market)}، ${esc(v.item.governorate || '')}، × <span class="num">${nf.format(v.units_milli / 1000)}</span> ${esc(v.item.unit)}. تقديرية، والنتيجة الملزمة صافي البيع الفعلي.` : v.item && v.basis === 'cost' ? `. بعد شراء الأصل تتحرك مع سعر ${esc(v.item.name)} في النشرة.` : ''}</p></div>` : ''}
     <div class="grid g2">
       <div class="box est"><h3>تقديرات، وليست نتائج</h3><div class="tk"><span>المصاريف المقدرة</span><b>${money(o.est_expenses, o.currency)}</b></div><div class="tk"><span>سعر البيع المتوقع</span><b>${money(o.est_sale, o.currency)}</b></div><div class="tk"><span>رسوم المنصة من حصيلة البيع</span><b class="num">${o.fee_bps / 100}%</b></div></div>
       <div class="box act"><h3>نتائج محققة</h3><div class="tk"><span>المصاريف والرسوم الفعلية</span><b>${money(spent, o.currency)}</b></div><div class="tk"><span>حصيلة البيع</span><b>${money(o.sale_amount, o.currency)}</b></div>
@@ -597,6 +594,7 @@ V.opp = async (id) => {
     <div class="legend" style="margin:8px 0 10px"><span><i style="background:var(--green)"></i>مؤكدة</span><span><i style="background:#c9b27a"></i>محجوزة مؤقتًا</span>${canJoin ? '<span><i style="background:var(--lime);box-shadow:inset 0 0 0 1.5px var(--green)"></i>اختيارك</span>' : ''}<span><i style="background:#e3eae1"></i>متاحة</span></div>
     <div class="tk"><span>تكلفة شراء الأصل</span><b>${money(o.asset_cost, o.currency)}</b></div>
     <div class="tk"><span>سعر الحصة</span><b>${money(o.share_price, o.currency)}</b></div>
+    ${v.basis !== 'cost' ? `<div class="tk"><span>قيمتها اليوم</span><b>${money(v.per_share, o.currency)} ${pnlChip(v.change_bps)}</b></div>` : ''}
     <div class="tk"><span>المتاح</span><b><span class="num">${o.available_shares}</span> من <span class="num">${o.shares_total}</span></b></div>
     <div class="tk"><span>إغلاق التمويل</span><b>${o.status === 'open' ? countdown(o.funding_deadline) : dt(o.funding_deadline)}</b></div>
     ${canJoin ? (S.me ? `<form data-form="reserve" data-id="${o.id}" data-price="${o.share_price}" data-total="${o.shares_total}" data-cur="${esc(o.currency)}">
@@ -610,14 +608,7 @@ V.opp = async (id) => {
 V.mine = async () => {
   if (!S.me) return needLogin();
   const [list, orders, pf] = await Promise.all([api('GET', '/api/portfolio'), api('GET', '/api/orders'), api('GET', '/api/portfolio/summary')]);
-  const T = pf.totals, hold = pf.holdings.filter((h) => h.state === 'confirmed' && h.payout == null);
-  const pfRow = (h) => `<a class="pfrow" href="#/opps/${h.opportunity_id}"><span class="t"><b>${esc(h.title)}</b><small class="muted"><span class="num">${h.shares}</span> حصة، دفعت ${money(h.cost, h.currency)}</small></span>${h.series.length > 1 ? spark(h.series, 80, 30, sparkColor(h.pnl_bps)) : '<span></span>'}<span class="v"><b>${money(h.value_now, h.currency)}</b>${pnlChip(h.pnl_bps, h.pnl, h.currency)}</span></a>`;
-  const portfolioCard = `<section class="card pfcard"><span class="muted small">قيمة محفظتك اليوم</span><b class="pfval">${money(T.value)}</b>
-      <div class="row">${pnlChip(T.pnl_bps, T.pnl)}<small class="muted">على ${money(T.invested)} دفعتها في الحصص القائمة</small></div>
-      ${T.realized ? `<p class="small" style="margin:6px 0 0">أرباح محققة ووُزّعت: <b>${money(T.realized)}</b></p>` : ''}
-      <div class="pflist">${hold.map(pfRow).join('') || '<p class="muted small">لا حصص قائمة الآن.</p>'}</div>
-      <p class="small muted" style="margin:8px 0 0">قيمة الحصة تقديرية من نشرة الأسعار اليومية وسعر الصرف، والنتيجة الملزمة صافي البيع الفعلي بعد المصاريف.</p></section>
-    ${pf.watch.length ? `<section class="card pfcard"><h2>أتابعها</h2><div class="pflist">${pf.watch.map((w) => `<a class="pfrow" href="#/opps/${w.id}"><span class="t"><b>${esc(w.title)}</b><small class="muted">${O_ST[w.status][0]}</small></span>${w.value.series.length > 1 ? spark(w.value.series.map((x) => x.per_share), 80, 30, sparkColor(w.value.change_bps)) : '<span></span>'}<span class="v"><b>${money(w.value.per_share, w.currency)}</b>${w.value.basis !== 'cost' ? pnlChip(w.value.change_bps) : ''}</span></a>`).join('')}</div></section>` : ''}`;
+  const T = pf.totals;
   const conf = list.filter((p) => p.state === 'confirmed');
   const paid = conf.reduce((t, p) => t + p.cost, 0), back = conf.reduce((t, p) => t + (p.payout ?? p.due ?? 0), 0);
   const settled = conf.filter((p) => (p.payout ?? p.due) != null), net = settled.reduce((t, p) => t + (p.payout ?? p.due) - p.cost, 0);
@@ -638,9 +629,9 @@ V.mine = async () => {
           ${p.auctions.map((x) => `<div class="tk small"><span>سجل البيع</span><b><a href="#/auctions/${x.id}">المزاد رقم ${x.id}</a></b></div>`).join('')}
           <div class="tk small"><span>تقدير المصاريف عند الطرح</span><b>${money(p.estimates.expenses, p.currency)}</b></div></details>` : ''}</div>`;
   };
-  return `<div class="head"><div><h1>محفظتي</h1><p class="lead">قيمة حصصك اليوم، وربحك أو خسارتك، ونتيجة كل حصة بعد البيع.</p></div><a class="btn ghost" href="#/opps">فرص الحصص</a></div>
-    ${portfolioCard}<h2 style="margin-top:6px">تفاصيل كل فرصة</h2>
+  return `<div class="head"><div><h1>حصصي</h1><p class="lead">ما دفعته، وما عاد إليك، ونتيجة كل حصة بعد البيع والمصاريف.</p></div><a class="btn ghost" href="#/opps">فرص الحصص</a></div>
     <div class="sum"><div><span>مشاركاتك المؤكدة</span><strong>${money(paid)}</strong></div><div><span>المستحق والمستلم</span><strong>${money(back)}</strong></div>
+      <div><span>قيمة حصصك القائمة اليوم</span><strong>${money(T.value)}</strong></div>
       <div><span>صافي ما بيع حتى الآن</span><strong class="${net >= 0 ? 'up' : 'down'}">${settled.length ? (net >= 0 ? 'ربح ' : 'خسارة ') + money(Math.abs(net)) : '—'}</strong></div></div>
     <div class="grid g2">${list.map(item).join('') || '<div class="card empty">لم تشارك في أي فرصة بعد. <a href="#/opps">استكشف الفرص</a></div>'}</div>
     <section class="sec"><h2>متابعة التسليم والتسويات</h2>${ordersTable(orders)}</section>
