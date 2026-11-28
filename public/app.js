@@ -560,66 +560,85 @@ V.opps = async () => {
 
 V.opp = async (id) => {
   const [o, mk] = await Promise.all([api('GET', `/api/opportunities/${id}`), api('GET', `/api/opportunities/${id}/listings`)]); S.opp = o;
-  const a = o.asset, idx = FLOW.indexOf(o.status), spent = o.expenses.reduce((t, e) => t + e.amount, 0);
+  const a = o.asset, c = o.currency, idx = FLOW.indexOf(o.status), spent = o.expenses.reduce((t, e) => t + e.amount, 0);
   const canJoin = o.status === 'open' && o.available_shares > 0;
-  const v = o.value, series = v.series.map((x) => x.per_share);
+  const v = o.value, live = v.basis !== 'cost', series = v.series.map((x) => x.per_share);
   // للإدارة: ربط الفرصة بصنف من النشرة لتُحسب قيمة الحصة يوميًا
   const bulItems = can('admin', 'ops') ? (S.bul || await api('GET', '/api/bulletin')).markets.flatMap((m) => m.items.map((i) => [i.id, `${i.name}، ${mName(m)} (${i.unit})`])) : [];
-  const linkForm = can('admin', 'ops') ? `<form class="card row" data-form="oppLink" data-id="${o.id}" style="gap:8px;align-items:end"><label style="flex:2">قيمة الحصة من صنف النشرة<select name="item"><option value="">بلا ربط (القيمة = سعر الاشتراك)</option>${bulItems.map(([id, t]) => `<option value="${id}" ${id === o.bulletin_item_id ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>
-    <label style="flex:1">كمية الأصل بوحدة الصنف<input name="units" type="number" step="0.001" min="0" value="${o.value_units_milli ? o.value_units_milli / 1000 : ''}" placeholder="مثل 1260 كغ أو 15 طن"></label><button class="btn sm">احفظ الربط</button></form>` : '';
-  return `<a href="#/opps">العودة إلى الفرص</a>${linkForm}
-  <div class="split"><div class="grid">
-    <div class="card"><div class="row between">${mark(a.kind)}<span class="row">${S.me ? `<button type="button" class="btn sm ${o.watching ? '' : 'ghost'}" data-act="oppWatch" data-id="${o.id}" aria-pressed="${!!o.watching}">${o.watching ? '★ تتابعها' : '☆ تابع'}</button>` : ''}<span class="stub num">${esc(a.code)}</span>${tag(O_ST[o.status])}</span></div>
-      <h1 class="title" style="margin:10px 0 6px">${esc(o.title)}</h1>
-      <p class="lead" style="margin-bottom:14px">${esc(o.description || '')}</p>
-      <dl class="kv"><dt>الكمية</dt><dd>${qty(a.quantity_milli, a.unit)}</dd><dt>الموقع</dt><dd>${esc(a.location || '—')}</dd>
-      <dt>من يدير الأصل</dt><dd>${esc(o.manager || '—')}</dd><dt>طريقة البيع</dt><dd>${esc(o.sale_method || '—')}</dd>
+  const linkForm = can('admin', 'ops') ? `<details class="card admlink"><summary>للإدارة: قيمة الحصة من صنف النشرة</summary><form class="row" data-form="oppLink" data-id="${o.id}" style="gap:8px;align-items:end;margin-top:10px"><label style="flex:2">الصنف<select name="item"><option value="">بلا ربط (القيمة = سعر الاشتراك)</option>${bulItems.map(([id, t]) => `<option value="${id}" ${id === o.bulletin_item_id ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>
+    <label style="flex:1">كمية الأصل بوحدة الصنف<input name="units" type="number" step="0.001" min="0" value="${o.value_units_milli ? o.value_units_milli / 1000 : ''}" placeholder="مثل 1260 كغ أو 15 طن"></label><button class="btn sm">احفظ الربط</button></form></details>` : '';
+  const dshort = (ms) => new Date(ms).toLocaleDateString('ar', { numberingSystem: 'latn', day: 'numeric', month: 'short' });
+  const feeEst = o.est_sale != null ? Math.round((o.est_sale * o.fee_bps) / 10000) : null;
+  const netEstShare = o.est_sale != null ? Math.round((o.est_sale + o.shares_total * o.share_price - o.asset_cost - o.est_expenses - feeEst) / o.shares_total) : null;
+  const stat = (t, val, sub = '') => `<div class="ost"><span>${t}</span><b>${val}</b>${sub ? `<small>${sub}</small>` : ''}</div>`;
+
+  // ① الرأس: العنوان والحالة ومسار الفرصة
+  const head = `<header class="ohead">
+    <div class="ohead-top">${mark(a.kind)}<div class="ohead-t"><h1>${esc(o.title)}</h1><p><span class="num" dir="ltr">${esc(a.code)}</span>، ${qty(a.quantity_milli, a.unit)}، ${esc(a.location || '')}</p></div>
+      <div class="ohead-act">${tag(O_ST[o.status])}${S.me ? `<button type="button" class="btn sm ${o.watching ? '' : 'ghost'}" data-act="oppWatch" data-id="${o.id}" aria-pressed="${!!o.watching}">${o.watching ? '★ تتابعها' : '☆ تابع'}</button>` : ''}</div></div>
+    <ol class="steps opath" aria-label="مسار الفرصة">${FLOW.map((st, i) => `<li class="${o.status === 'cancelled' ? '' : i < idx ? 'done' : i === idx ? 'now' : ''}">${O_ST[st][0]}</li>`).join('')}</ol></header>`;
+
+  // ② القيمة والرسم
+  const price = `<section class="card oprice"><div class="oprice-top"><div><span class="muted small">${live ? 'قيمة الحصة اليوم' : 'سعر الحصة'}</span><b class="oprice-v">${money(v.per_share, c)}</b>
+      ${live ? `<span class="row" style="gap:8px;flex-wrap:wrap">${pnlChip(v.change_bps, v.per_share - v.cost_per_share, c)}<small class="muted">منذ الاشتراك بـ ${moneyShort(v.cost_per_share, c)}</small>${v.basis === 'market' && v.day_change_bps ? `<small class="muted">آخر نشرة</small>${pnlChip(v.day_change_bps)}` : ''}</span>` : `<small class="muted">${v.item ? `تتحرك القيمة مع سعر ${esc(v.item.name)} في النشرة بعد شراء الأصل.` : 'القيمة تساوي سعر الاشتراك حتى بيع الأصل.'}</small>`}</div></div>
+    ${series.length > 1 ? `<div class="ochart">${lineChart(series, v.cost_per_share, { h: 220 })}<div class="ochart-x"><span>${dshort(v.series[0].at)}، يوم الشراء</span><span>اليوم</span></div>
+      <div class="ochart-l"><span><i class="ln"></i>قيمة الحصة</span><span><i class="dash"></i>سعر الاشتراك</span><span>الأعلى <b class="num">${moneyShort(Math.max(...series), c)}</b></span><span>الأدنى <b class="num">${moneyShort(Math.min(...series), c)}</b></span></div></div>` : ''}
+    ${v.item && v.basis === 'market' ? `<p class="small muted" style="margin:8px 0 0">${VAL_NOTE.market}: ${esc(v.item.name)} <b class="num">${nf.format(v.item.price)}</b> ل.س/${esc(v.item.unit)} في ${esc(v.item.market)}، ${esc(v.item.governorate || '')}، × <span class="num">${nf.format(v.units_milli / 1000)}</span> ${esc(v.item.unit)}. تقديرية، والنتيجة الملزمة صافي البيع الفعلي.</p>` : live ? `<p class="small muted" style="margin:8px 0 0">${VAL_NOTE[v.basis]}</p>` : ''}</section>`;
+
+  // ③ أرقام الفرصة
+  const stats = `<section class="card"><h2>أرقام الفرصة</h2><div class="ostats">
+    ${stat('سعر الاشتراك', money(o.share_price, c), 'للحصة')}${stat('الحصص', `<span class="num">${o.confirmed_shares}</span> من <span class="num">${o.shares_total}</span>`, o.status === 'open' ? `متاح ${o.available_shares}` : 'مؤكدة')}
+    ${stat('تكلفة شراء الأصل', money(o.asset_cost, c))}${stat('رسوم المنصة', `<span class="num">${nf.format(o.fee_bps / 100)}%</span>`, 'من حصيلة البيع')}
+    ${stat('المصاريف حتى الآن', money(spent, c), `المقدّرة ${moneyShort(o.est_expenses, c)}`)}${stat('سعر البيع المتوقع', o.est_sale != null ? money(o.est_sale, c) : '—', o.est_sale != null ? 'تقدير' : 'يُحدَّد عند البيع')}
+    ${stat(o.status === 'open' ? 'يُغلق التمويل خلال' : 'أُغلق التمويل', o.status === 'open' ? countdown(o.funding_deadline) : dshort(o.funding_deadline))}${stat('حصيلة البيع', o.sale_amount != null ? money(o.sale_amount, c) : '—', o.sale_amount != null ? 'محققة' : 'بعد البيع')}
+  </div></section>`;
+
+  // ④ عن الفرصة
+  const about = `<section class="card"><h2>عن الفرصة</h2><p class="lead" style="margin:6px 0 14px">${esc(o.description || '')}</p>
+    <dl class="kv"><dt>من يدير الأصل</dt><dd>${esc(o.manager || '—')}</dd><dt>طريقة البيع</dt><dd>${esc(o.sale_method || '—')}</dd>
       <dt>قاعدة التوزيع</dt><dd>${esc(o.distribution_rule || '—')}</dd><dt>إن لم يكتمل التمويل</dt><dd>${esc(o.if_not_funded || '—')}</dd>
       <dt>إثبات الوزن</dt><dd>${a.weight_net_kg != null ? `إجمالي <span class="num">${nf.format(a.weight_gross_kg)}</span> ناقص فارغ <span class="num">${nf.format(a.weight_tare_kg)}</span> يساوي صافي <b class="num">${nf.format(a.weight_net_kg)}</b> كغ` : '<span class="muted">يُسجَّل عند شراء الأصل</span>'}</dd>
-      <dt>الفحص أو المعاينة</dt><dd>${a.inspection ? esc(a.inspection) : '<span class="muted">تُسجَّل عند شراء الأصل</span>'}</dd></dl></div>
-    <div class="card"><h2 style="margin-bottom:14px">مسار الفرصة</h2><ol class="steps">${FLOW.map((st, i) => `<li class="${o.status === 'cancelled' ? '' : i < idx ? 'done' : i === idx ? 'now' : ''}">${O_ST[st][0]}</li>`).join('')}</ol></div>
-    ${v.basis !== 'cost' || v.item ? `<div class="card stkcard"><h2 style="margin-bottom:4px">قيمة الحصة</h2>
-      <div class="stkprice"><span class="muted small">${v.basis === 'cost' ? 'سعر الحصة' : 'قيمة الحصة اليوم'}</span><b>${money(v.per_share, o.currency)}</b>
-        ${v.basis !== 'cost' ? `<span class="row" style="gap:8px">${pnlChip(v.change_bps, v.per_share - v.cost_per_share, o.currency)}<small class="muted">منذ الاشتراك بـ ${moneyShort(v.cost_per_share, o.currency)}</small>${v.basis === 'market' && v.day_change_bps ? `<small class="muted">آخر نشرة</small>${pnlChip(v.day_change_bps)}` : ''}</span>` : ''}</div>
-      ${lineChart(series, v.cost_per_share)}
-      ${v.item ? `<p class="small muted" style="margin:4px 0 12px">${VAL_NOTE[v.basis]}${v.basis === 'market' ? `: ${esc(v.item.name)} <b class="num">${nf.format(v.item.price)}</b> ل.س/${esc(v.item.unit)} في ${esc(v.item.market)}، ${esc(v.item.governorate || '')}، × <span class="num">${nf.format(v.units_milli / 1000)}</span> ${esc(v.item.unit)}. تقديرية، والنتيجة الملزمة صافي البيع الفعلي.` : v.basis === 'cost' ? `. بعد شراء الأصل تتحرك مع سعر ${esc(v.item.name)} في النشرة.` : ''}</p>` : ''}
-    </div>` : ''}
-    <div class="grid g2">
-      <div class="box est"><h3>تقديرات، وليست نتائج</h3><div class="tk"><span>المصاريف المقدرة</span><b>${money(o.est_expenses, o.currency)}</b></div><div class="tk"><span>سعر البيع المتوقع</span><b>${money(o.est_sale, o.currency)}</b></div><div class="tk"><span>رسوم المنصة من حصيلة البيع</span><b><span class="num">${o.fee_bps / 100}%</span>${o.est_sale != null ? ` = ${money(Math.round((o.est_sale * o.fee_bps) / 10000), o.currency)}` : ''}</b></div>${o.est_sale != null ? `<div class="tk total"><span>الصافي المتوقع للحصة</span><b>${money(Math.round((o.est_sale + o.shares_total * o.share_price - o.asset_cost - o.est_expenses - Math.round((o.est_sale * o.fee_bps) / 10000)) / o.shares_total), o.currency)}</b></div>` : ''}</div>
-      <div class="box act"><h3>نتائج محققة</h3><div class="tk"><span>المصاريف والرسوم الفعلية</span><b>${money(spent, o.currency)}</b></div><div class="tk"><span>حصيلة البيع</span><b>${money(o.sale_amount, o.currency)}</b></div>${['sold', 'distributed'].includes(o.status) ? `<div class="tk total"><span>الصافي المحقق للحصة</span><b>${money(Math.round(o.cash / o.shares_total), o.currency)}</b></div>` : ''}
-        ${o.expenses.map((e) => `<div class="tk small"><span>${esc(e.label)}</span><b>${money(e.amount, o.currency)}</b></div>`).join('')}
-        ${o.auctions.length ? `<p class="small" style="margin:6px 0 0">سجل البيع: ${o.auctions.map((x) => `<a href="#/auctions/${x.id}">المزاد رقم ${x.id}</a>`).join('، ')}</p>` : ''}</div>
-    </div>
-    <div class="card"><h2 style="margin-bottom:6px">سجل العمليات</h2><div class="scroll"><table>${o.events.map((e) => `<tr><td class="small">${dt(e.at)}</td><td>${tag(O_ST[e.status])}</td><td>${esc(e.note || '')}</td></tr>`).join('')}</table></div></div>
-  </div>
-  <div class="side"><div class="ticket"><h3>${canJoin ? 'قسيمة المشاركة' : 'حالة الحصص'}</h3>
-    <div id="sgWrap">${shareGrid(o, { lg: true, pick: canJoin && S.me ? 1 : 0 })}</div>
-    <div class="legend" style="margin:8px 0 10px"><span><i style="background:var(--green)"></i>مؤكدة</span><span><i style="background:#c9b27a"></i>محجوزة مؤقتًا</span>${canJoin ? '<span><i style="background:var(--lime);box-shadow:inset 0 0 0 1.5px var(--green)"></i>اختيارك</span>' : ''}<span><i style="background:#e3eae1"></i>متاحة</span></div>
-    <div class="tk"><span>تكلفة شراء الأصل</span><b>${money(o.asset_cost, o.currency)}</b></div>
-    <div class="tk"><span>سعر الحصة</span><b>${money(o.share_price, o.currency)}</b></div>
-    ${v.basis !== 'cost' ? `<div class="tk"><span>قيمتها اليوم</span><b>${money(v.per_share, o.currency)} ${pnlChip(v.change_bps)}</b></div>` : ''}
-    <div class="tk"><span>المتاح</span><b><span class="num">${o.available_shares}</span> من <span class="num">${o.shares_total}</span></b></div>
-    <div class="tk"><span>إغلاق التمويل</span><b>${o.status === 'open' ? countdown(o.funding_deadline) : dt(o.funding_deadline)}</b></div>
-    ${canJoin ? (S.me ? `<form data-form="reserve" data-id="${o.id}" data-price="${o.share_price}" data-total="${o.shares_total}" data-cur="${esc(o.currency)}">
+      <dt>الفحص أو المعاينة</dt><dd>${a.inspection ? esc(a.inspection) : '<span class="muted">تُسجَّل عند شراء الأصل</span>'}</dd></dl></section>`;
+
+  // ⑤ التقديرات والنتائج
+  const boxes = `<div class="grid g2">
+      <div class="box est"><h3>تقديرات، وليست نتائج</h3><div class="tk"><span>المصاريف المقدرة</span><b>${money(o.est_expenses, c)}</b></div><div class="tk"><span>سعر البيع المتوقع</span><b>${money(o.est_sale, c)}</b></div><div class="tk"><span>رسوم المنصة من حصيلة البيع</span><b><span class="num">${o.fee_bps / 100}%</span>${feeEst != null ? ` = ${money(feeEst, c)}` : ''}</b></div>${netEstShare != null ? `<div class="tk total"><span>الصافي المتوقع للحصة</span><b>${money(netEstShare, c)}</b></div>` : ''}</div>
+      <div class="box act"><h3>نتائج محققة</h3><div class="tk"><span>المصاريف والرسوم الفعلية</span><b>${money(spent, c)}</b></div><div class="tk"><span>حصيلة البيع</span><b>${money(o.sale_amount, c)}</b></div>${['sold', 'distributed'].includes(o.status) ? `<div class="tk total"><span>الصافي المحقق للحصة</span><b>${money(Math.round(o.cash / o.shares_total), c)}</b></div>` : ''}
+        ${o.expenses.map((e) => `<div class="tk small"><span>${esc(e.label)}</span><b>${money(e.amount, c)}</b></div>`).join('')}
+        ${o.auctions.length ? `<p class="small" style="margin:6px 0 0">سجل البيع: ${o.auctions.map((x) => `<a href="#/auctions/${x.id}">المزاد رقم ${x.id}</a>`).join('، ')}</p>` : ''}</div></div>`;
+  const log = `<section class="card"><h2 style="margin-bottom:6px">سجل العمليات</h2><div class="scroll"><table>${o.events.map((e) => `<tr><td class="small">${dt(e.at)}</td><td>${tag(O_ST[e.status])}</td><td>${esc(e.note || '')}</td></tr>`).join('')}</table></div></section>`;
+
+  // ⑥ لوحة التداول: اشترك، اشترِ من مشارك، بِع
+  const join = canJoin ? (S.me ? `<form data-form="reserve" data-id="${o.id}" data-price="${o.share_price}" data-total="${o.shares_total}" data-cur="${esc(c)}">
+      <div class="tk"><span>سعر الحصة</span><b>${money(o.share_price, c)}</b></div>
       <label style="margin-top:8px">عدد الحصص</label><div class="stepper"><button type="button" data-act="stepShares" data-id="-1" aria-label="أنقص حصة">−</button><input name="shares" type="number" min="1" max="${o.available_shares}" value="1" required aria-label="عدد الحصص"><button type="button" data-act="stepShares" data-id="1" aria-label="زد حصة">+</button></div>
       <div class="tk"><span>نسبة مشاركتك في صافي البيع</span><b class="num" id="tkPct"></b></div>
       <div class="tk total"><span>المبلغ الإجمالي</span><b id="tkTotal"></b></div>
-      <button class="btn wide" style="margin-top:10px">احجز الحصص</button><p class="small muted" style="margin:8px 0 0">الحجز لا يخصم مالًا، وينتهي تلقائيًا بعد ١٥ دقيقة إن لم تؤكّد من «حصصي».</p></form>` : needLogin('سجّل الدخول لتشارك')) : ''}
-  </div>${marketTicket(o, mk)}</div></div>`;
+      <button class="btn wide" style="margin-top:10px">راجع واحجز</button><p class="small muted" style="margin:8px 0 0">تراجع الرسوم والتقديرات قبل الخصم. الحجز ينتهي بعد ١٥ دقيقة إن لم تؤكّد.</p></form>` : needLogin('سجّل الدخول لتشارك')) : '';
+  const tabs = [canJoin && ['join', 'اشترك', join], ...(mk.tradable ? marketPanels(o, mk) : [])].filter(Boolean);
+  const trade = tabs.length ? `<section class="ticket trade"><div class="ttabs" role="tablist">${tabs.map(([k, t], i) => `<button type="button" role="tab" class="${i ? '' : 'on'}" aria-selected="${!i}" data-act="tradeTab" data-id="${k}">${t}</button>`).join('')}</div>
+      ${tabs.map(([k, , html], i) => `<div class="tpanel" data-tab="${k}" ${i ? 'hidden' : ''}>${html}</div>`).join('')}</section>` : '';
+  const shares = `<section class="ticket"><h3>حالة الحصص</h3><div id="sgWrap">${shareGrid(o, { lg: true, pick: canJoin && S.me ? 1 : 0 })}</div>
+    <div class="legend" style="margin:8px 0 0"><span><i style="background:var(--green)"></i>مؤكدة</span><span><i style="background:#c9b27a"></i>محجوزة مؤقتًا</span>${canJoin ? '<span><i style="background:var(--lime);box-shadow:inset 0 0 0 1.5px var(--green)"></i>اختيارك</span>' : ''}<span><i style="background:#e3eae1"></i>متاحة</span></div></section>`;
+
+  return `<a href="#/opps">العودة إلى الفرص</a>${head}${linkForm}
+  <div class="split osplit"><div class="grid">${price}${stats}${about}${boxes}${log}</div>
+  <aside class="side osidebar">${trade}${shares}</aside></div>`;
 };
-// سوق الحصص في صفحة الفرصة: عروض المشاركين، والشراء منها، وعرض حصصك للبيع
-function marketTicket(o, mk) {
-  if (!mk.tradable && !mk.listings.length) return '';
+// لوحتا التداول بين المشاركين: الشراء من العروض، وبيع حصصك
+function marketPanels(o, mk) {
   const v = o.value, c = o.currency, other = mk.listings.filter((l) => !l.mine), mine = mk.listings.filter((l) => l.mine);
-  const myListed = mine.reduce((t, l) => t + l.shares, 0), free = mk.owned - myListed;
-  return `<div class="ticket mkt"><h3>بيع وشراء الحصص بين المشاركين</h3>
-    <p class="small muted" style="margin:0 0 8px">قبل بيع الأصل، يبيع المشارك حصته لمن يريد بسعره. ${v.basis !== 'cost' ? `قيمة الحصة اليوم ${money(v.per_share, c)}. ` : ''}رسوم المنصة ${nf.format(mk.fee_bps / 100)}% على البائع فقط.</p>
-    ${other.length ? `<div class="mkt-list">${other.map((l) => `<form class="mkt-row" data-form="buyShares" data-id="${l.id}"><span><b>${money(l.price, c)}</b><small class="muted">للحصة، ${esc(l.seller)}، <span class="num">${l.shares}</span> حصة</small>${v.basis !== 'cost' ? pnlChip(Math.round(((l.price - v.per_share) / v.per_share) * 10000)) : ''}</span>
-      ${S.me ? `<span class="row"><input name="shares" type="number" min="1" max="${l.shares}" value="1" aria-label="عدد الحصص" style="width:70px"><button class="btn sm">اشترِ</button></span>` : ''}</form>`).join('')}</div>${S.me ? '' : needLogin('سجّل الدخول لتشتري')}` : `<p class="small muted">لا عروض بيع الآن.</p>`}
-    ${mine.length ? `<h4 style="margin:12px 0 4px">عروضك</h4>${mine.map((l) => `<div class="tk"><span><span class="num">${l.shares}</span> حصة × ${money(l.price, c)}</span><button type="button" class="btn sm ghost" data-act="cancelListing" data-id="${l.id}">ألغِ العرض</button></div>`).join('')}` : ''}
-    ${mk.tradable && free > 0 ? `<form data-form="sellShares" data-id="${o.id}" class="mkt-sell"><h4 style="margin:12px 0 4px">بِع من حصصك (<span class="num">${free}</span> غير معروضة)</h4>
+  const free = mk.owned - mine.reduce((t, l) => t + l.shares, 0), live = v.basis !== 'cost';
+  const buy = `<p class="small muted" style="margin:0 0 6px">عروض المشاركين قبل بيع الأصل، من الأرخص.${live ? ` قيمة الحصة اليوم ${moneyShort(v.per_share, c)}.` : ''}</p>
+    ${other.length ? `<div class="mkt-list">${other.map((l) => `<form class="mkt-row" data-form="buyShares" data-id="${l.id}"><span><b>${money(l.price, c)}</b><small class="muted">${esc(l.seller)}، <span class="num">${l.shares}</span> حصة${live ? `، ${l.price >= v.per_share ? 'أعلى' : 'أقل'} من القيمة` : ''}</small></span>
+      ${S.me ? `<span class="row"><input name="shares" type="number" min="1" max="${l.shares}" value="1" aria-label="عدد الحصص" style="width:64px"><button class="btn sm">اشترِ</button></span>` : ''}</form>`).join('')}</div>${S.me ? '' : needLogin('سجّل الدخول لتشتري')}` : '<p class="muted small">لا عروض بيع الآن. تابع الفرصة ليصلك إشعار بمراحلها.</p>'}
+    <p class="small muted" style="margin:8px 0 0">بلا رسوم على المشتري. يصلك إيصال، وتصير الحصص باسمك فورًا.</p>`;
+  const sell = `${mine.length ? `<h4 style="margin:0 0 4px">عروضك المفتوحة</h4>${mine.map((l) => `<div class="tk"><span><span class="num">${l.shares}</span> حصة × ${money(l.price, c)}</span><button type="button" class="btn sm ghost" data-act="cancelListing" data-id="${l.id}">ألغِ</button></div>`).join('')}` : ''}
+    ${free > 0 ? `<form data-form="sellShares" data-id="${o.id}" class="mkt-sell"><p class="small muted" style="margin:6px 0">تملك <b class="num">${mk.owned}</b> حصة، منها <b class="num">${free}</b> غير معروضة.</p>
       <div class="row"><label>عدد الحصص<input name="shares" type="number" min="1" max="${free}" value="1" required></label><label>سعر الحصة $<input name="price" type="number" step="0.01" min="0.01" value="${((v.per_share || o.share_price) / 100).toFixed(2)}" required></label></div>
-      <button class="btn ghost wide" style="margin-top:8px">اعرض للبيع</button></form>` : ''}</div>`;
+      <p class="small muted" style="margin:6px 0 0">رسوم المنصة ${nf.format(mk.fee_bps / 100)}% من ثمن البيع، تُخصم عند البيع فقط.</p>
+      <button class="btn wide" style="margin-top:8px">اعرض للبيع</button></form>` : mine.length ? '' : '<p class="muted small">لا تملك حصصًا في هذه الفرصة.</p>'}`;
+  return [['buy', 'اشترِ من مشارك', buy], ...(S.me && (mk.owned > 0) ? [['sell', 'بِع حصصك', sell]] : [])];
 }
 
 V.mine = async () => {
@@ -1583,6 +1602,7 @@ document.addEventListener('submit', (e) => { const f = e.target.closest('form[da
 document.addEventListener('click', (e) => { document.querySelectorAll('details.smore[open]').forEach((d) => { if (!d.contains(e.target) || e.target.closest('.smenu a')) d.open = false; }); });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') document.querySelectorAll('details.smore[open]').forEach((d) => { d.open = false; d.querySelector('summary').focus(); }); });
 const ACTS = {
+  tradeTab: (k, b) => { const box = b.closest('.trade'); box.querySelectorAll('[data-act=tradeTab]').forEach((x) => { const on = x === b; x.classList.toggle('on', on); x.setAttribute('aria-selected', on); }); box.querySelectorAll('.tpanel').forEach((p) => (p.hidden = p.dataset.tab !== k)); },
   cancelListing: (id) => run(() => api('POST', `/api/share-listings/${id}/cancel`), 'أُلغي العرض.'),
   planSet: (id, b) => run(() => api('POST', `/api/invest-plans/${id}/${b.dataset.to}`), b.dataset.to === 'deleted' ? 'حُذفت الخطة.' : b.dataset.to === 'paused' ? 'أُوقفت الخطة.' : 'استُؤنفت الخطة.'),
   oppF: (k) => { S.oppF = k; route(); },
