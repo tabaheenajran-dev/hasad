@@ -48,7 +48,13 @@ if [ "$MODE" = "live" ]; then
     docker compose run --rm --no-deps app node server/init-live.js --name "$ADMIN_NAME" --phone "$ADMIN_PHONE"
   fi
 fi
-docker compose up -d
+# إن كان على الخادم خادم ويب Caddy لمشروع آخر (مثل tabaheesoft) على المنفذ 80، ينضم إليه البيزار
+OTHER=$(docker ps --format '{{.Names}} {{.Ports}}' | grep -E '0\.0\.0\.0:80->' | grep -v '^deploy-caddy' | awk '{print $1}' | head -1 || true)
+if [ -n "$OTHER" ]; then
+  ./join-caddy.sh
+else
+  docker compose up -d
+fi
 sleep 5
 docker compose ps
 

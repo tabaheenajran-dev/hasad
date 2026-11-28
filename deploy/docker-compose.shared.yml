@@ -1,0 +1,14 @@
+# حين يكون على الخادم خادم ويب Caddy لمشروع آخر (مثل tabaheesoft) يحجز المنفذين 80 و443:
+# لا يُشغَّل Caddy الخاص بالبيزار، ويدخل التطبيق شبكة ذلك الخادم باسم albizar-app.
+# يستعمله join-caddy.sh تلقائيًا، ولا حاجة لتشغيله يدويًا.
+services:
+  app:
+    networks:
+      default: {}
+      edge:
+        aliases:
+          - albizar-app
+networks:
+  edge:
+    external: true
+    name: ${EDGE_NET:?EDGE_NET}
