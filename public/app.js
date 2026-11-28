@@ -206,11 +206,21 @@ function lineChart(vals, base, { h = 180 } = {}) {
 }
 function oppCard(o) {
   const v = o.value, live = v && v.basis !== 'cost', series = live ? v.series.map((x) => x.per_share) : [];
-  return `<a class="card opp" href="#/opps/${o.id}"><div class="row between">${mark(o.asset.kind)}<span class="row">${o.watching ? '<span class="star on" title="تتابعها" aria-label="تتابعها">★</span>' : ''}<span class="stub num">${esc(o.asset.code)}</span></span></div>
-    <div><h3>${esc(o.title)}</h3><div class="muted small">${qty(o.asset.quantity_milli, o.asset.unit)}، ${esc(o.asset.location || '')}</div></div>
-    ${shareGrid(o)}
-    <div class="row between small"><span class="muted">مؤكد <b class="num">${o.confirmed_shares}</b> من <b class="num">${o.shares_total}</b> حصة</span>${tag(O_ST[o.status])}</div>
-    <div class="foot stkfoot"><div><span class="muted small">${live ? 'قيمة الحصة اليوم' : 'سعر الحصة'}</span><b class="big">${money(live ? v.per_share : o.share_price, o.currency)}</b>${live ? `<span class="row" style="gap:6px">${pnlChip(v.change_bps)}<small class="muted">من ${moneyShort(o.share_price, o.currency)}</small></span>` : ''}</div>${series.length > 1 ? spark(series, 92, 40, sparkColor(v.change_bps)) : ''}</div></a>`;
+  const n = o.shares_total, conf = o.confirmed_shares || 0, held = o.available_shares == null ? 0 : Math.max(0, n - conf - o.available_shares);
+  const pct = n ? Math.round((conf / n) * 100) : 0;
+  // شريط الحصص: كل حصة قطعة واحدة في سطر ثابت الارتفاع، فتتساوى البطاقات
+  const strip = n <= 40
+    ? `<div class="ostrip" role="img" aria-label="${conf} حصة مؤكدة من ${n}">${Array.from({ length: n }, (_, i) => `<i class="${i < conf ? 'c' : i < conf + held ? 'h' : ''}"></i>`).join('')}</div>`
+    : `<div class="ostrip bar1" role="img" aria-label="${conf} حصة مؤكدة من ${n}"><i class="c" style="width:${pct}%"></i><i class="h" style="width:${n ? Math.round((held / n) * 100) : 0}%"></i></div>`;
+  const val = live ? v.per_share : o.share_price;
+  const usd = o.currency === 'USD' && sypOn() ? `<span class="num" dir="ltr">${nf.format(val / 100)} $</span>` : '';
+  return `<a class="card opp ocard" href="#/opps/${o.id}">
+    <div class="oc-top">${mark(o.asset.kind)}<span class="stub num">${esc(o.asset.code)}</span>${o.watching ? '<span class="star on" title="تتابعها" aria-label="تتابعها">★</span>' : ''}<span class="oc-st">${tag(O_ST[o.status])}</span></div>
+    <div class="oc-t"><h3>${esc(o.title)}</h3><div class="muted small">${qty(o.asset.quantity_milli, o.asset.unit)}، ${esc(o.asset.location || '')}</div></div>
+    <div class="oc-p">${strip}<div class="row between small"><span class="muted">مؤكد <b class="num">${conf}</b> من <b class="num">${n}</b> حصة</span><b class="num">${pct}%</b></div></div>
+    <div class="oc-f"><div class="oc-v"><span class="muted small">${live ? 'قيمة الحصة اليوم' : 'سعر الحصة'}</span>${series.length > 1 ? spark(series, 84, 26, sparkColor(v.change_bps)) : ''}</div>
+      <b class="oc-big num">${o.currency === 'USD' && sypOn() ? moneyShort(val, o.currency) : money(val, o.currency)}</b>
+      <div class="oc-s">${usd}${live ? `${pnlChip(v.change_bps)}<small class="muted">من ${moneyShort(o.share_price, o.currency)}</small>` : ''}</div></div></a>`;
 }
 
 // ───────── الشاشات ─────────
