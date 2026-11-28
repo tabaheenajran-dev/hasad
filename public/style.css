@@ -329,7 +329,7 @@ details summary{cursor:pointer}
 body.site .layout{display:block}body.site .sidebar,body.site .topbar,body.site .tabbar{display:none}
 body.site .wrap{max-width:none;padding:0;gap:0}body.site{padding-bottom:0}
 .shead{background:#fff;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:18px;flex-wrap:wrap;padding:12px max(24px,calc((100% - 1240px)/2))}
-.sbrand{display:flex;align-items:center;gap:10px;color:var(--pine)}.sbrand .brandmark{width:44px;height:44px}.sbrand span{display:grid;line-height:1.2}.sbrand b{font-family:var(--display);font-size:42px;line-height:1.2}.sbrand small{font-size:12px;color:var(--muted)}
+.sbrand{display:flex;align-items:center;gap:10px;color:var(--pine)}.sbrand .brandmark{width:44px;height:44px}.sbrand span{display:grid;line-height:1.2}.sbrand b{font-family:var(--display);font-size:42px;line-height:1.45}.sbrand small{margin-top:-4px}.sbrand small{font-size:12px;color:var(--muted)}
 .snav{flex:1;display:flex;flex-wrap:wrap;gap:2px;justify-content:center}.snav a{padding:8px 10px;border-radius:10px;color:#2c4034;font-size:14.5px;white-space:nowrap}.snav a:hover{background:var(--bg)}
 .shero{background:var(--pine);color:#fff;border-radius:0 0 36px 36px;padding:52px 24px 60px}
 .shero-in{max-width:1240px;margin:0 auto;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,440px),1fr));gap:40px;align-items:center}
