@@ -102,7 +102,12 @@ export function getShareReceipt(db, user, id) {
   if (!user) throw new d.AppError('UNAUTHENTICATED', 'سجّل الدخول أولًا', 401);
   const r = db.prepare('SELECT s.*, o.title, u.name user_name FROM share_receipts s JOIN opportunities o ON o.id=s.opportunity_id JOIN users u ON u.id=s.user_id WHERE s.id=?').get(id);
   if (!r || (r.user_id !== user.id && !['admin', 'ops', 'accountant'].includes(user.role))) throw new d.AppError('NOT_FOUND', 'الإيصال غير موجود', 404);
-  return { ...r, lines: JSON.parse(r.lines) };
+  const fx = fxAt(db, r.created_at);
+  const ref = db.prepare("SELECT id FROM ledger WHERE user_id=? AND ((kind='share_purchase' AND ref_type='reservation' AND ref_id=?) OR (kind='distribution' AND ref_type='opportunity' AND ref_id=?)) ORDER BY id LIMIT 1")
+    .get(r.user_id, r.kind === 'join' ? r.ref_id : -1, r.kind === 'payout' ? r.opportunity_id : -1)?.id ?? null;
+  const o = db.prepare('SELECT o.status, a.code FROM opportunities o JOIN assets a ON a.id=o.asset_id WHERE o.id=?').get(r.opportunity_id);
+  const phone = db.prepare('SELECT phone FROM users WHERE id=?').get(r.user_id)?.phone;
+  return { ...r, lines: JSON.parse(r.lines), fx_rate: fx, ledger_ref: ref, asset_code: o?.code, opp_status: o?.status, phone_masked: phone ? phone.replace(/^(.{3}).*(.{3})$/, '$1•••••$2') : null };
 }
 
 // ③ كشف الحساب الشهري للحصص: المدفوع، نصيبك من كل مصروف ومن رسوم المنصة، والتوزيعات
@@ -135,5 +140,5 @@ export function shareStatement(db, user, month, now) {
   // الأشهر التي فيها حركة، لاختيار الكشف
   const months = new Set(db.prepare("SELECT created_at FROM ledger WHERE user_id=? AND kind IN ('share_purchase','distribution')").all(user.id).map((r) => { const t = new Date(r.created_at + 3 * 3600_000); return `${t.getUTCFullYear()}-${String(t.getUTCMonth() + 1).padStart(2, '0')}`; }));
   months.add(key);
-  return { month: key, name: user.name, rows, totals: { paid: -sum('join'), expenses: -sum('expense'), fees: -sum('fee'), payouts: sum('payout') }, months: [...months].sort().reverse(), currency: 'USD' };
+  return { month: key, name: user.name, fx_rate: fxAt(db, Math.min(to, now)), rows, totals: { paid: -sum('join'), expenses: -sum('expense'), fees: -sum('fee'), payouts: sum('payout') }, months: [...months].sort().reverse(), currency: 'USD' };
 }

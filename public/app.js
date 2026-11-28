@@ -754,29 +754,60 @@ V.review = async (id) => {
     ${r.enough ? `<button class="btn wide" data-act="confirmRes" data-id="${r.reservation_id}">أكّد واخصم ${money(r.cost, c)}</button>` : `<p class="small" style="color:var(--bad)">رصيدك لا يكفي.</p><button class="btn ghost wide" data-act="topup">أضف 5,000 $ تجريبية</button>`}
     <p class="small muted" style="margin:8px 0 0">الحجز ينتهي خلال <b>${countdown(r.expires_at)}</b>. بعد التأكيد يصلك إيصال فيه كل سطر.</p></div></div></div>`;
 };
+// ───────── المستندات المالية: قالب واحد للإيصال وكشف الحساب ─────────
+// المبلغ بعمودين: بالليرة حسب سعر صرف يوم المستند، وبالدولار كما قُيِّد. السالب بين قوسين على طريقة المحاسبة
+const docSyp = (minor, rate) => (rate ? nf.format(Math.round((Math.abs(minor) * rate) / 10000)) : '—');
+const docUsd = (minor) => new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Math.abs(minor) / 100);
+const docAmt = (minor, rate) => { const neg = minor < 0; return `<td class="dm c-syp ${neg ? 'neg' : ''}">${neg ? '(' : ''}${docSyp(minor, rate)}${neg ? ')' : ''}</td><td class="dm c-usd ${neg ? 'neg' : ''}">${neg ? '(' : ''}${docUsd(minor)}${neg ? ')' : ''}</td>`; };
+const docDate = (ms) => new Date(ms).toLocaleString('ar', { numberingSystem: 'latn', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+function doc({ kind, no, issued, status, hero, meta, body, back, tools = '', rate }) {
+  return `<div class="row between noprint docbar"><a href="${back[0]}">${back[1]}</a><span class="row">${tools}<button class="btn" type="button" data-act="print">اطبع أو احفظ PDF</button></span></div>
+  <article class="doc">
+    <header class="doc-head">
+      <div class="doc-brand"><span class="doc-mark" aria-hidden="true">${ic('grain')}</span><span><b>البيزار</b><small>مركز حصاد البلد، منبج، ريف حلب</small><small dir="ltr">albizar.com</small></span></div>
+      <div class="doc-id"><span class="doc-kind">${kind}</span><span>رقم <b class="num" dir="ltr">${no}</b></span><span>${issued}</span>${status ? `<span class="doc-status ${status[1]}">${status[0]}</span>` : ''}</div>
+    </header>
+    <section class="doc-hero"><span>${hero.label}</span><b><span class="num">${docSyp(hero.amount, rate)}</span> <small>ل.س</small></b><em class="num" dir="ltr">$ ${docUsd(hero.amount)}</em></section>
+    <dl class="doc-meta">${meta.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>
+    ${body}
+    <footer class="doc-foot"><p>${rate ? `سعر الصرف المعتمد في هذا المستند: <b class="num">${nf.format(rate / 100)}</b> ل.س للدولار، كما حددته إدارة البيزار يومها. المبالغ مقيّدة بالدولار.` : 'المبالغ بالدولار كما قُيِّدت.'}</p>
+      <p>صدر إلكترونيًا من منصة البيزار، ولا يحتاج إلى توقيع أو ختم. للاستفسار: «اسأل الدلال» في التطبيق، أو مركز حصاد البلد.</p>
+      ${S.users?.length ? '<p class="doc-demo">وضع تجريبي: الأرصدة والأسعار افتراضية، وهذا المستند ليس مستندًا ماليًا معتمدًا.</p>' : ''}</footer>
+  </article>`;
+}
+const docTable = (rows, rate, head = 'البيان') => `<table class="doc-lines"><thead><tr><th>${head}</th><th class="dm">ل.س</th><th class="dm">$</th></tr></thead><tbody>${rows}</tbody></table>`;
+
 // ② إيصال المشاركة أو التوزيع
 V.printShare = async (id) => {
-  const r = await api('GET', `/api/share-receipts/${id}`), c = r.currency;
-  const pay = r.lines.filter((l) => !l.info), info = r.lines.filter((l) => l.info);
-  return sheet(r.kind === 'join' ? 'إيصال مشاركة في حصص' : 'إيصال توزيع صافي البيع', `S-${r.id}`, `<dl class="kv"><dt>المشارك</dt><dd>${esc(r.user_name)}</dd><dt>الفرصة</dt><dd><a href="#/opps/${r.opportunity_id}">${esc(r.title)}</a></dd><dt>التاريخ</dt><dd>${dt(r.created_at)}</dd></dl>
-    <table><tr><th>البيان</th><th>المبلغ</th></tr>${pay.map((l) => `<tr><td>${esc(l.label)}</td><td class="${l.amount < 0 ? 'neg' : ''}">${l.amount < 0 ? '−' : ''}${money(Math.abs(l.amount), c)}</td></tr>`).join('')}</table>
-    <div class="tk total"><span>${r.kind === 'join' ? 'خُصم من محفظتك' : 'أُضيف إلى محفظتك'}</span><b>${money(r.total, c)}</b></div>
-    ${info.map((l) => `<div class="tk small"><span>${esc(l.label)}</span><b>${l.amount < 0 ? '−' : ''}${money(Math.abs(l.amount), c)}</b></div>`).join('')}`, ['#/mine', 'العودة إلى حصصي']);
+  const r = await api('GET', `/api/share-receipts/${id}`), rate = r.fx_rate;
+  const pay = r.lines.filter((l) => !l.info), info = r.lines.filter((l) => l.info), join = r.kind === 'join';
+  const rows = pay.map((l) => `<tr><td>${esc(l.label)}</td>${docAmt(l.amount, rate)}</tr>`).join('')
+    + `<tr class="tot"><td>${join ? 'المجموع المخصوم من محفظتك' : 'صافي ما أُضيف إلى محفظتك'}</td>${docAmt(r.total, rate)}</tr>`;
+  const extra = info.length ? `<section class="doc-box"><h3>${join ? 'أين يذهب المبلغ' : 'نتيجة حصتك'}</h3>${docTable(info.map((l) => `<tr><td>${esc(l.label)}</td>${docAmt(l.amount, rate)}</tr>`).join(''), rate, 'البند')}</section>` : '';
+  const note = join ? `<p class="doc-note">رسوم المنصة (${esc(String(r.lines.find((l) => l.label.includes('رسوم'))?.label.match(/[\d.]+%/)?.[0] || ''))}) ونصيبك من المصاريف الفعلية تُخصم من حصيلة البيع عند التوزيع، ويصلك عندها إيصال توزيع بكل سطر.</p>`
+    : `<p class="doc-note">المبلغ يساوي ما وُزّع لك بالضبط. فرق التقريب، إن ظهر، من طريقة «الباقي الأكبر» حتى لا يضيع قرش بين المشاركين.</p>`;
+  return doc({ kind: join ? 'إيصال مشاركة في حصص' : 'إيصال توزيع صافي البيع', no: `S-${String(r.id).padStart(6, '0')}`, issued: docDate(r.created_at), rate,
+    status: join ? ['مدفوع من المحفظة', 'ok'] : ['أُضيف إلى المحفظة', 'ok'],
+    hero: { label: join ? 'خُصم من محفظتك' : 'أُضيف إلى محفظتك', amount: r.total },
+    meta: [['المشارك', `${esc(r.user_name)}${r.phone_masked ? ` <span class="num muted" dir="ltr">${esc(r.phone_masked)}</span>` : ''}`], ['الفرصة', `<a href="#/opps/${r.opportunity_id}">${esc(r.title)}</a>`], ['رمز الأصل', `<span class="num" dir="ltr">${esc(r.asset_code || '—')}</span>`], ['مرجع الحركة', r.ledger_ref ? `<span class="num" dir="ltr">L-${r.ledger_ref}</span>` : '—']],
+    body: docTable(rows, rate) + extra + note, back: ['#/mine', 'العودة إلى حصصي'] });
 };
 // ③ كشف الحساب الشهري للحصص
 V.printStatement = async (month) => {
   if (!S.me) return needLogin();
-  const s = await api('GET', `/api/statement${month ? `?month=${month}` : ''}`);
+  const s = await api('GET', `/api/statement${month ? `?month=${month}` : ''}`), rate = s.fx_rate;
   const [y, mo] = s.month.split('-').map(Number), mName = new Date(Date.UTC(y, mo - 1, 15)).toLocaleDateString('ar', { month: 'long', year: 'numeric', numberingSystem: 'latn' });
-  const KIND = { join: 'مشاركة', expense: 'مصروف', fee: 'رسوم المنصة', payout: 'توزيع' };
-  const pick = `<select aria-label="الشهر" onchange="location.hash='#/print/statement/'+this.value" style="width:auto">${s.months.map((k) => `<option value="${k}" ${k === s.month ? 'selected' : ''}>${k}</option>`).join('')}</select>`;
-  return sheet(`كشف حساب الحصص لشهر ${mName}`, `ST-${s.month}`, `<dl class="kv"><dt>المشارك</dt><dd>${esc(s.name)}</dd><dt>الشهر</dt><dd>${mName}</dd></dl>
-    ${s.rows.length ? `<table><tr><th>التاريخ</th><th>الفرصة</th><th>النوع</th><th>البيان</th><th>المبلغ</th></tr>${s.rows.map((r) => `<tr><td class="small">${dt(r.at)}</td><td>${esc(r.title)}</td><td>${KIND[r.kind]}</td><td>${esc(r.label)}${r.note ? `<div class="small muted">${esc(r.note)}</div>` : ''}</td><td class="${r.amount < 0 ? 'neg' : ''}">${r.amount < 0 ? '−' : ''}${money(Math.abs(r.amount), r.currency)}</td></tr>`).join('')}</table>` : '<p class="muted">لا حركة على حصصك في هذا الشهر.</p>'}
-    <div class="tk"><span>دفعته في مشاركات</span><b>${money(s.totals.paid)}</b></div>
-    <div class="tk"><span>نصيبك من المصاريف</span><b>${money(s.totals.expenses)}</b></div>
-    <div class="tk"><span>نصيبك من رسوم المنصة</span><b>${money(s.totals.fees)}</b></div>
-    <div class="tk total"><span>التوزيعات المستلمة</span><b>${money(s.totals.payouts)}</b></div>
-    <p class="small muted">نصيبك من المصاريف والرسوم يُخصم من صافي البيع عند التوزيع، ولا يُخصم من محفظتك وقت قيده. لحفظه PDF: اطبع واختر «حفظ بصيغة PDF».</p>`, ['#/mine', 'العودة إلى حصصي'], pick);
+  const KIND = { join: 'مشاركة', expense: 'مصروف', fee: 'رسوم', payout: 'توزيع' };
+  const pick = `<select aria-label="الشهر" onchange="location.hash='#/print/statement/'+this.value" style="width:auto">${s.months.map((k) => `<option value="${k}" ${k === s.month ? 'selected' : ''}>${new Date(Date.UTC(+k.slice(0, 4), +k.slice(5) - 1, 15)).toLocaleDateString('ar', { month: 'long', year: 'numeric', numberingSystem: 'latn' })}</option>`).join('')}</select>`;
+  const net = s.totals.payouts - s.totals.paid;
+  const rows = s.rows.map((r) => `<tr><td><span class="doc-date">${new Date(r.at).toLocaleDateString('ar', { numberingSystem: 'latn', day: 'numeric', month: 'short' })}</span><span class="doc-k ${r.kind}">${KIND[r.kind]}</span> ${esc(r.label)}<small>${esc(r.title)}${r.note ? `، ${esc(r.note)}` : ''}</small></td>${docAmt(r.amount, rate)}</tr>`).join('');
+  const sums = `<section class="doc-sums">${[['دفعته في مشاركات', -s.totals.paid], ['نصيبك من المصاريف', -s.totals.expenses], ['نصيبك من رسوم المنصة', -s.totals.fees], ['التوزيعات المستلمة', s.totals.payouts]].map(([t, v]) => `<div><span>${t}</span><b class="num ${v < 0 ? 'neg' : ''}">${v < 0 ? '(' : ''}${docSyp(v, rate)}${v < 0 ? ')' : ''} <small>ل.س</small></b><em class="num" dir="ltr">$ ${docUsd(v)}</em></div>`).join('')}</section>`;
+  return doc({ kind: 'كشف حساب الحصص', no: `ST-${s.month}`, issued: `عن شهر ${mName}`, rate,
+    hero: { label: 'صافي حركة الشهر في محفظتك (التوزيعات ناقص المشاركات)', amount: net },
+    meta: [['المشارك', esc(s.name)], ['الفترة', `من 1 إلى آخر ${mName}`], ['عدد الحركات', `<span class="num">${s.rows.length}</span>`], ['تاريخ الإصدار', docDate(Date.now())]],
+    body: sums + (s.rows.length ? docTable(rows, rate, 'الحركة') : '<p class="doc-note">لا حركة على حصصك في هذا الشهر.</p>')
+      + '<p class="doc-note">نصيبك من المصاريف ورسوم المنصة يُقيَّد عند وقوعه للعلم، ويُخصم من صافي البيع عند التوزيع، لا من محفظتك وقت قيده.</p>',
+    back: ['#/mine', 'العودة إلى حصصي'], tools: pick });
 };
 V.printOrder = async (id) => {
   const o = await api('GET', `/api/feed/orders/${id}`);
@@ -1733,7 +1764,7 @@ document.addEventListener('input', (e) => {
 
 // الجداول على الجوال: كل صف بطاقة، وكل خانة سطر «العنوان: القيمة» مأخوذ من رأس الجدول
 function cardTables() {
-  for (const t of app.querySelectorAll('table')) {
+  for (const t of app.querySelectorAll('table:not(.doc-lines)')) { // جداول المستندات المالية تبقى جداول
     const heads = [...(t.querySelector('tr')?.querySelectorAll('th') || [])].map((th) => th.textContent.trim());
     if (!heads.length) continue;
     t.classList.add('tcards');
