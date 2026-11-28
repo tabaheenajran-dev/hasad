@@ -58,6 +58,12 @@ BLOCK
   echo "نسخة من الإعداد القديم: $BAK"
 fi
 
-docker exec "$WEB" caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile || docker restart "$WEB"
+# إن كان الملف مربوطًا بالحاوية كملف واحد وتغيّر على الخادم بعد تشغيلها، لا تراه الحاوية حتى تُعاد تشغيلها
+if docker exec "$WEB" grep -q "$DOMAIN" /etc/caddy/Caddyfile; then
+  docker exec "$WEB" caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile || docker restart "$WEB"
+else
+  echo "خادم الويب لا يرى الإعداد الجديد بعد، يُعاد تشغيله (ثوانٍ)."
+  docker restart "$WEB"
+fi
 sleep 3
 echo "تم: البيزار يعمل خلف $WEB. افتح https://$DOMAIN (الشهادة تُستخرج خلال دقيقة)."
