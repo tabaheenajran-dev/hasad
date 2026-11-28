@@ -852,7 +852,7 @@ test('طلبات الشراء: تقسيم الكمية على أكثر من با
 
 test('سعر الصرف: تحدده الإدارة، يُسجَّل كل تغيير، ويمكن إخفاؤه عن المستخدمين', async () => {
   const [acc, ops, user] = await Promise.all([login(13), login(11), login(25)]);
-  assert.equal((await api(null, 'GET', '/api/fx')).data.rate, null);                                   // لا قيمة افتراضية
+  assert.equal((await api(null, 'GET', '/api/fx')).data.rate, 13_200_00);                              // سعر تجريبي من بذور وضع التجربة؛ الوضع الحقيقي لا يُبذَر فيبدأ بلا سعر
   assert.equal((await api(user, 'POST', '/api/fx', { rate: 100_00 })).status, 403);
   assert.equal((await api(ops, 'POST', '/api/fx', { rate: 100_00 })).status, 403);                     // التشغيل لا يغيّر السعر
   assert.equal((await api(acc, 'POST', '/api/fx', { rate: 0 })).code, 'INVALID');
@@ -865,7 +865,7 @@ test('سعر الصرف: تحدده الإدارة، يُسجَّل كل تغي�
   assert.deepEqual((await api(user, 'GET', '/api/fx')).data, { rate: null, at: null, visible: false }); // مخفي عن المستخدم
   assert.equal((await api(ops, 'GET', '/api/fx')).data.rate, 120_50);                                  // والموظف يراه
   const h = (await api(ops, 'GET', '/api/admin/fx')).data;
-  assert.deepEqual(h.map((x) => x.rate), [120_50, 100_00]);
+  assert.deepEqual(h.map((x) => x.rate), [120_50, 100_00, 13_200_00]);
   assert.equal((await api(user, 'GET', '/api/admin/fx')).status, 403);
   assert.ok((await api(acc, 'POST', '/api/fx', { rate: 120_50, visible: true })).ok);
   assert.equal((await api(user, 'GET', '/api/fx')).data.rate, 120_50);

@@ -20,8 +20,13 @@ function toast(msg, err) { const t = $('#toast'); t.textContent = msg; t.classNa
 const nf = new Intl.NumberFormat('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
 const SYM = { USD: '$', SYP: 'ل.س' };
 // المقابل بالليرة حسب سعر الصرف الذي تحدده الإدارة. لا يظهر ما لم يُدخل السعر
-const fxEq = (minor, cur = 'USD') => (cur === 'USD' && minor != null && S.fx?.rate ? `<span class="fxeq num">≈ ${nf.format(Math.round((minor * S.fx.rate) / 10000))} ل.س</span>` : '');
-const money = (minor, cur = 'USD') => (minor == null ? '—' : `<span class="num">${nf.format(minor / 100)} ${SYM[cur] || esc(cur)}</span>`);
+// الأسعار تُعرض بالليرة السورية حسب سعر صرف اليوم الذي تحدده الإدارة، ومعها قيمتها بالدولار.
+// إن لم تحدد الإدارة سعرًا، أو أخفته، يظهر السعر بالدولار كما سُجّل
+const sypOn = () => !!(S.fx?.rate && S.fx.visible !== false);
+const fxEq = () => '';
+const money = (minor, cur = 'USD') => (minor == null ? '—'
+  : cur === 'USD' && sypOn() ? `<span class="num">${nf.format(Math.round((minor * S.fx.rate) / 10000))} ل.س</span><small class="usd num" dir="ltr">${nf.format(minor / 100)} $</small>`
+  : `<span class="num">${nf.format(minor / 100)} ${SYM[cur] || esc(cur)}</span>`);
 const qty = (milli, unit) => `<span class="num">${nf.format(milli / 1000)}</span> ${esc(unit)}`;
 const toMinor = (v) => Math.round(parseFloat(v) * 100);
 const dt = (ms) => new Date(ms).toLocaleString('ar', { numberingSystem: 'latn', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });

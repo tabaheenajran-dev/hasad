@@ -27,6 +27,8 @@ export function seed(db, now) {
     db.prepare('UPDATE users SET account_type=?, kind=? WHERE id=?').run(t, d.ACCOUNT_TYPES[t], id);
   const get = (id) => db.prepare('SELECT * FROM users WHERE id=?').get(id);
   const [admin, ops, wh, acc] = [10, 11, 12, 13].map(get);
+  // سعر صرف تجريبي يحدده المحاسب: تُعرض به أسعار المنصة بالليرة السورية. رقم للتجربة، وليس سعر السوق
+  d.setFxRate(db, acc, 13_200_00, now - 3 * H);
   const [khaled, yusuf, samer, firas, layla, maher] = [21, 22, 23, 24, 25, 26].map(get);
   for (const x of [khaled, yusuf, samer, firas, layla, maher]) d.topUpDemo(db, x.id, 'USD', 15_000_00, 'seed', now - 30 * DAY);
 
