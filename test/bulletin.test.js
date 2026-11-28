@@ -21,7 +21,7 @@ test('النشرة: يقرؤها الزائر، وفيها أصناف محمد �
   const b = (await api(null, 'GET', '/api/bulletin')).data;
   const names = b.markets.flatMap((m) => m.items.map((i) => i.name));
   for (const n of ['تبن', 'ذرة صفراء', 'سمسم', 'جلبان', 'علف كبسة', 'خروف عواس']) assert.ok(names.includes(n), n);
-  const feed = b.markets.find((m) => m.name === 'مركز منبج للأعلاف والحبوب');
+  const feed = b.markets.find((m) => m.name === 'مركز الأعلاف والحبوب');
   const tbn = feed.items.find((i) => i.name === 'تبن');
   assert.deepEqual([tbn.unit, tbn.price, tbn.prev_price, tbn.change_bps], ['طن', 1_850_000, 1_800_000, 278]); // +2.78%
   assert.ok(feed.index > 100 && feed.change_bps > 0);
