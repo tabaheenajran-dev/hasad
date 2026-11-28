@@ -563,3 +563,6 @@ body.site .bzc-fab{bottom:24px}
 .plan{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 0;border-top:1px solid var(--line)}.plan.paused{opacity:.75}
 .plan-new{display:flex;gap:10px;align-items:end;flex-wrap:wrap;border-top:1px solid var(--line);padding-top:12px}.plan-new label{flex:1;min-width:130px}
 .steps.compact{margin:6px 0 14px;padding:10px 0 4px;border-block:1px solid var(--line)}
+/* المتوقع والمحقق في صفحة الفرصة */
+.pl .pl-t{width:100%;margin:10px 0 0}.pl .pl-t .dm{min-width:120px}
+.pl-res{gap:14px;margin-top:10px;flex-wrap:wrap}
