@@ -61,7 +61,9 @@ docker compose ps
 say "النسخ الاحتياطي اليومي (3:15 فجرًا)"
 COMPOSE_DIR=$(pwd)
 CRON="15 3 * * * cd $COMPOSE_DIR && docker compose exec -T app node server/backup.js >> /var/log/hasad-backup.log 2>&1"
-( crontab -l 2>/dev/null | grep -v 'server/backup.js' ; echo "$CRON" ) | crontab -
+if ! command -v crontab >/dev/null 2>&1; then apt-get update -qq && apt-get install -y -qq cron && systemctl enable --now cron; fi
+( crontab -l 2>/dev/null | grep -v 'server/backup.js' || true ; echo "$CRON" ) | crontab -
+crontab -l | grep -q 'server/backup.js' && echo "مجدول: كل يوم 3:15 فجرًا"
 
 say "تم"
 echo "افتح: https://$DOMAIN"
