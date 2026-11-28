@@ -1,4 +1,4 @@
-// خادم حصاد البلد: واجهة برمجية + ملفات الواجهة. الوقت والترتيب والصلاحيات كلها من الخادم.
+// خادم البيزار: واجهة برمجية + ملفات الواجهة. الوقت والترتيب والصلاحيات كلها من الخادم.
 import http from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { existsSync, mkdirSync, createWriteStream, createReadStream, statSync, unlinkSync } from 'node:fs';
@@ -378,5 +378,5 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const app = createApp(db);
   setInterval(() => { try { const n = Date.now(); d.closeDueAuctions(db, n); d.cancelUnfundedPastDeadline(db, n); } catch (e) { console.error(e); } }, 5000).unref();
   const port = +(process.env.PORT || 3000);
-  app.listen(port, () => console.log(`حصاد البلد (${live ? 'الوضع الحقيقي' : 'وضع تجريبي'}) يعمل على المنفذ ${port}`));
+  app.listen(port, () => console.log(`البيزار (${live ? 'الوضع الحقيقي' : 'وضع تجريبي'}) يعمل على المنفذ ${port}`));
 }

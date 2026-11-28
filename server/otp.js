@@ -61,7 +61,7 @@ export function makeCodeSender({ env = process.env, fetchImpl = fetch, log = con
     if (!r.ok) throw new Error(`whatsapp_otp_${r.status}`);
   }
   async function viaSmsGateway(to, code) {
-    const text = `رمز حصاد البلد: ${code}\nصالح 10 دقائق. لا تعطه لأحد.`;
+    const text = `رمز البيزار: ${code}\nصالح 10 دقائق. لا تعطه لأحد.`;
     const body = { [env.SMS_FIELD_TO || 'to']: to, [env.SMS_FIELD_TEXT || 'text']: text, sender: env.SMS_SENDER || 'Hasad' };
     const r = await fetchImpl(smsUrl, { method: 'POST', headers: { 'content-type': 'application/json', ...(env.SMS_TOKEN ? { authorization: 'Bearer ' + env.SMS_TOKEN } : {}) }, body: JSON.stringify(body) });
     if (!r.ok) throw new Error('sms_http_' + r.status);

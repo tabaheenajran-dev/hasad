@@ -450,7 +450,7 @@ function branchGuard(db, actor, centerId) {
   // مخزون لم يُسنَد إلى فرع بعد (تاجر فتحه للتو) يبقى متاحًا حتى تسنده الإدارة العامة
   need(c && (c.branch_id == null || c.branch_id === actor.branch_id), 'FORBIDDEN', 'هذا المركز يتبع فرعًا آخر.', 403);
 }
-// ───────── النقل: حصاد البلد وسيط ينقل من قرية البائع إلى المركز، ومن المركز إلى قرية المشتري ─────────
+// ───────── النقل: البيزار وسيط ينقل من قرية البائع إلى المركز، ومن المركز إلى قرية المشتري ─────────
 // أساس الأجرة تختاره الإدارة: off بلا نقل، village بالوحدة لكل قرية، km بالكيلومتر للنقلة، trip مبلغ ثابت للنقلة
 export const TRANSPORT_MODES = ['off', 'village', 'km', 'trip'];
 export const transportSettings = (db) => ({ mode: one(db, "SELECT value FROM settings WHERE key='transport_mode'")?.value ?? 'off', rate_km: Number(one(db, "SELECT value FROM settings WHERE key='transport_rate_km'")?.value ?? 0) });
@@ -1426,7 +1426,7 @@ export function notify(db, userId, title, body, link, now) {
   run(db, 'INSERT INTO notifications (user_id,title,body,link,created_at) VALUES (?,?,?,?,?)', userId, title, body ?? null, link ?? null, now);
   // خارج التطبيق: رسالة نصية لمن وافق عليها. تُسجَّل في صندوق الصادر، ويرسلها مزوّد الرسائل عند ربطه
   const u = one(db, 'SELECT phone, notify_sms FROM users WHERE id=?', userId);
-  if (u?.phone && u.notify_sms) run(db, "INSERT INTO outbox (user_id,channel,dest,text,created_at) VALUES (?, 'sms', ?,?,?)", userId, u.phone, `حصاد البلد: ${title}${body ? `. ${body}` : ''}`.slice(0, 300), now);
+  if (u?.phone && u.notify_sms) run(db, "INSERT INTO outbox (user_id,channel,dest,text,created_at) VALUES (?, 'sms', ?,?,?)", userId, u.phone, `البيزار: ${title}${body ? `. ${body}` : ''}`.slice(0, 300), now);
 }
 export function setNotifySms(db, user, on, now) { requireUser(user); run(db, 'UPDATE users SET notify_sms=? WHERE id=?', on ? 1 : 0, user.id); audit(db, user, 'user.notify_sms', 'user', user.id, { on: !!on }, now); }
 export function outboxStats(db, actor) {

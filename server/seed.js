@@ -39,7 +39,7 @@ export function seed(db, now) {
     description: 'دفعة شعير موزونة ومفحوصة في مركز التجميع، تُخزَّن ثم تُباع بالمزاد.',
     quantity_milli: 10_000, unit: 'طن', location: 'مركز التجميع — المستودع ١', currency: 'USD',
     asset_cost: 2_000_00, est_expenses: 100_00, est_sale: 2_300_00, shares_total: 20, share_price: 105_00, fee_bps: 200,
-    manager: 'مركز تشغيل حصاد البلد', sale_method: 'مزاد علني في سوق المنصة',
+    manager: 'مركز تشغيل البيزار', sale_method: 'مزاد علني في سوق المنصة',
     distribution_rule: 'يوزَّع صافي الحصيلة بعد المصاريف الفعلية ورسوم المنصة ٢٪ بنسبة عدد الحصص.',
     if_not_funded: 'إذا لم يكتمل التمويل قبل الموعد تُعاد المبالغ كاملة.', funding_deadline: t + 3 * DAY,
   }, t);
@@ -68,7 +68,7 @@ export function seed(db, now) {
   const barley = mkOpp({ asset_code: 'SH-2611-03', kind: 'grain', title: 'دفعة الشعير الموسمية', asset_title: 'شعير موسمي دفعة SH-2611-03',
     description: 'شراء الدفعة ووزنها وتخزينها، ثم بيعها بالجملة.', quantity_milli: 20_000, unit: 'طن', location: 'مستودع التجميع',
     asset_cost: 6_000_00, est_expenses: 200_00, shares_total: 100, share_price: 60_00,
-    manager: 'مركز تشغيل حصاد البلد', sale_method: 'مزاد بالطن أو بيع بالجملة عبر سوق المنصة', funding_deadline: now + 3 * DAY }, now - 6 * H);
+    manager: 'مركز تشغيل البيزار', sale_method: 'مزاد بالطن أو بيع بالجملة عبر سوق المنصة', funding_deadline: now + 3 * DAY }, now - 6 * H);
   for (const [x, n] of [[khaled, 40], [yusuf, 30], [firas, 20]]) d.confirmReservation(db, x, d.reserveShares(db, x, barley, n, k(`s${x.id}`), now - 5 * H).id, now - 5 * H);
 
   // مزادات مفتوحة: عيّنات النموذج السابق الثلاث ومعها مزادان إضافيان

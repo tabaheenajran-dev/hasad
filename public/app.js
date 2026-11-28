@@ -1,4 +1,4 @@
-// واجهة حصاد البلد. العرض فقط هنا؛ كل الحسابات الملزمة والوقت والصلاحيات على الخادم.
+// واجهة البيزار. العرض فقط هنا؛ كل الحسابات الملزمة والوقت والصلاحيات على الخادم.
 const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -133,7 +133,7 @@ function chrome() {
   const TABS5 = [['#/', 'الرئيسية', 'home'], ['#/auctions', 'السوق', 'gavel'], ['#/livestock', 'المواشي', 'sheep'], ['#/oil', 'الزيت', 'oil'], ['#/urgent', 'مستعجل', 'truck'], ['#/more', 'المزيد', 'board']];
   const inTabs = TABS5.slice(0, -1).some(([href]) => on(href));
   $('#tabbar').innerHTML = TABS5.map(([href, t, i]) => `<a class="${href === '#/more' ? (inTabs ? '' : 'on') : on(href)}" href="${href}">${glyph(i)}<span>${t}</span></a>`).join('');
-  $('#crumb').textContent = groups.flatMap(([, l]) => l).find(([href]) => on(href))?.[1] || 'حصاد البلد';
+  $('#crumb').textContent = groups.flatMap(([, l]) => l).find(([href]) => on(href))?.[1] || 'البيزار';
   const usd = S.wallets.find((w) => w.currency === 'USD')?.balance ?? 0;
   $('#who').innerHTML = `${S.fx?.rate ? `<span class="fxchip" title="سعر الصرف الذي حددته الإدارة">الدولار <b class="num">${nf.format(S.fx.rate / 100)}</b> ل.س</span>` : ''}${S.me ? '' : '<a class="btn sm" href="#/register">سجّل حسابًا</a>'}${S.me ? `<a class="bell" href="#/notifications" aria-label="الإشعارات${S.unread ? `، ${S.unread} جديدة` : ''}"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20a2 2 0 0 0 4 0"/></svg>${S.unread ? `<b class="num">${S.unread}</b>` : ''}</a>` : ''}${S.me ? `<span class="muted wl">رصيد تجريبي</span><span class="wallet">${money(usd)}</span>` : ''}
     <select id="userSel" aria-label="تبديل المستخدم التجريبي"><option value="">زائر</option>
@@ -218,11 +218,11 @@ function ticker() {
 }
 setInterval(async () => { try { S.bul = await api('GET', '/api/bulletin'); ticker(); } catch {} }, 5 * 60 * 1000); // يتحدث كل 5 دقائق
 const mName = (m) => (m.governorate ? `${m.name}، ${m.governorate}` : m.name); // اسم السوق مع محافظته
-const bulShare = (m) => `نشرة أسعار ${mName(m)}\n${S.bul?.updated_at ? dt(S.bul.updated_at) : ''}\n${[['livestock', 'المواشي'], ['feed', 'الأعلاف'], ['grain', 'الحبوب'], ['oil', 'زيت الزيتون'], ['other', 'أخرى']].map(([k, t]) => { const xs = m.items.filter((i) => i.category === k); return xs.length ? `\n${t}\n${xs.map((i) => `${i.name} (${i.unit}): ${nf.format(i.price)} ل.س${i.change_bps ? ` ${i.change_bps > 0 ? '▲' : '▼'} ${Math.abs(i.change_bps / 100).toFixed(2)}%` : ''}`).join('\n')}` : ''; }).join('\n')}\n\nحصاد البلد`;
+const bulShare = (m) => `نشرة أسعار ${mName(m)}\n${S.bul?.updated_at ? dt(S.bul.updated_at) : ''}\n${[['livestock', 'المواشي'], ['feed', 'الأعلاف'], ['grain', 'الحبوب'], ['oil', 'زيت الزيتون'], ['other', 'أخرى']].map(([k, t]) => { const xs = m.items.filter((i) => i.category === k); return xs.length ? `\n${t}\n${xs.map((i) => `${i.name} (${i.unit}): ${nf.format(i.price)} ل.س${i.change_bps ? ` ${i.change_bps > 0 ? '▲' : '▼'} ${Math.abs(i.change_bps / 100).toFixed(2)}%` : ''}`).join('\n')}` : ''; }).join('\n')}\n\nالبيزار`;
 V.prices = async () => {
   const b = S.bul = await api('GET', '/api/bulletin');
   const ms = b.markets.filter((m) => m.items.length);
-  if (!ms.length) return `<div><h1 class="title">نشرة الأسعار</h1></div><div class="card empty">لم تُنشر أسعار بعد. تضعها إدارة حصاد البلد كل يوم.${can('admin', 'ops') ? ' <a href="#/admin" data-act="admTab" data-id="bulletin">أضف أول سوق</a>' : ''}</div>`;
+  if (!ms.length) return `<div><h1 class="title">نشرة الأسعار</h1></div><div class="card empty">لم تُنشر أسعار بعد. تضعها إدارة البيزار كل يوم.${can('admin', 'ops') ? ' <a href="#/admin" data-act="admTab" data-id="bulletin">أضف أول سوق</a>' : ''}</div>`;
   const govs = [...new Set(ms.map((x) => x.governorate).filter(Boolean))], gov = govs.includes(S.bulGov) ? S.bulGov : 'all';
   const inGov = ms.filter((x) => gov === 'all' || x.governorate === gov);
   const m = inGov.find((x) => x.id === S.bulMarket) || inGov[0], cat = S.bulCat || 'all';
@@ -245,7 +245,7 @@ V.prices = async () => {
     ${seg}${secs}
     ${cmp.length > 1 ? `<section class="sec"><h2>${esc(h.name)} في الأسواق</h2><div class="card plist">${cmp.map((c) => `<div class="pr"><div class="pn"><b>${esc(c.m.name)}</b><small>لكل ${esc(c.i.unit)}</small></div><div class="ps">${spark(c.i.series, 84, 30, sparkColor(c.i.change_bps))}</div><div class="pv"><b><span class="num">${nf.format(c.i.price)}</span> ل.س</b>${chg(c.i.change_bps)}</div></div>`).join('')}</div></section>` : ''}
     <div class="row">${typeof waBtn === 'function' ? waBtn(`https://wa.me/?text=${encodeURIComponent(bulShare(m))}`, 'أرسل النشرة على واتساب', 'btn') : `<a class="btn" href="https://wa.me/?text=${encodeURIComponent(bulShare(m))}" target="_blank" rel="noopener">أرسل النشرة على واتساب</a>`}</div>
-    <p class="small muted" style="margin:0">${demo ? 'هذه أسعار تجريبية للعرض، ليست من السوق. ' : ''}الأسعار بالليرة السورية، تضعها إدارة حصاد البلد كل يوم حسب سعر الصرف. التغير محسوب عن النشرة السابقة، ومؤشر السوق يبدأ من 100. النشرة للاستئناس، والسعر يتحدد بين البائع والمشتري.</p>`;
+    <p class="small muted" style="margin:0">${demo ? 'هذه أسعار تجريبية للعرض، ليست من السوق. ' : ''}الأسعار بالليرة السورية، تضعها إدارة البيزار كل يوم حسب سعر الصرف. التغير محسوب عن النشرة السابقة، ومؤشر السوق يبدأ من 100. النشرة للاستئناس، والسعر يتحدد بين البائع والمشتري.</p>`;
 };
 
 // ───────── موقع المنصة: الصفحة التي يراها الزائر على الكمبيوتر ─────────
@@ -261,9 +261,9 @@ V.site = async () => {
     return `<a class="scard" href="#/auctions/${a.id}"><div class="row between"><span class="tag">${SITE_CAT[a.category] || ''}</span>${a.urgent ? '<span class="tag warn">مستعجل</span>' : fixed ? '<span class="tag ok">بيع مباشر</span>' : '<span class="tag info">مزاد</span>'}</div>
       <b class="st">${esc(a.title)}</b><span class="ss">${isOil(a) ? oilLine(a) + '. ' : ''}${qty(fixed ? a.remaining_milli : a.quantity_milli, a.unit)}${a.location ? `، ${esc(a.location)}` : ''}</span>
       <div class="sf"><div><span class="lbl">${fixed ? 'السعر' : a.top_amount ? 'أعلى عرض' : 'سعر البداية'} ${basisOf(a)}</span><b class="sp">${money(price, a.currency)}</b></div>${fixed ? '' : `<div><span class="lbl">يُغلق خلال</span><b>${countdown(a.ends_at)}</b></div>`}</div></a>`; };
-  const steps = [['اعرض أو اطلب', 'اعرض بضاعتك بسعر ثابت أو بالمزاد أو مستعجلًا، أو اطلب ما تحتاجه فتصلك عروض البائعين.'], ['تعتمد الإدارة العرض', 'يراجع موظف حصاد البلد العرض والصور قبل نشره، ويُبلَّغ الأقربون إن كان مستعجلًا.'],
+  const steps = [['اعرض أو اطلب', 'اعرض بضاعتك بسعر ثابت أو بالمزاد أو مستعجلًا، أو اطلب ما تحتاجه فتصلك عروض البائعين.'], ['تعتمد الإدارة العرض', 'يراجع موظف البيزار العرض والصور قبل نشره، ويُبلَّغ الأقربون إن كان مستعجلًا.'],
     ['ادفع من محفظتك', 'يُحفظ المبلغ لدى المنصة، ولا يصل للبائع قبل التسليم. عمولة المنصة معلنة قبل الدفع.'], ['استلم من المركز', 'يسلّم البائع البضاعة للمركز، فتُوزن وتُفحص، وتستلمها أو تُوصَل إلى قريتك بأجرة.']];
-  return `<header class="shead"><a class="sbrand" href="#/site"><span class="brandmark" aria-hidden="true">${ic('grain')}</span><span><b>حصاد البلد</b><small>سوق الأعلاف والحبوب والمواشي والزيت</small></span></a>
+  return `<header class="shead"><a class="sbrand" href="#/site"><span class="brandmark" aria-hidden="true">${ic('grain')}</span><span><b>البيزار</b><small>سوق الأعلاف والحبوب والمواشي والزيت</small></span></a>
     <nav class="snav" aria-label="أقسام المنصة">${[['#/auctions', 'السوق والمزادات'], ['#/livestock', 'المواشي'], ['#/oil', 'زيت الزيتون'], ['#/feed', 'مراكز العلف والحبوب'], ['#/opps', 'فرص الحصص'], ['#/requests', 'طلبات الشراء'], ['#/prices', 'نشرة الأسعار']].map(([h, t]) => `<a href="${h}">${t}</a>`).join('')}</nav>
     <div class="row">${fxOn ? `<span class="fxchip" title="سعر الصرف الذي حددته الإدارة اليوم">سعر صرف اليوم: الدولار <b class="num">${nf.format(b.fx.rate / 100)}</b> ل.س</span>` : ''}${S.me ? `<a class="btn sm" href="#/">ادخل إلى حسابك</a>` : `<a class="btn sm ghost" href="#/register">دخول</a><a class="btn sm" href="#/register">سجّل حسابًا</a>`}</div></header>
   <section class="shero"><div class="shero-in">
@@ -281,11 +281,11 @@ V.site = async () => {
     <div class="mchips">${[['all', 'الكل'], ['grain', 'حبوب'], ['feed', 'أعلاف'], ['livestock', 'مواشٍ'], ['oil', 'زيت زيتون']].map(([k, t]) => `<button type="button" class="chip ${cat === k ? 'on' : ''}" aria-pressed="${cat === k}" data-act="siteCat" data-id="${k}">${t}</button>`).join('')}</div></div>
     ${list.length ? `<div class="sgrid">${list.map(card).join('')}</div>` : '<div class="card empty">لا عروض مفتوحة في هذا القسم الآن.</div>'}
     <p style="text-align:center;margin:14px 0 0"><a class="btn ghost" href="#/auctions">افتح السوق كاملًا</a></p></section>
-  <section class="sec"><h2>كيف يتم البيع في حصاد البلد</h2><ol class="ssteps">${steps.map(([t, d], i) => `<li><span class="sn"><span class="num">${i + 1}</span></span><b>${t}</b><span>${d}</span></li>`).join('')}</ol></section>
+  <section class="sec"><h2>كيف يتم البيع في البيزار</h2><ol class="ssteps">${steps.map(([t, d], i) => `<li><span class="sn"><span class="num">${i + 1}</span></span><b>${t}</b><span>${d}</span></li>`).join('')}</ol></section>
   <section class="sfeat"><a href="#/oil" class="f-oil"><b>زيت الزيتون بالتنكة</b><span>كل عرض يحدد الزيت جديدًا أم قديمًا، ودرجته وحموضته وموسمه. بيع مباشر أو مزاد أو مستعجل، وطلب شراء يصل لمن يبيع الزيت.</span><em>تصفح الزيت</em></a>
     <a href="#/urgent" class="f-urg"><b>بيع مستعجل لأقرب المشترين</b><span>تحتاج أن تبيع اليوم؟ يصل عرضك أولًا إلى من في قريتك، ثم منطقة مركزك، ثم محافظتك.</span><em>شاهد العروض المستعجلة</em></a>
     <a href="#/feed" class="f-feed"><b>مراكز العلف والحبوب</b><span>احجز علفك من المركز وادفع عند الاستلام خلال ٤٨ ساعة. والتاجر يفتح مخزونه في المركز ويبيع منه.</span><em>اعرف أقرب مركز</em></a></section>
-  <footer class="sfoot"><div><b class="sfb">حصاد البلد</b><span>مركز حصاد البلد، منبج، ريف حلب، على الطريق الدولي.</span></div>
+  <footer class="sfoot"><div><b class="sfb">البيزار</b><span>مركز حصاد البلد، منبج، ريف حلب، على الطريق الدولي.</span></div>
     <div><b>السوق</b><a href="#/auctions">السوق والمزادات</a><a href="#/livestock">المواشي</a><a href="#/oil">زيت الزيتون</a><a href="#/prices">نشرة الأسعار</a></div>
     <div><b>حسابك</b><a href="#/register">سجّل حسابًا</a><a href="#/requests">طلبات الشراء</a><a href="#/mine">حصصي وأوامر التسليم</a><a href="#/staff">دخول الموظفين</a></div>
     <div><b>قبل أن تشتري</b><span>النشرة للاستئناس، والسعر يتحدد بين البائع والمشتري. عاين البضاعة في المركز قبل الاستلام، واعترض خلال مدة الاعتراض إن وجدت فرقًا.</span></div></footer>`;
@@ -297,7 +297,7 @@ V.home = async () => {
   if (phone.matches) { // الشاشة ١ المعتمدة
     const auc = aucs.filter((a) => a.mode !== 'fixed').sort((x, y) => x.ends_at - y.ends_at), fx = aucs.filter((a) => a.mode === 'fixed'), c0 = centers[0];
     const low = c0?.stock.filter((x) => x.bags > 0).sort((x, y) => x.price - y.price)[0];
-    return `<section class="mhero"><div class="hi"><span>${S.me ? `أهلًا ${esc(S.me.name.trim().split(' ').slice(0, 2).join(' '))}` : 'أهلًا بك في حصاد البلد'}</span><b>ماذا تريد أن تبيع أو تشتري اليوم؟</b></div>
+    return `<section class="mhero"><div class="hi"><span>${S.me ? `أهلًا ${esc(S.me.name.trim().split(' ').slice(0, 2).join(' '))}` : 'أهلًا بك في البيزار'}</span><b>ماذا تريد أن تبيع أو تشتري اليوم؟</b></div>
       <form data-form="homeSearch" class="msearch" role="search">${ic('search')}<label class="sr" for="hq">ابحث</label><input id="hq" name="q" type="search" placeholder="ابحث عن شعير، زيت زيتون، خراف عواس" autocomplete="off"></form></section>
       <div class="mtiles"><a class="p" href="#/auctions/new">${ic('gavel')}<b>بع بسرعة</b><span>بسعر ثابت أو بالمزاد</span></a><a href="#/opps">${ic('shares')}<b>فرص الحصص</b><span>شارك في دفعة أو قطيع</span></a><a href="#/requests/new">${ic('board')}<b>اطلب منتجًا</b><span>يصل إلى البائعين</span></a></div>
       <div class="mchips">${[['all', 'الكل'], ['grain', 'حبوب'], ['feed', 'أعلاف'], ['oil', 'زيت زيتون'], ['livestock', 'مواشٍ'], ['auction', 'مزادات']].map(([k, t], i) => `<button type="button" class="chip ${i ? '' : 'on'}" data-act="homeCat" data-id="${k}">${t}</button>`).join('')}</div>
@@ -306,7 +306,7 @@ V.home = async () => {
       ${c0 ? `<section class="msec"><div class="mh"><h2>أقرب مركز علف وحبوب</h2><a href="#/feed">كل المراكز</a></div><a class="mcenter" href="#/feed"><div><b>${esc(c0.name)}</b><span>${esc(c0.location || '')}${c0.hours ? `. ${esc(c0.hours)}` : ''}</span></div>${low ? `<div class="pr"><span>${esc(low.product)}</span><b class="num">${money(low.price, low.currency)}</b></div>` : ''}</a></section>` : ''}
       <p class="mnote">وضع تجريبي: الأسعار والأرصدة أرقام للتجربة، وليست أسعار سوق.</p>`;
   }
-  return `<div><section class="hero"><h1>حصاد البلد</h1><p>سوق الحبوب والأعلاف والأغنام في منطقتك. بع بالمزاد، شارك بحصة، أو اطلب توريدًا من مركز التجميع.</p></section>
+  return `<div><section class="hero"><h1>البيزار</h1><p>سوق الحبوب والأعلاف والأغنام في منطقتك. بع بالمزاد، شارك بحصة، أو اطلب توريدًا من مركز التجميع.</p></section>
     <div class="actions">
       <a class="action" href="#/auctions/new"><span class="mark">${ic('gavel')}</span><b>بع بسرعة</b><span>بمزاد أو بسعر ثابت، من جوالك</span></a>
       <a class="action" href="#/opps"><span class="mark sheep">${ic('shares')}</span><b>استكشف فرص الحصص</b><span>شارك في دفعة حبوب أو قطيع أغنام</span></a>
@@ -316,7 +316,7 @@ V.home = async () => {
     <section class="sec"><div class="head"><h2>مزادات تُغلق قريبًا</h2><a href="#/auctions">كل السوق</a></div>${ledger(aucs.filter((a) => a.mode !== 'fixed').slice(0, 4), 'لا مزادات مفتوحة الآن. اطرح سلعتك لتكون الأول.')}</section>
     <section class="sec"><div class="head"><h2>بيع مباشر بسعر ثابت</h2><a href="#/auctions">كل العروض</a></div>${ledger(aucs.filter((a) => a.mode === 'fixed').slice(0, 4), 'لا عروض بسعر ثابت الآن.')}</section>
     <section class="sec"><div class="head"><h2>فرص الحصص المفتوحة</h2><a href="#/opps">كل الفرص</a></div><div class="grid g3">${open.slice(0, 3).map(oppCard).join('') || '<div class="card empty">لا فرص مفتوحة الآن.</div>'}</div></section>
-    <section class="sec"><div class="head"><h2>مراكز بيع العلف والحبوب</h2><a href="#/feed">كل الأصناف والأسعار</a></div><div class="ledger">${centers.map((c) => { const low = c.stock.filter((x) => x.bags > 0).sort((x, y) => x.price - y.price)[0]; return `<a class="lrow" href="#/feed">${mark(c.stock.length && c.stock.every((x) => x.category === 'grain') ? 'grain' : 'feed')}<div><h3>${esc(c.name)}</h3><div class="sub">${c.owner_name ? `تاجر مستقل، ${[...new Set(c.stock.map((x) => (x.category === 'grain' ? 'حبوب' : 'علف')))].join(' و')}` : `حصاد البلد، ${[...new Set(c.stock.map((x) => (x.category === 'grain' ? 'حبوب' : 'علف')))].join(' و')}`}</div></div>
+    <section class="sec"><div class="head"><h2>مراكز بيع العلف والحبوب</h2><a href="#/feed">كل الأصناف والأسعار</a></div><div class="ledger">${centers.map((c) => { const low = c.stock.filter((x) => x.bags > 0).sort((x, y) => x.price - y.price)[0]; return `<a class="lrow" href="#/feed">${mark(c.stock.length && c.stock.every((x) => x.category === 'grain') ? 'grain' : 'feed')}<div><h3>${esc(c.name)}</h3><div class="sub">${c.owner_name ? `تاجر مستقل، ${[...new Set(c.stock.map((x) => (x.category === 'grain' ? 'حبوب' : 'علف')))].join(' و')}` : `البيزار، ${[...new Set(c.stock.map((x) => (x.category === 'grain' ? 'حبوب' : 'علف')))].join(' و')}`}</div></div>
       <div><span class="lbl">${low ? `${esc(low.product)}، ${low.unit === 'ton' ? 'بالطن' : `كيس ${low.bag_kg} كغ`}` : 'المخزون'}</span><span class="val">${low ? money(low.price, low.currency) : '—'}</span></div><div class="time"><span class="lbl">أوقات العمل</span><span class="small">${esc(c.hours || '—')}</span></div><span class="go btn sm ghost">الأصناف</span></a>`; }).join('') || '<div class="empty">لا مراكز بعد.</div>'}</div></section>
     <p class="small muted">أول مرة هنا؟ <a href="#/scenario">تابع شحنة شعير من الطلب حتى التسوية</a>.</p>`;
 };
@@ -389,7 +389,7 @@ V.oilNew = async () => {
     <label>${fixed ? 'مدة العرض' : 'مدة المزاد'}<select name="hours">${fixed ? '<option value="72">٣ أيام</option><option value="168" selected>أسبوع</option><option value="336">أسبوعان</option>' : '<option value="2">ساعتان</option><option value="6">٦ ساعات</option><option value="24" selected>٢٤ ساعة</option>'}</select></label>
     <label>مكان الزيت الآن، للمعاينة<input name="location" required placeholder="مثال: المعصرة، أو مستودعي في القرية"></label>
     <label>مركز التسليم<select name="center_id" required>${dcs.map((c) => `<option value="${c.id}">${esc(c.name)}</option>`).join('')}</select><span class="small muted">تسلّم زيتك للمركز، ومنه يستلم المشتري.</span></label>
-    ${tr.mode !== 'off' && tr.villages.length ? `<label>نقل الزيت إلى المركز<select name="origin_village_id"><option value="">أسلّمه بنفسي في المركز</option>${tr.villages.map((v) => `<option value="${v.id}">تنقله حصاد البلد من ${esc(v.name)}، ${esc(v.center)}</option>`).join('')}</select><span class="small muted">أجرة النقل تُخصم من ثمن بيعك.</span></label>` : ''}
+    ${tr.mode !== 'off' && tr.villages.length ? `<label>نقل الزيت إلى المركز<select name="origin_village_id"><option value="">أسلّمه بنفسي في المركز</option>${tr.villages.map((v) => `<option value="${v.id}">تنقله البيزار من ${esc(v.name)}، ${esc(v.center)}</option>`).join('')}</select><span class="small muted">أجرة النقل تُخصم من ثمن بيعك.</span></label>` : ''}
     <label class="full row" style="gap:8px"><input type="checkbox" name="urgent" style="width:22px;height:22px"> <span><b>بيع مستعجل</b>: يُبلَّغ المشترون في منطقتك فور اعتماد العرض، ويظهر أول السوق.</span></label>
     <label>موعد المعاينة والتذوق<input name="inspection_at" required placeholder="مثال: يوميًا بعد العصر"></label>
     <p class="full small muted">${feeNote(fee)}</p>
@@ -421,7 +421,7 @@ V.livestockNew = async () => {
     <label>${fixed ? 'مدة العرض' : 'مدة المزاد'}<select name="hours">${fixed ? '<option value="72">٣ أيام</option><option value="168" selected>أسبوع</option><option value="336">أسبوعان</option>' : '<option value="2">ساعتان</option><option value="6">٦ ساعات</option><option value="24" selected>٢٤ ساعة</option>'}</select></label>
     <label>مكان المواشي الآن، للمعاينة<input name="location" required></label>
     <label>مركز التسليم<select name="center_id" required>${dcs.map((c) => `<option value="${c.id}">${esc(c.name)}</option>`).join('')}</select><span class="small muted">تسلّم بضاعتك للمركز، ومنه يستلم المشتري.</span></label>
-    ${tr.mode !== 'off' && tr.villages.length ? `<label>نقل بضاعتي إلى المركز<select name="origin_village_id"><option value="">أسلّمها بنفسي في المركز</option>${tr.villages.map((v) => `<option value="${v.id}">تنقلها حصاد البلد من ${esc(v.name)}، ${esc(v.center)}</option>`).join('')}</select><span class="small muted">أجرة النقل تُخصم من ثمن بيعك. القرية يجب أن تتبع مركز التسليم المختار.</span></label>` : ''}
+    ${tr.mode !== 'off' && tr.villages.length ? `<label>نقل بضاعتي إلى المركز<select name="origin_village_id"><option value="">أسلّمها بنفسي في المركز</option>${tr.villages.map((v) => `<option value="${v.id}">تنقلها البيزار من ${esc(v.name)}، ${esc(v.center)}</option>`).join('')}</select><span class="small muted">أجرة النقل تُخصم من ثمن بيعك. القرية يجب أن تتبع مركز التسليم المختار.</span></label>` : ''}
     <label class="full row" style="gap:8px"><input type="checkbox" name="urgent" style="width:22px;height:22px"> <span><b>بيع مستعجل</b>: يُبلَّغ أقرب الجزارين والتجار في منطقتك فور اعتماد العرض، ويظهر أول السوق.</span></label>
     <label>موعد المعاينة<input name="inspection_at" required placeholder="مثال: يوميًا بعد العصر"></label>
     <label class="full">الحالة الصحية والتحصين (اختياري)<input name="health_note" maxlength="200" placeholder="مثال: محصّنة، بطاقة بيطرية عند المعاينة"></label>
@@ -451,7 +451,7 @@ V.auctionNew = async () => {
     <label>${fixed ? 'مدة العرض' : 'مدة المزاد'}<select name="hours">${fixed ? '<option value="72">٣ أيام</option><option value="168" selected>أسبوع</option><option value="336">أسبوعان</option>' : '<option value="2">ساعتان</option><option value="6">٦ ساعات</option><option value="24" selected>٢٤ ساعة</option>'}</select></label>
     <label>مكان البضاعة الآن، للمعاينة<input name="location" required></label>
     <label>مركز التسليم<select name="center_id" required>${dcs.map((c) => `<option value="${c.id}">${esc(c.name)}</option>`).join('')}</select><span class="small muted">تسلّم بضاعتك للمركز، ومنه يستلم المشتري.</span></label>
-    ${tr.mode !== 'off' && tr.villages.length ? `<label>نقل بضاعتي إلى المركز<select name="origin_village_id"><option value="">أسلّمها بنفسي في المركز</option>${tr.villages.map((v) => `<option value="${v.id}">تنقلها حصاد البلد من ${esc(v.name)}، ${esc(v.center)}</option>`).join('')}</select><span class="small muted">أجرة النقل تُخصم من ثمن بيعك. القرية يجب أن تتبع مركز التسليم المختار.</span></label>` : ''}
+    ${tr.mode !== 'off' && tr.villages.length ? `<label>نقل بضاعتي إلى المركز<select name="origin_village_id"><option value="">أسلّمها بنفسي في المركز</option>${tr.villages.map((v) => `<option value="${v.id}">تنقلها البيزار من ${esc(v.name)}، ${esc(v.center)}</option>`).join('')}</select><span class="small muted">أجرة النقل تُخصم من ثمن بيعك. القرية يجب أن تتبع مركز التسليم المختار.</span></label>` : ''}
     <label class="full row" style="gap:8px"><input type="checkbox" name="urgent" style="width:22px;height:22px"> <span><b>بيع مستعجل</b>: يُبلَّغ أقرب الجزارين والتجار في منطقتك فور اعتماد العرض، ويظهر أول السوق.</span></label>
     <label>موعد المعاينة<input name="inspection_at" required placeholder="مثال: الاستلام غدًا ٨ صباحًا"></label>
     <p class="full small muted">${feeNote(fee)} بعد إرسال العرض ارفع الصور والفيديو من صفحته.</p>
@@ -463,7 +463,7 @@ V.auction = async (id) => {
   const [a, tr, media] = await Promise.all([api('GET', `/api/auctions/${id}`), api('GET', '/api/transport'), api('GET', `/api/auctions/${id}/media`).catch(() => [])]);
   const vmax = (await api('GET', '/api/media/settings').catch(() => ({ video_max_s: 60 }))).video_max_s;
   const near = a.urgent && S.me && (S.me.id === a.seller_id || isStaff()) ? await api('GET', `/api/auctions/${id}/nearby`).catch(() => []) : [];
-  const waN = (r) => { let p = String(r.phone || '').replace(/\D/g, ''); if (p.startsWith('00')) p = p.slice(2); else if (p.startsWith('0')) p = '963' + p.slice(1); return p ? `https://wa.me/${p}?text=${encodeURIComponent(`مرحبًا ${r.name}، معك إدارة حصاد البلد. عندنا بيع مستعجل: ${a.title}.`)}` : ''; };
+  const waN = (r) => { let p = String(r.phone || '').replace(/\D/g, ''); if (p.startsWith('00')) p = p.slice(2); else if (p.startsWith('0')) p = '963' + p.slice(1); return p ? `https://wa.me/${p}?text=${encodeURIComponent(`مرحبًا ${r.name}، معك إدارة البيزار. عندنا بيع مستعجل: ${a.title}.`)}` : ''; };
   const nearCard = a.urgent && near.length ? `<div class="card"><div class="row between"><h2 style="margin:0">الأقرب إلى هذا البيع المستعجل</h2><span class="small muted">${near.filter((n) => n.notified).length} أُبلغوا، ${near.filter((n) => n.opened).length} فتحوا العرض</span></div><p class="small muted" style="margin:4px 0 8px">الترتيب بالمنطقة المسجلة: القرية، ثم قرى المركز، ثم المحافظة. ${a.status === 'pending' ? 'يُبلَّغون عند اعتماد العرض.' : ''}</p><div class="scroll"><table><tr><th>الاسم</th><th>النوع</th><th>المكان</th><th>القرب</th><th></th></tr>${near.map((n) => `<tr><td><b>${esc(n.name)}</b></td><td>${TYPES[n.account_type]?.[0] || ''}</td><td>${esc([n.village, n.governorate].filter(Boolean).join('، ') || 'لم يحدد')}</td><td>${n.tier <= 3 ? `<span class="tag ok">${n.tier_label}</span>` : `<span class="small muted">${n.tier_label}</span>`}</td><td>${n.opened ? '<span class="tag ok">فتح العرض</span> ' : n.notified ? '<span class="small muted">أُبلغ</span> ' : ''}${waN(n) ? `<a class="btn sm" href="${waN(n)}" target="_blank" rel="noopener">واتساب</a>` : ''}</td></tr>`).join('')}</table></div></div>` : '';
   const canMedia = S.me && (S.me.id === a.seller_id || can('admin', 'ops')) && a.status !== 'cancelled';
   const gallery = media.length || canMedia ? `<div class="card"><h2 style="margin-bottom:10px">صور وفيديو البضاعة</h2>
@@ -510,7 +510,7 @@ V.auction = async (id) => {
       <div class="tk"><span>عدد العروض</span><b class="num">${a.bid_count}</b></div>
       ${open && !mine ? (S.me ? `<form data-form="bid" data-id="${a.id}" data-basis="${a.price_basis}" data-qty="${a.quantity_milli}" data-cur="${esc(a.currency)}" data-unit="${esc(a.unit)}" style="margin-top:10px">
         <label>عرضك ${basisOf(a)}، وأقل عرض مقبول ${money(a.next_minimum, a.currency)}<input name="amount" type="number" step="0.01" min="${a.next_minimum / 100}" value="${a.next_minimum / 100}" required></label>
-        <div class="confirm" hidden></div><button class="btn wide" style="margin-top:10px">راجع المزايدة</button><p class="small muted" style="margin:8px 0 0">بدخولك المزاد يظهر اسمك ورقم جوالك لإدارة حصاد البلد، وقد تتواصل معك على واتساب بخصوصه.</p></form>` : needLogin('سجّل الدخول لتزايد')) : ''}
+        <div class="confirm" hidden></div><button class="btn wide" style="margin-top:10px">راجع المزايدة</button><p class="small muted" style="margin:8px 0 0">بدخولك المزاد يظهر اسمك ورقم جوالك لإدارة البيزار، وقد تتواصل معك على واتساب بخصوصه.</p></form>` : needLogin('سجّل الدخول لتزايد')) : ''}
       ${open && mine ? '<p class="tag info" style="margin-top:10px">هذا عرضك، ولا يمكنك المزايدة عليه</p>' : ''}
       ${a.status === 'unsold' && (mine || can('admin', 'ops')) && !a.opportunity_id ? `<form data-form="relist" data-id="${a.id}" class="row" style="margin-top:10px"><select name="hours" style="width:auto"><option value="2">ساعتان</option><option value="6">٦ ساعات</option><option value="24">٢٤ ساعة</option></select><button class="btn">أعد الطرح</button></form>` : ''}
     </div>
@@ -676,12 +676,12 @@ V.make = async () => {
 };
 
 const sheet = (title, no, body) => `<div class="row between noprint"><a href="#/feed">العودة إلى المراكز</a><button class="btn" type="button" data-act="print">اطبع</button></div>
-  <article class="sheet"><header><div><b class="sheet-brand">حصاد البلد</b><span>مركز التجميع</span></div><div><h2>${title}</h2><span class="num">رقم ${no}</span></div></header>${body}
+  <article class="sheet"><header><div><b class="sheet-brand">البيزار</b><span>مركز التجميع</span></div><div><h2>${title}</h2><span class="num">رقم ${no}</span></div></header>${body}
   <footer>وثيقة تجريبية من الوضع التجريبي، وليست مستندًا ماليًا معتمدًا.</footer></article>`;
 V.printOrder = async (id) => {
   const o = await api('GET', `/api/feed/orders/${id}`);
   return sheet('إيصال استلام', `F-${o.id}`, `<dl class="kv"><dt>المستلم</dt><dd>${esc(o.buyer)}</dd><dt>تاريخ الاستلام</dt><dd>${o.picked_at ? dt(o.picked_at) : '<span class="tag warn">لم يُستلم بعد</span>'}</dd>
-    <dt>مصدر البضاعة</dt><dd>${esc(o.center)}${o.owner_name ? `، التاجر ${esc(o.owner_name)}` : '، مخزون حصاد البلد'}</dd><dt>مكان الاستلام</dt><dd>مركز التجميع</dd></dl>
+    <dt>مصدر البضاعة</dt><dd>${esc(o.center)}${o.owner_name ? `، التاجر ${esc(o.owner_name)}` : '، مخزون البيزار'}</dd><dt>مكان الاستلام</dt><dd>مركز التجميع</dd></dl>
     <table><tr><th>الصنف</th><th>الوحدة</th><th>الكمية</th><th>سعر الوحدة</th><th>الإجمالي</th></tr>
     <tr><td><b>${esc(o.product)}</b></td><td>${packOf(o)}</td><td><span class="num">${o.bags}</span> ${unitOf(o)}</td><td>${money(o.unit_price, o.currency)}</td><td><b>${money(o.total, o.currency)}</b></td></tr></table>
     <div class="tk total"><span>المدفوع نقدًا عند الاستلام</span><b>${o.status === 'picked_up' ? money(o.total, o.currency) : '—'}</b></div>
@@ -701,7 +701,7 @@ V.printPayout = async (id) => {
 // دخول الموظفين: رقم الجوال ثم رمز لمرة واحدة
 V.staff = async () => {
   const p = S.staffPhone;
-  return `<div><h1>دخول الموظفين</h1><p class="lead">لموظفي حصاد البلد في الإدارة العامة والفروع. تدخل برقم جوالك المسجّل عند المدير، ثم برمز يصلك.</p></div>
+  return `<div><h1>دخول الموظفين</h1><p class="lead">لموظفي البيزار في الإدارة العامة والفروع. تدخل برقم جوالك المسجّل عند المدير، ثم برمز يصلك.</p></div>
   ${!p ? `<form class="card f" data-form="staffCode" style="max-width:460px"><label class="full">رقم الجوال<input name="phone" type="tel" inputmode="tel" required autocomplete="tel" placeholder="09xxxxxxxx" dir="ltr" style="text-align:right"></label>
     <div class="full"><button class="btn">أرسل رمز الدخول</button></div></form>`
   : `<form class="card f" data-form="staffLogin" style="max-width:460px"><p class="full" style="margin:0">أُرسل رمز من 6 أرقام إلى <b class="num" dir="ltr">${esc(p)}</b>. <button type="button" class="btn sm ghost" data-act="staffReset">غيّر الرقم</button></p>
@@ -934,7 +934,7 @@ V.feed = async () => {
   const staffStock = can('admin', 'ops', 'warehouse');
   const owns = (ownerId) => staffStock || (!!S.me && ownerId === S.me.id);
   const fc = S.feedCat, show = (x) => fc === 'all' || x.category === fc;
-  const center = (c) => { const rows = c.stock.filter(show); if (!rows.length && fc !== 'all' && !owns(c.owner_id)) return ''; return `<div class="card"><div class="row between"><span class="row">${mark(c.stock.every((x) => x.category === 'grain') && c.stock.length ? 'grain' : 'feed')}<span><h3>${esc(c.name)}</h3><span class="muted small">${c.owner_name ? `مخزون التاجر ${esc(c.owner_name)}، يُستلم من مركز التجميع` : `${esc(c.location)}، مخزون حصاد البلد`}</span></span></span><span class="tag info">${esc(c.hours || '')}</span></div>
+  const center = (c) => { const rows = c.stock.filter(show); if (!rows.length && fc !== 'all' && !owns(c.owner_id)) return ''; return `<div class="card"><div class="row between"><span class="row">${mark(c.stock.every((x) => x.category === 'grain') && c.stock.length ? 'grain' : 'feed')}<span><h3>${esc(c.name)}</h3><span class="muted small">${c.owner_name ? `مخزون التاجر ${esc(c.owner_name)}، يُستلم من مركز التجميع` : `${esc(c.location)}، مخزون البيزار`}</span></span></span><span class="tag info">${esc(c.hours || '')}</span></div>
     <div class="scroll" style="margin-top:10px"><table><tr><th>الصنف</th><th>القسم</th><th>الوحدة</th><th>السعر</th><th>المتاح</th><th>احجز للاستلام من مركز التجميع</th></tr>
     ${rows.map((x) => `<tr><td><b>${esc(x.product)}</b></td><td><span class="tag ${x.category === 'grain' ? 'ok' : 'warn'}">${x.category === 'grain' ? 'حبوب' : 'علف'}</span></td><td>${packOf(x)}</td><td><b>${money(x.price, x.currency)}</b> <span class="small muted">لل${unitOf(x)}</span></td>
       <td>${x.bags > 0 ? `<span class="num">${nf.format(x.bags)}</span> ${unitOf(x)}${x.bags <= 10 ? ' <span class="tag warn">كمية قليلة</span>' : ''}` : '<span class="tag done">نفد</span>'}${owns(c.owner_id) && x.reserved ? `<div class="small muted">محجوز <span class="num">${x.reserved}</span></div>` : ''}</td>
@@ -945,7 +945,7 @@ V.feed = async () => {
   const mine = (o) => `<tr><td class="num">${o.id}</td><td><b>${esc(o.product)}</b>، ${packOf(o)}<div class="small muted">${esc(o.center)}، الاستلام من مركز التجميع${isStaff() || o.at_my_center ? `، الحاجز ${esc(o.buyer)}` : ''}</div></td>
     <td><span class="num">${o.bags}</span> ${unitOf(o)}</td><td><b>${money(o.total, o.currency)}</b><div class="small muted">يُدفع في مركز التجميع عند الاستلام</div></td><td>${tag(FEED_ST[o.status])}${o.status === 'reserved' && o.expires_at ? `<div class="small muted">يُستلم خلال ${countdown(o.expires_at)}</div>` : ''}</td>
     <td class="row">${o.status === 'picked_up' ? `<a class="btn sm ghost" href="#/print/order/${o.id}">الإيصال</a>` : ''}${o.status === 'reserved' && staffStock ? `<button class="btn sm" data-act="feedPicked" data-id="${o.id}">سُلِّم ودُفع</button>` : ''}${o.status === 'reserved' && (o.user_id === S.me.id || can('admin', 'ops') || o.at_my_center) ? `<button class="btn sm danger" data-act="feedCancel" data-id="${o.id}">ألغِ الحجز</button>` : ''}</td></tr>`;
-  return `<div class="head"><div><h1>مراكز العلف والحبوب</h1><p class="lead">أصناف حصاد البلد وتجار العلف والحبوب المستقلين وأسعارها، بالكيس أو بالطن. احجز كميتك، واستلمها وادفع في مركز التجميع خلال <span class="num">${cfg.hold_hours}</span> ساعة من الحجز.</p></div><a class="btn ghost" href="#/supply">طلب توريد كبير</a></div>
+  return `<div class="head"><div><h1>مراكز العلف والحبوب</h1><p class="lead">أصناف البيزار وتجار العلف والحبوب المستقلين وأسعارها، بالكيس أو بالطن. احجز كميتك، واستلمها وادفع في مركز التجميع خلال <span class="num">${cfg.hold_hours}</span> ساعة من الحجز.</p></div><a class="btn ghost" href="#/supply">طلب توريد كبير</a></div>
     <div class="row">${[['all', 'الكل'], ['feed', 'الأعلاف'], ['grain', 'الحبوب']].map(([k, t]) => `<button type="button" class="chip ${fc === k ? 'on' : ''}" data-act="feedCat" data-id="${k}">${t}</button>`).join('')}</div>
     <div class="grid">${centers.map(center).join('') || '<div class="card empty">لا أصناف في هذا القسم بعد.</div>'}</div>
     ${can('admin', 'ops') || seller ? `<details class="card"><summary><b>${seller ? 'افتح مخزونك في مركز التجميع' : 'أضف مركز بيع جديدًا'}</b></summary><form class="f" data-form="feedCenter" style="margin-top:12px"><label>اسم المركز<input name="name" maxlength="80" required></label><label>الموقع<input name="location" maxlength="120" required></label><label>أوقات العمل<input name="hours" maxlength="80"></label><div class="full"><button class="btn">أضف المركز</button></div></form></details>` : ''}
@@ -972,7 +972,7 @@ V.scenario = async () => {
 
 V.admin = async () => {
   if (!isStaff()) return '<div class="card empty">هذه الصفحة للموظفين</div>';
-  if (phone.matches) return '<div><h1>الإدارة والتسويات</h1><p class="lead">هذه الصفحة تُدار من الكمبيوتر.</p></div><div class="card empty">افتح حصاد البلد من متصفح الكمبيوتر لإدارة كل الأقسام. من الهاتف يبقى لك «أكمل الشحنة» لتسجيل الوزن والاستلام والتسليم.</div>';
+  if (phone.matches) return '<div><h1>الإدارة والتسويات</h1><p class="lead">هذه الصفحة تُدار من الكمبيوتر.</p></div><div class="card empty">افتح البيزار من متصفح الكمبيوتر لإدارة كل الأقسام. من الهاتف يبقى لك «أكمل الشحنة» لتسجيل الوزن والاستلام والتسليم.</div>';
   const tab = S.admTab || 'overview', money$ = can('admin', 'accountant'), manage = can('admin', 'ops');
   const [d, st, ob] = await Promise.all([api('GET', '/api/admin/overview'), api('GET', '/api/admin/stats'), api('GET', '/api/admin/outbox')]);
   const TABS = [['overview', 'نظرة عامة'], ['listings', `العروض والمواشي${st.listings_pending ? ` (${st.listings_pending})` : ''}`], ['bidders', 'المزايدون'], ['orders', 'الأوامر والتسويات'], ['centers', 'المراكز والتجار'], ['opps', 'الحصص'], ['transport', 'النقل'], ['branches', 'الفروع والموظفون'], ['users', 'المستخدمون'], ...(can('admin', 'ops') ? [['bulletin', 'نشرة الأسعار']] : []), ['settings', 'الإعدادات'], ['audit', 'سجل التدقيق']];
@@ -1018,7 +1018,7 @@ V.admin = async () => {
       <label class="row" style="margin:0;gap:6px">من <input type="time" name="from" value="${c.open_from || '07:00'}" style="width:auto"></label><label class="row" style="margin:0;gap:6px">إلى <input type="time" name="to" value="${c.open_to || '17:00'}" style="width:auto"></label><button class="btn sm ghost">احفظ</button></form>` : ''}</td></tr>`).join('')}</table>
     <p class="small muted">التطبيق نفسه يعمل 24 ساعة دائمًا. هذه ساعات الاستلام والتسليم في المركز. عند إلغاء «24 ساعة» تُعتمد ساعتا الفتح والإغلاق.</p></div>
     <div class="card scroll"><h2>المراكز والمخزون</h2><table><tr><th>المركز</th><th>المالك</th><th>الأصناف</th><th>المتاح</th><th>المحجوز</th></tr>
-    ${centers.map((c) => `<tr><td><b>${esc(c.name)}</b><div class="small muted">${esc(c.location || '')}</div></td><td>${c.owner_id ? esc(c.owner_name || 'تاجر مستقل') : 'حصاد البلد'}</td><td class="num">${c.stock.length}</td><td>${c.stock.filter((x) => x.bags > 0).map((x) => `${esc(x.product)} <span class="num">${x.bags}</span> ${unitOf(x)}`).join('، ') || '<span class="muted">نفد</span>'}</td><td class="num">${c.stock.reduce((t, x) => t + (x.reserved || 0), 0)}</td></tr>`).join('')}</table></div>
+    ${centers.map((c) => `<tr><td><b>${esc(c.name)}</b><div class="small muted">${esc(c.location || '')}</div></td><td>${c.owner_id ? esc(c.owner_name || 'تاجر مستقل') : 'البيزار'}</td><td class="num">${c.stock.length}</td><td>${c.stock.filter((x) => x.bags > 0).map((x) => `${esc(x.product)} <span class="num">${x.bags}</span> ${unitOf(x)}`).join('، ') || '<span class="muted">نفد</span>'}</td><td class="num">${c.stock.reduce((t, x) => t + (x.reserved || 0), 0)}</td></tr>`).join('')}</table></div>
     <p class="small muted">استلام الوارد، تعديل الأسعار، وإعادة غير المباع من <a href="#/feed">صفحة مراكز العلف والحبوب</a>.</p>`;
   } else if (tab === 'opps') {
     const oppRow = (o) => {
@@ -1051,7 +1051,7 @@ V.admin = async () => {
     const [tr, centers] = await Promise.all([api('GET', '/api/transport'), api('GET', '/api/feed/centers')]), dcs = centers.filter((c) => !c.owner_id);
     const csel = (cur) => `<select name="center_id" style="width:auto" aria-label="مركز التجميع">${dcs.map((c) => `<option value="${c.id}" ${cur === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>`;
     const num = (n, v, w = 80, step = '0.01') => `<input name="${n}" type="number" min="0" step="${step}" value="${v}" style="width:${w}px" aria-label="${n}" required>`;
-    body = `<div class="card"><h2 style="margin-bottom:6px">أساس أجرة النقل</h2><p class="small muted" style="margin:0 0 10px">حصاد البلد تنقل من قرية البائع إلى المركز، ومن المركز إلى قرية المشتري. البائع تُخصم نقلته من ثمنه، والمشتري يدفع التوصيل مع الثمن. جرّب الأسس الثلاثة ثم ثبّت ما يناسب السوق.</p>
+    body = `<div class="card"><h2 style="margin-bottom:6px">أساس أجرة النقل</h2><p class="small muted" style="margin:0 0 10px">البيزار تنقل من قرية البائع إلى المركز، ومن المركز إلى قرية المشتري. البائع تُخصم نقلته من ثمنه، والمشتري يدفع التوصيل مع الثمن. جرّب الأسس الثلاثة ثم ثبّت ما يناسب السوق.</p>
       ${money$ ? `<form data-form="trSettings" class="row"><select name="mode" style="width:auto" aria-label="أساس الأجرة">${tr.modes.map((m) => `<option value="${m}" ${tr.mode === m ? 'selected' : ''}>${TR_MODE[m]}</option>`).join('')}</select>
         <label class="row" style="margin:0;gap:6px">أجرة الكيلومتر ${num('rate_km', tr.rate_km / 100, 90)}</label><button class="btn sm">احفظ</button><span class="small muted">التغيير يسري على الأوامر الجديدة. ما ثُبّت على أمر سابق لا يتغيّر.</span></form>`
       : `<p style="margin:0">الأساس الحالي: <b>${TR_MODE[tr.mode]}</b>. التعديل للمدير والمحاسب.</p>`}</div>
@@ -1089,7 +1089,7 @@ V.admin = async () => {
       ${hq ? `<label>الفرع${bsel(null, 'فرع الموظف الجديد')}</label>` : `<p class="small muted">يُضاف إلى فرعك: ${esc(S.me.branch || '')}.</p>`}
       <div class="full row"><button class="btn">أضف الموظف</button><span class="small muted">يدخل الموظف من صفحة <a href="#/staff">دخول الموظفين</a> برقمه ورمز يصله. لا كلمات مرور.</span></div></form></details>` : ''}
     <div class="card scroll"><h2>مراكز التجميع وفروعها</h2><table><tr><th>المركز</th><th>المالك</th><th>الفرع</th></tr>
-    ${centers.map((c) => `<tr><td><b>${esc(c.name)}</b><div class="small muted">${esc(c.location || '')}</div></td><td>${c.owner_id ? esc(c.owner_name || 'تاجر') : 'حصاد البلد'}</td>
+    ${centers.map((c) => `<tr><td><b>${esc(c.name)}</b><div class="small muted">${esc(c.location || '')}</div></td><td>${c.owner_id ? esc(c.owner_name || 'تاجر') : 'البيزار'}</td>
       <td>${hq ? `<form data-form="centerBranch" data-id="${c.id}" class="row">${bsel(c.branch_id, `فرع ${esc(c.name)}`)}<button class="btn sm ghost">أسند</button></form>` : esc(c.branch || 'لم يُسنَد')}</td></tr>`).join('')}</table></div>
     <p class="small muted">موظف الفرع يستلم ويسلّم ويعيد في مراكز فرعه فقط. موظفو الإدارة العامة يعملون على كل الفروع. مخزون تاجر جديد يبقى بلا فرع حتى تسنده.</p>`;
   } else if (tab === 'bidders') {
@@ -1098,7 +1098,7 @@ V.admin = async () => {
       const rows = await api('GET', '/api/admin/bidders'), by = new Map();
       for (const r of rows) (by.get(r.auction_id) || by.set(r.auction_id, []).get(r.auction_id)).push(r);
       // رقم سوري محلي 09xxxxxxxx يصير 9639xxxxxxxx في رابط واتساب
-      const wa = (r) => { let p = String(r.phone || '').replace(/\D/g, ''); if (p.startsWith('00')) p = p.slice(2); else if (p.startsWith('0')) p = '963' + p.slice(1); return p ? `https://wa.me/${p}?text=${encodeURIComponent(`مرحبًا ${r.name}، معك إدارة حصاد البلد بخصوص مزاد «${r.title}».`)}` : ''; };
+      const wa = (r) => { let p = String(r.phone || '').replace(/\D/g, ''); if (p.startsWith('00')) p = p.slice(2); else if (p.startsWith('0')) p = '963' + p.slice(1); return p ? `https://wa.me/${p}?text=${encodeURIComponent(`مرحبًا ${r.name}، معك إدارة البيزار بخصوص مزاد «${r.title}».`)}` : ''; };
       body = `<p class="small muted" style="margin:0">كل من زايد في مزاد يظهر هنا باسمه ورقمه. زر واتساب يفتح المحادثة معه، ومنها ترسل الصور والفيديوهات. كل فتح لهذه القائمة يُسجَّل في سجل التدقيق.</p>
       ${[...by.values()].map((g) => `<div class="card"><div class="row between"><h2 style="margin:0"><a href="#/auctions/${g[0].auction_id}">${esc(g[0].title)}</a></h2><span class="row">${tag(A_ST[g[0].status])}<span class="small muted">${g.length} مزايد</span></span></div>
         <div class="scroll"><table><tr><th>الاسم</th><th>نوع الحساب</th><th>الجوال</th><th>أعلى عرض له</th><th>عدد عروضه</th><th>آخر عرض</th><th></th></tr>
@@ -1151,7 +1151,7 @@ V.admin = async () => {
   } else {
     body = `<div class="card scroll"><h2>سجل التدقيق</h2><table><tr><th>الوقت</th><th>المنفّذ</th><th>الإجراء</th><th>الكيان</th><th>تفاصيل</th></tr>${d.audit.map((l) => `<tr><td class="small">${dt(l.at)}</td><td>${esc(l.actor || 'النظام')}</td><td class="num">${esc(l.action)}</td><td class="num">${esc(l.entity)} #${l.entity_id ?? ''}</td><td class="small num">${esc(l.detail || '')}</td></tr>`).join('')}</table></div>`;
   }
-  return `<div class="head"><div><h1>مركز الإدارة</h1><p class="lead">كل أقسام حصاد البلد من مكان واحد. دورك: ${esc(S.me.kind || S.me.role)}، ${esc(S.me.branch || 'الإدارة العامة')}.</p></div></div>
+  return `<div class="head"><div><h1>مركز الإدارة</h1><p class="lead">كل أقسام البيزار من مكان واحد. دورك: ${esc(S.me.kind || S.me.role)}، ${esc(S.me.branch || 'الإدارة العامة')}.</p></div></div>
   <div class="row tabs" role="tablist">${TABS.map(([k, t]) => `<button type="button" role="tab" aria-selected="${tab === k}" class="chip ${tab === k ? 'on' : ''}" data-act="admTab" data-id="${k}">${t}</button>`).join('')}</div>
   ${body}`;
 };
@@ -1321,7 +1321,7 @@ const FORMS = {
       const r = await api('POST', '/api/auth/verify', { phone: a.phone, code: f.code.value.trim(), ...(signup || {}) });
       if (r.needs_signup) { a.needs = true; toast('رقمك غير مسجّل. أكمل بياناتك.'); return route(); }
       S.auth = null; S.users = await api('GET', '/api/demo-users'); await refreshMe();
-      toast(r.created ? 'أُنشئ حسابك. أهلًا بك في حصاد البلد.' : 'أهلًا بعودتك.'); location.hash = '#/';
+      toast(r.created ? 'أُنشئ حسابك. أهلًا بك في البيزار.' : 'أهلًا بعودتك.'); location.hash = '#/';
     } catch (e) { toast(e.message, true); }
   },
   feedReserve: (f) => { f.dataset.idem ||= uuid(); return run(() => api('POST', `/api/feed/stock/${f.dataset.id}/reserve`, { bags: +f.bags.value, idem: f.dataset.idem }), 'حُجزت الكمية. استلمها من مركز التجميع وادفع هناك.'); },
