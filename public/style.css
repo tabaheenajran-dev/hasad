@@ -358,3 +358,9 @@ body.site .sec{width:100%;max-width:1240px;box-sizing:border-box;margin:48px aut
 .sfoot{margin-top:56px;background:var(--pine);color:#b9cdbf;padding:36px max(24px,calc((100% - 1240px)/2));display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:24px;font-size:14px}
 .sfoot div{display:grid;gap:6px;align-content:start}.sfoot b{color:#fff}.sfoot a{color:#b9cdbf}.sfb{font-family:var(--display);font-size:38px}
 @media (max-width:860px){.shead{padding:10px 14px}.snav{order:3;justify-content:flex-start;overflow-x:auto;flex-wrap:nowrap}.shero{padding:32px 16px 40px}body.site .sec,.sfeat{padding:0 14px;margin-top:32px}}
+
+/* المبلغ بالدولار سطرًا تحت سعر الليرة داخل البطاقات الضيقة، ولا يوسّع أي عنصر الصفحة */
+.wrap>*{min-width:0}
+.mprice .usd,.mc .usd,.lrow .usd,.stat .usd,.kpi .usd{display:block;margin:2px 0 0;font-size:.62em}
+.sum strong{display:block}.sum .usd{display:block;margin:0;color:#a9bdb0}
+@media (max-width:860px){.sum{grid-template-columns:1fr}.sum>div{border-inline-start:0;border-top:1px solid #2c4638;display:flex;align-items:baseline;justify-content:space-between;gap:10px;flex-wrap:wrap}.sum>div:first-child{border-top:0}.sum strong{text-align:end}}
