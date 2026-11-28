@@ -379,7 +379,7 @@ body.site .sec{width:100%;max-width:1240px;box-sizing:border-box;margin:48px aut
 @media (prefers-reduced-motion: reduce){.tkr-track{animation:none}.tkr-view{overflow-x:auto}}
 @media print{.mticker{display:none!important}}
 
-/* ───── مساعد البيزار: زر عائم ونافذة محادثة ───── */
+/* ───── الدلال: زر عائم ونافذة محادثة ───── */
 .bzc-fab{position:fixed;z-index:30;inset-inline-start:auto;inset-inline-end:20px;bottom:20px;display:flex;align-items:center;gap:8px;min-height:48px;padding:0 18px 0 16px;border:0;border-radius:999px;background:var(--pine);color:#fff;font:inherit;font-weight:700;font-size:14.5px;box-shadow:0 6px 20px #142a2140;cursor:pointer}
 .bzc-fab .ic{width:20px;height:20px;color:var(--lime)}.bzc-fab:hover{background:var(--pine-2)}.bzc-fab:focus-visible{outline:3px solid var(--lime);outline-offset:2px}
 body.bzc-open .bzc-fab{display:none}

@@ -1173,7 +1173,7 @@ V.support = async () => {
     <p class="ssum">${esc(t.summary)}</p>
     ${t.messages.length ? `<details><summary>المحادثة (${t.messages.length})</summary><div class="bzc-log static">${t.messages.map((m) => `<div class="bzm ${m.role}">${chatHtml(m.content)}</div>`).join('')}</div></details>` : ''}
   </article>`;
-  return `<div class="head"><div><h1 class="title">خدمة العملاء</h1><p class="small">ما حوّله «مساعد البيزار» أو طلب فيه العميل موظفًا. ${open.length ? `${open.length} بانتظار التواصل.` : 'لا طلبات مفتوحة.'}</p></div></div>
+  return `<div class="head"><div><h1 class="title">خدمة العملاء</h1><p class="small">ما حوّله «الدلال» أو طلب فيه العميل موظفًا. ${open.length ? `${open.length} بانتظار التواصل.` : 'لا طلبات مفتوحة.'}</p></div></div>
     ${ts.length ? ts.map(card).join('') : '<div class="card empty">لا طلبات بعد. حين يحوّل المساعد عميلًا يصلك إشعار.</div>'}`;
 };
 
@@ -1443,7 +1443,7 @@ async function loadTicker() {
 }
 setInterval(loadTicker, 60_000);
 
-// ───────── مساعد البيزار: خدمة العملاء بالذكاء الاصطناعي (Claude عبر الخادم) ─────────
+// ───────── الدلال: خدمة العملاء بالذكاء الاصطناعي (Claude عبر الخادم) ─────────
 const chatHtml = (t) => esc(t).replace(/(#\/[a-z0-9/-]+)/gi, '<a href="$1" data-chatlink>$1</a>').replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/\n/g, '<br>');
 const CHAT = { on: false, busy: false, msgs: [] };
 const store = { get: (k) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} }, del: (k) => { try { localStorage.removeItem(k); } catch {} } };
@@ -1481,7 +1481,7 @@ const IC_SPK = '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="
 const CHAT_SUG = ['كم سعر الخروف اليوم؟', 'كيف أبيع زيت الزيتون؟', 'وين وصل طلبي؟', 'كيف يصير الاستلام من المركز؟'];
 function chatRender() {
   const log = $('#bzc-log'); if (!log) return;
-  log.innerHTML = (CHAT.msgs.length ? '' : `<div class="bzm assistant">أهلًا بك في البيزار. اسألني كتابةً أو بصوتك عن الأسعار، أو العروض، أو طريقة البيع والشراء، أو حالة طلبك.</div>`)
+  log.innerHTML = (CHAT.msgs.length ? '' : `<div class="bzm assistant">أهلًا، أنا الدلال، أخدمك في سوق البيزار. اسألني كتابةً أو بصوتك عن الأسعار، أو العروض، أو طريقة البيع والشراء، أو حالة طلبك.</div>`)
     + CHAT.msgs.map((m, i) => `<div class="bzm ${m.role}">${m.role === 'user' ? esc(m.text).replace(/\n/g, '<br>') : chatHtml(m.text) + (TTS ? `<button type="button" class="bzc-play" data-chat="play" data-i="${i}" aria-label="استمع للرد">${IC_SPK}</button>` : '')}</div>`).join('')
     + (CHAT.busy ? '<div class="bzm assistant typing" aria-label="يكتب"><i></i><i></i><i></i></div>' : '');
   $('#bzc-sug').hidden = CHAT.msgs.length > 0;
@@ -1505,9 +1505,9 @@ async function chatInit() {
   try { CHAT.on = (await api('GET', '/api/assistant')).enabled; } catch { CHAT.on = false; }
   if (!CHAT.on || $('#bzc-fab')) return;
   try { CHAT.msgs = JSON.parse(store.get('bz-msgs') || '[]'); } catch { CHAT.msgs = []; }
-  document.body.insertAdjacentHTML('beforeend', `<button type="button" id="bzc-fab" class="bzc-fab" aria-controls="bzc" aria-expanded="false"><img class="bzc-av" src="/assets/assistant.webp" alt="" width="36" height="36"><span>اسأل البيزار</span></button>
-  <section id="bzc" class="bzc" role="dialog" aria-label="مساعد البيزار" hidden>
-    <header class="bzc-h"><img class="bzc-av lg" src="/assets/assistant.webp" alt="" width="42" height="42"><div><b>مساعد البيزار</b><small>يرد فورًا، ويحوّلك لموظف عند الحاجة</small></div>
+  document.body.insertAdjacentHTML('beforeend', `<button type="button" id="bzc-fab" class="bzc-fab" aria-controls="bzc" aria-expanded="false"><img class="bzc-av" src="/assets/assistant.webp" alt="" width="36" height="36"><span>اسأل الدلال</span></button>
+  <section id="bzc" class="bzc" role="dialog" aria-label="الدلال" hidden>
+    <header class="bzc-h"><img class="bzc-av lg" src="/assets/assistant.webp" alt="" width="42" height="42"><div><b>الدلال</b><small>يرد فورًا، ويحوّلك لموظف عند الحاجة</small></div>
       ${TTS ? `<button type="button" id="bzc-spk" class="bzc-x ${VOICE.on ? 'on' : ''}" data-chat="voice" aria-pressed="${VOICE.on}" title="${VOICE.on ? 'إيقاف الرد بالصوت' : 'الرد بالصوت'}" aria-label="الرد بالصوت">${IC_SPK}</button>` : ''}<button type="button" class="bzc-x" data-chat="new" title="محادثة جديدة" aria-label="محادثة جديدة">+</button><button type="button" class="bzc-x" data-chat="close" aria-label="إغلاق">×</button></header>
     <div class="bzc-log" id="bzc-log" aria-live="polite"></div>
     <div class="bzc-sug" id="bzc-sug">${CHAT_SUG.map((q) => `<button type="button" class="chip" data-chat="ask">${esc(q)}</button>`).join('')}</div>
