@@ -348,6 +348,20 @@ export function seed(db, now, opts = {}) {
     }
   }
 
+  // استراتيجيات البيع: أرقام تقديرية تعرضها صفحة الفرصة
+  {
+    db.exec("CREATE TABLE IF NOT EXISTS opp_strategies (id INTEGER PRIMARY KEY, opportunity_id INTEGER NOT NULL, label TEXT NOT NULL, description TEXT, hold_days INTEGER, est_sale INTEGER NOT NULL, est_expenses INTEGER NOT NULL, is_default INTEGER NOT NULL DEFAULT 0, sort INTEGER NOT NULL DEFAULT 0)");
+    const id = (code) => db.prepare('SELECT o.id FROM opportunities o JOIN assets a ON a.id=o.asset_id WHERE a.code=?').get(code)?.id;
+    const st = db.prepare('INSERT INTO opp_strategies (opportunity_id,label,description,hold_days,est_sale,est_expenses,is_default,sort) VALUES (?,?,?,?,?,?,?,?)');
+    const L = id('GN-2611-06'), C = id('CR-2611-05'), O = id('OL-2611-07'), B = id('SH-2611-03');
+    if (L) { st.run(L, 'تسمين 60 يومًا ثم البيع', 'نرعى القطيع حتى يقترب متوسط الوزن من 60 كغ، ثم نبيعه بالمزاد في سوق المنصة.', 75, 6_300_00, 600_00, 1, 1);
+      st.run(L, 'البيع عند انتهاء الرعاية الأولى', 'نبيع بالمزاد بعد شهر. مدة أقصر وعائد أقل، وتعرّض أقل لتقلب الأسعار.', 30, 5_350_00, 250_00, 0, 2); }
+    if (C) st.run(C, 'تخزين ثم البيع في موسم الطلب', 'نخزن الذرة في مستودع المركز ونبيعها حين يرتفع طلب المداجن.', 60, 4_900_00, 180_00, 1, 1);
+    if (O) { st.run(O, 'البيع بالتنكة على مدار الموسم', 'نبيع التنكات تدريجيًا لتجار التجزئة.', 90, 3_300_00, 150_00, 1, 1);
+      st.run(O, 'البيع بالجملة دفعة واحدة', 'مزاد واحد لكامل الكمية بعد شهر.', 30, 3_120_00, 80_00, 0, 2); }
+    if (B) st.run(B, 'خطة الفرصة', 'شراء من المزارعين وبيع بالجملة للمداجن.', 45, 6_550_00, 200_00, 1, 1);
+  }
+
   // إثبات وجود الأصل للفرص الحالية: فواتير، أوزان، معاينات دورية
   {
     const id = (code) => db.prepare('SELECT o.id FROM opportunities o JOIN assets a ON a.id=o.asset_id WHERE a.code=?').get(code).id;

@@ -12,6 +12,7 @@ import { videoSeconds } from './video.js';
 import { makeCodeSender } from './otp.js';
 import { withValue, portfolioSummary, toggleWatch, isWatching, reviewReservation, getShareReceipt, shareStatement } from './stake.js';
 import { SOON_SCHEMA, joinWaitlist, waitlist } from './soon.js';
+import { OPPX_SCHEMA, listExtras, pageExtras, addStrategy, removeStrategy } from './oppx.js';
 import { CERT_SCHEMA, shareCertificate, verifyCertificate, assetDocument } from './certs.js';
 import { PROOF_SCHEMA, addProof, proofSlot, proofSlotFor, proofMagicOk, addProofFile, proofByFile, removeProof, listProofs, trackRecord } from './proof.js';
 import { ASSISTANT_SCHEMA, assistantConfig, assistantReply, requestHuman, supportTickets, closeTicket } from './assistant.js';
@@ -32,7 +33,7 @@ const PUBLIC = path.join(ROOT, '..', 'public');
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.json': 'application/json', '.ttf': 'font/ttf', '.woff2': 'font/woff2', '.webp': 'image/webp', '.png': 'image/png', '.webmanifest': 'application/manifest+json; charset=utf-8' };
 
 export function createApp(db, { clock = () => Date.now(), uploads = process.env.HASAD_UPLOADS || path.join(ROOT, '..', 'uploads'), codes = makeCodeSender(), assistant = assistantConfig(), aiFetch = (...a) => fetch(...a) } = {}) {
-  db.exec(ASSISTANT_SCHEMA); db.exec(SOON_SCHEMA); db.exec(PROOF_SCHEMA); db.exec(CERT_SCHEMA);
+  db.exec(ASSISTANT_SCHEMA); db.exec(SOON_SCHEMA); db.exec(PROOF_SCHEMA); db.exec(CERT_SCHEMA); db.exec(OPPX_SCHEMA);
   // عنوان الزائر: من Caddy أمام التطبيق، وإلا من الاتصال نفسه
   const clientIp = (req) => String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket.remoteAddress || '';
   const q = (sql, ...p) => db.prepare(sql).all(...p);
@@ -225,11 +226,11 @@ export function createApp(db, { clock = () => Date.now(), uploads = process.env.
     ['POST', /^\/api\/auctions\/(\d+)\/buy$/, ({ user, m, b, now }) => d.buyFixed(db, user, +m[1], b.quantity_milli, b.idem, now)],
     ['POST', /^\/api\/auctions\/(\d+)\/relist$/, ({ user, m, b, now }) => ({ id: d.relistAuction(db, user, +m[1], b, now) })],
 
-    ['GET', /^\/api\/opportunities$/, ({ user, now }) => d.listOpportunities(db, now, { includeDrafts: !!user && ['admin', 'ops', 'accountant'].includes(user.role) }).map((o) => ({ ...withValue(db, o, now), watching: isWatching(db, user, o.id) }))],
+    ['GET', /^\/api\/opportunities$/, ({ user, now }) => d.listOpportunities(db, now, { includeDrafts: !!user && ['admin', 'ops', 'accountant'].includes(user.role) }).map((o) => ({ ...withValue(db, o, now), ...listExtras(db, o), watching: isWatching(db, user, o.id) }))],
     ['GET', /^\/api\/opportunities\/(\d+)$/, ({ user, m, now }) => {
       const o = d.viewOpportunity(db, +m[1], now);
       if (o.status === 'draft' && !(user && ['admin', 'ops', 'accountant'].includes(user.role))) throw new d.AppError('NOT_FOUND', 'الفرصة غير موجودة', 404);
-      return { ...withValue(db, o, now), watching: isWatching(db, user, o.id) };
+      return { ...withValue(db, o, now), ...pageExtras(db, o), watching: isWatching(db, user, o.id), my_shares: user ? db.prepare("SELECT COALESCE(SUM(shares),0) n FROM reservations WHERE opportunity_id=? AND user_id=? AND status='confirmed'").get(o.id, user.id).n : 0 };
     }],
     ['POST', /^\/api\/opportunities$/, ({ user, b, now }) => ({ id: d.createOpportunity(db, user, b, now) })],
     ['POST', /^\/api\/opportunities\/(\d+)\/publish$/, ({ user, m, now }) => d.publishOpportunity(db, user, +m[1], now)],
@@ -376,6 +377,8 @@ export function createApp(db, { clock = () => Date.now(), uploads = process.env.
     ['GET', /^\/api\/opportunities\/(\d+)\/certificate$/, ({ user, m, now }) => shareCertificate(db, user, +m[1], now)],
     ['GET', /^\/api\/opportunities\/(\d+)\/asset-document$/, ({ m }) => assetDocument(db, +m[1])],
     ['GET', /^\/api\/verify\/([A-Za-z0-9]{6,20})$/, ({ m }) => verifyCertificate(db, m[1])],
+    ['POST', /^\/api\/opportunities\/(\d+)\/strategies$/, ({ user, m, b }) => addStrategy(db, user, +m[1], b)],
+    ['POST', /^\/api\/strategies\/(\d+)\/delete$/, ({ user, m }) => removeStrategy(db, user, +m[1])],
     ['GET', /^\/api\/track-record$/, ({ now }) => trackRecord(db, now)],
     ['GET', /^\/api\/media\/settings$/, () => ({ video_max_s: d.videoMaxSeconds(db), review: d.mediaReview(db), compress: !!FFMPEG })],
     ['POST', /^\/api\/media\/review$/, ({ user, b, now }) => d.setMediaReview(db, user, !!b.on, now)],
