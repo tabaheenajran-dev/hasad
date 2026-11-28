@@ -120,7 +120,7 @@ phone.addEventListener('change', () => { if ((location.hash || '') === '#/admin'
 const NAV = [
   ['السوق', [['#/', 'الرئيسية', 'home'], ['#/auctions', 'السوق والمزادات', 'gavel'], ['#/livestock', 'المواشي', 'sheep'], ['#/oil', 'زيت الزيتون', 'oil'], ['#/opps', 'فرص الحصص', 'shares'], ['#/mine', 'حصصي', 'slip'], ['#/requests', 'طلبات الشراء', 'slip'], ['#/urgent', 'بيع مستعجل', 'truck'], ['#/feed', 'مراكز العلف والحبوب', 'feed'], ['#/prices', 'نشرة الأسعار', 'chart'], ]],
   ['التشغيل', [['#/supply', 'توريد المنصة', 'truck'], ['#/ops', 'أكمل الشحنة', 'board'], ['#/make', 'التصنيع والتعبئة', 'factory'], ['#/admin', 'الإدارة والتسويات', 'shield']], true],
-  ['تعرّف', [['#/scenario', 'سيناريو التطبيق', 'route'], ['#/staff', 'دخول الموظفين', 'shield']]],
+  ['تعرّف', [['#/site', 'موقع المنصة', 'home'], ['#/scenario', 'سيناريو التطبيق', 'route'], ['#/staff', 'دخول الموظفين', 'shield']]],
 ];
 function chrome() {
   const h = location.hash || '#/';
@@ -246,6 +246,49 @@ V.prices = async () => {
     ${cmp.length > 1 ? `<section class="sec"><h2>${esc(h.name)} في الأسواق</h2><div class="card plist">${cmp.map((c) => `<div class="pr"><div class="pn"><b>${esc(c.m.name)}</b><small>لكل ${esc(c.i.unit)}</small></div><div class="ps">${spark(c.i.series, 84, 30, sparkColor(c.i.change_bps))}</div><div class="pv"><b><span class="num">${nf.format(c.i.price)}</span> ل.س</b>${chg(c.i.change_bps)}</div></div>`).join('')}</div></section>` : ''}
     <div class="row">${typeof waBtn === 'function' ? waBtn(`https://wa.me/?text=${encodeURIComponent(bulShare(m))}`, 'أرسل النشرة على واتساب', 'btn') : `<a class="btn" href="https://wa.me/?text=${encodeURIComponent(bulShare(m))}" target="_blank" rel="noopener">أرسل النشرة على واتساب</a>`}</div>
     <p class="small muted" style="margin:0">${demo ? 'هذه أسعار تجريبية للعرض، ليست من السوق. ' : ''}الأسعار بالليرة السورية، تضعها إدارة حصاد البلد كل يوم حسب سعر الصرف. التغير محسوب عن النشرة السابقة، ومؤشر السوق يبدأ من 100. النشرة للاستئناس، والسعر يتحدد بين البائع والمشتري.</p>`;
+};
+
+// ───────── موقع المنصة: الصفحة التي يراها الزائر على الكمبيوتر ─────────
+// بلا القائمة الجانبية: رأس بأقسام المنصة، ثم النشرة الحية، ثم العروض المعتمدة، وخطوات البيع
+const SITE_CAT = { grain: 'حبوب', feed: 'أعلاف', livestock: 'مواشٍ', sheep: 'مواشٍ', meat: 'ذبائح', oil: 'زيت زيتون', other: 'أخرى' };
+V.site = async () => {
+  const [b, all] = await Promise.all([api('GET', '/api/bulletin'), api('GET', '/api/auctions')]); S.bul = b;
+  const ms = b.markets.filter((m) => m.items.length), m = ms.find((x) => x.id === S.siteM) || ms[0];
+  const cat = S.siteCat || 'all', group = (a) => (a.category === 'sheep' ? 'livestock' : a.category);
+  const open = all.filter((a) => a.status === 'open'), list = open.filter((a) => cat === 'all' || group(a) === cat).sort((x, y) => (y.urgent || 0) - (x.urgent || 0)).slice(0, 8);
+  const fxOn = b.fx?.visible && b.fx?.rate;
+  const card = (a) => { const fixed = a.mode === 'fixed', price = fixed ? a.start_price : a.top_amount ?? a.start_price;
+    return `<a class="scard" href="#/auctions/${a.id}"><div class="row between"><span class="tag">${SITE_CAT[a.category] || ''}</span>${a.urgent ? '<span class="tag warn">مستعجل</span>' : fixed ? '<span class="tag ok">بيع مباشر</span>' : '<span class="tag info">مزاد</span>'}</div>
+      <b class="st">${esc(a.title)}</b><span class="ss">${isOil(a) ? oilLine(a) + '. ' : ''}${qty(fixed ? a.remaining_milli : a.quantity_milli, a.unit)}${a.location ? `، ${esc(a.location)}` : ''}</span>
+      <div class="sf"><div><span class="lbl">${fixed ? 'السعر' : a.top_amount ? 'أعلى عرض' : 'سعر البداية'} ${basisOf(a)}</span><b class="sp">${money(price, a.currency)}</b></div>${fixed ? '' : `<div><span class="lbl">يُغلق خلال</span><b>${countdown(a.ends_at)}</b></div>`}</div></a>`; };
+  const steps = [['اعرض أو اطلب', 'اعرض بضاعتك بسعر ثابت أو بالمزاد أو مستعجلًا، أو اطلب ما تحتاجه فتصلك عروض البائعين.'], ['تعتمد الإدارة العرض', 'يراجع موظف حصاد البلد العرض والصور قبل نشره، ويُبلَّغ الأقربون إن كان مستعجلًا.'],
+    ['ادفع من محفظتك', 'يُحفظ المبلغ لدى المنصة، ولا يصل للبائع قبل التسليم. عمولة المنصة معلنة قبل الدفع.'], ['استلم من المركز', 'يسلّم البائع البضاعة للمركز، فتُوزن وتُفحص، وتستلمها أو تُوصَل إلى قريتك بأجرة.']];
+  return `<header class="shead"><a class="sbrand" href="#/site"><span class="brandmark" aria-hidden="true">${ic('grain')}</span><span><b>حصاد البلد</b><small>سوق الأعلاف والحبوب والمواشي والزيت</small></span></a>
+    <nav class="snav" aria-label="أقسام المنصة">${[['#/auctions', 'السوق والمزادات'], ['#/livestock', 'المواشي'], ['#/oil', 'زيت الزيتون'], ['#/feed', 'مراكز العلف والحبوب'], ['#/opps', 'فرص الحصص'], ['#/requests', 'طلبات الشراء'], ['#/prices', 'نشرة الأسعار']].map(([h, t]) => `<a href="${h}">${t}</a>`).join('')}</nav>
+    <div class="row">${fxOn ? `<span class="fxchip" title="سعر الصرف الذي حددته الإدارة اليوم">سعر صرف اليوم: الدولار <b class="num">${nf.format(b.fx.rate / 100)}</b> ل.س</span>` : ''}${S.me ? `<a class="btn sm" href="#/">ادخل إلى حسابك</a>` : `<a class="btn sm ghost" href="#/register">دخول</a><a class="btn sm" href="#/register">سجّل حسابًا</a>`}</div></header>
+  <section class="shero"><div class="shero-in">
+    <div class="shero-t"><span class="sloc">مركز حصاد البلد، منبج، ريف حلب</span>
+      <h1>بِع واشترِ العلف والحبوب والمواشي وزيت الزيتون، وادفع واستلم من مركز موثوق.</h1>
+      <p>بيع مباشر بسعر ثابت، أو مزاد، أو بيع مستعجل لأقرب المشترين. كل عرض تعتمده الإدارة قبل نشره، والمال محفوظ حتى يستلم المشتري بضاعته في المركز.</p>
+      <form class="ssearch" data-form="siteSearch" role="search"><label class="sr" for="sq">ابحث في السوق</label>${ic('search')}<input id="sq" name="q" type="search" placeholder="ابحث عن شعير، علف تسمين، خراف عواس، زيت بكر جديد"><button class="btn">ابحث</button></form>
+      <div class="row"><a class="btn gold" href="#/auctions/new">اعرض للبيع</a><a class="btn ghost on-dark" href="#/requests/new">اطلب منتجًا</a></div></div>
+    ${m ? `<div class="sbul"><div class="row between"><b class="sbt">نشرة أسعار اليوم</b><div class="row" role="tablist" aria-label="السوق">${ms.map((x) => `<button type="button" role="tab" aria-selected="${x.id === m.id}" class="chip ${x.id === m.id ? 'on' : ''}" data-act="siteM" data-id="${x.id}">${esc(mName(x))}</button>`).join('')}</div></div>
+      <span class="small">${m.governorate ? `<b class="lime">محافظة ${esc(m.governorate)}</b>. ` : ''}${b.updated_at ? dt(b.updated_at) : ''}. بالليرة السورية. مؤشر السوق <b>${m.index?.toFixed(2) ?? '—'}</b></span>
+      <div class="sbrows">${m.items.slice(0, 6).map((i) => `<div class="sbr"><span><b>${esc(i.name)}</b><small>لكل ${esc(i.unit)}</small></span>${spark(i.series, 90, 30, i.change_bps > 0 ? '#a8eab0' : i.change_bps < 0 ? '#ffb3a6' : '#93a999')}<span class="sbv"><b class="num">${nf.format(i.price)}</b>${chg(i.change_bps, false, true)}</span></div>`).join('')}</div>
+      <a class="lime" href="#/prices">النشرة كاملة</a></div>` : ''}
+  </div></section>
+  <section class="sec"><div class="head"><div><h2>في السوق الآن</h2><p class="lead">عروض معتمدة من الإدارة.${fxOn ? ' الأسعار بالليرة السورية حسب سعر صرف اليوم الذي تحدده الإدارة، ومعها قيمتها بالدولار.' : ''}</p></div>
+    <div class="mchips">${[['all', 'الكل'], ['grain', 'حبوب'], ['feed', 'أعلاف'], ['livestock', 'مواشٍ'], ['oil', 'زيت زيتون']].map(([k, t]) => `<button type="button" class="chip ${cat === k ? 'on' : ''}" aria-pressed="${cat === k}" data-act="siteCat" data-id="${k}">${t}</button>`).join('')}</div></div>
+    ${list.length ? `<div class="sgrid">${list.map(card).join('')}</div>` : '<div class="card empty">لا عروض مفتوحة في هذا القسم الآن.</div>'}
+    <p style="text-align:center;margin:14px 0 0"><a class="btn ghost" href="#/auctions">افتح السوق كاملًا</a></p></section>
+  <section class="sec"><h2>كيف يتم البيع في حصاد البلد</h2><ol class="ssteps">${steps.map(([t, d], i) => `<li><span class="sn"><span class="num">${i + 1}</span></span><b>${t}</b><span>${d}</span></li>`).join('')}</ol></section>
+  <section class="sfeat"><a href="#/oil" class="f-oil"><b>زيت الزيتون بالتنكة</b><span>كل عرض يحدد الزيت جديدًا أم قديمًا، ودرجته وحموضته وموسمه. بيع مباشر أو مزاد أو مستعجل، وطلب شراء يصل لمن يبيع الزيت.</span><em>تصفح الزيت</em></a>
+    <a href="#/urgent" class="f-urg"><b>بيع مستعجل لأقرب المشترين</b><span>تحتاج أن تبيع اليوم؟ يصل عرضك أولًا إلى من في قريتك، ثم منطقة مركزك، ثم محافظتك.</span><em>شاهد العروض المستعجلة</em></a>
+    <a href="#/feed" class="f-feed"><b>مراكز العلف والحبوب</b><span>احجز علفك من المركز وادفع عند الاستلام خلال ٤٨ ساعة. والتاجر يفتح مخزونه في المركز ويبيع منه.</span><em>اعرف أقرب مركز</em></a></section>
+  <footer class="sfoot"><div><b class="sfb">حصاد البلد</b><span>مركز حصاد البلد، منبج، ريف حلب، على الطريق الدولي.</span></div>
+    <div><b>السوق</b><a href="#/auctions">السوق والمزادات</a><a href="#/livestock">المواشي</a><a href="#/oil">زيت الزيتون</a><a href="#/prices">نشرة الأسعار</a></div>
+    <div><b>حسابك</b><a href="#/register">سجّل حسابًا</a><a href="#/requests">طلبات الشراء</a><a href="#/mine">حصصي وأوامر التسليم</a><a href="#/staff">دخول الموظفين</a></div>
+    <div><b>قبل أن تشتري</b><span>النشرة للاستئناس، والسعر يتحدد بين البائع والمشتري. عاين البضاعة في المركز قبل الاستلام، واعترض خلال مدة الاعتراض إن وجدت فرقًا.</span></div></footer>`;
 };
 
 V.home = async () => {
@@ -1121,7 +1164,10 @@ async function route() {
   const h = (location.hash || '#/').slice(1);
   const m = (re) => re.exec(h);
   let view, x;
-  if (h === '/') view = V.home();
+  const site = h === '/site' || (h === '/' && !S.me && !phone.matches); // الزائر على الكمبيوتر يرى موقع المنصة أولًا
+  document.body.classList.toggle('site', site);
+  if (site) view = V.site();
+  else if (h === '/') view = V.home();
   else if (h === '/auctions') view = V.auctions();
   else if (h === '/auctions/new') view = V.auctionNew();
   else if (h === '/livestock') view = V.livestock();
@@ -1197,6 +1243,7 @@ const hours = (f) => +f.hours.value * 3600 * 1000;
 const milli = (v) => Math.round(parseFloat(v) * 1000);
 
 const FORMS = {
+  siteSearch: (f) => { S.mktQ = f.q.value.trim(); location.hash = '#/auctions'; },
   bulPrices: (f) => { const prices = [...f.querySelectorAll('input[data-old]:not([data-edit])')].filter((i) => i.value && +i.value !== +i.dataset.old).map((i) => ({ id: +i.dataset.id, price: Math.round(+i.value) }));
     const edits = {}; for (const i of f.querySelectorAll('input[data-edit]')) if (i.value.trim() && i.value.trim() !== i.dataset.old) (edits[i.dataset.id] ||= {})[i.dataset.edit] = i.value.trim();
     const ne = Object.keys(edits).length;
@@ -1301,6 +1348,8 @@ document.addEventListener('submit', (e) => { const f = e.target.closest('form[da
 const ACTS = {
   bulCat: (k) => { S.bulCat = k; route(); },
   bulMarket: (k) => { S.bulMarket = +k; S.bulCat = 'all'; route(); },
+  siteM: (k) => { S.siteM = +k; route(); },
+  siteCat: (k) => { S.siteCat = k; route(); },
   bulGov: (k) => { S.bulGov = k; S.bulMarket = null; S.bulCat = 'all'; route(); },
   bulMarketToggle: (id, el) => run(() => api('POST', `/api/admin/bulletin/markets/${id}`, { active: el.dataset.on === '1' }), el.dataset.on === '1' ? 'ظهر السوق في النشرة.' : 'أُخفي السوق من النشرة.'),
   bulItemToggle: (id, el) => run(() => api('POST', `/api/admin/bulletin/items/${id}`, { active: el.dataset.on === '1' }), el.dataset.on === '1' ? 'ظهر الصنف.' : 'أُخفي الصنف.'),
