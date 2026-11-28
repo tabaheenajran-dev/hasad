@@ -571,6 +571,7 @@ V.opp = async (id) => {
   <div class="split"><div class="grid">
     <div class="card"><div class="row between">${mark(a.kind)}<span class="row">${S.me ? `<button type="button" class="btn sm ${o.watching ? '' : 'ghost'}" data-act="oppWatch" data-id="${o.id}" aria-pressed="${!!o.watching}">${o.watching ? '★ تتابعها' : '☆ تابع'}</button>` : ''}<span class="stub num">${esc(a.code)}</span>${tag(O_ST[o.status])}</span></div>
       <h1 class="title" style="margin:10px 0 6px">${esc(o.title)}</h1>
+      <ol class="steps compact" aria-label="مسار الفرصة">${FLOW.map((st, i) => `<li class="${o.status === 'cancelled' ? '' : i < idx ? 'done' : i === idx ? 'now' : ''}">${O_ST[st][0]}</li>`).join('')}</ol>
       <div class="stkprice"><span class="muted small">${v.basis === 'cost' ? 'سعر الحصة' : 'قيمة الحصة اليوم'}</span><b>${money(v.per_share, o.currency)}</b>
         ${v.basis !== 'cost' ? `<span class="row" style="gap:8px">${pnlChip(v.change_bps, v.per_share - v.cost_per_share, o.currency)}<small class="muted">منذ الاشتراك بـ ${moneyShort(v.cost_per_share, o.currency)}</small>${v.basis === 'market' && v.day_change_bps ? `<small class="muted">آخر نشرة</small>${pnlChip(v.day_change_bps)}` : ''}</span>` : ''}</div>
       ${lineChart(series, v.cost_per_share)}
@@ -581,7 +582,6 @@ V.opp = async (id) => {
       <dt>قاعدة التوزيع</dt><dd>${esc(o.distribution_rule || '—')}</dd><dt>إن لم يكتمل التمويل</dt><dd>${esc(o.if_not_funded || '—')}</dd>
       <dt>إثبات الوزن</dt><dd>${a.weight_net_kg != null ? `إجمالي <span class="num">${nf.format(a.weight_gross_kg)}</span> ناقص فارغ <span class="num">${nf.format(a.weight_tare_kg)}</span> يساوي صافي <b class="num">${nf.format(a.weight_net_kg)}</b> كغ` : '<span class="muted">يُسجَّل عند شراء الأصل</span>'}</dd>
       <dt>الفحص أو المعاينة</dt><dd>${a.inspection ? esc(a.inspection) : '<span class="muted">تُسجَّل عند شراء الأصل</span>'}</dd></dl></div>
-    <div class="card"><h2 style="margin-bottom:14px">مسار الفرصة</h2><ol class="steps">${FLOW.map((st, i) => `<li class="${o.status === 'cancelled' ? '' : i < idx ? 'done' : i === idx ? 'now' : ''}">${O_ST[st][0]}</li>`).join('')}</ol></div>
     <div class="grid g2">
       <div class="box est"><h3>تقديرات، وليست نتائج</h3><div class="tk"><span>المصاريف المقدرة</span><b>${money(o.est_expenses, o.currency)}</b></div><div class="tk"><span>سعر البيع المتوقع</span><b>${money(o.est_sale, o.currency)}</b></div><div class="tk"><span>رسوم المنصة من حصيلة البيع</span><b class="num">${o.fee_bps / 100}%</b></div></div>
       <div class="box act"><h3>نتائج محققة</h3><div class="tk"><span>المصاريف والرسوم الفعلية</span><b>${money(spent, o.currency)}</b></div><div class="tk"><span>حصيلة البيع</span><b>${money(o.sale_amount, o.currency)}</b></div>
