@@ -1006,3 +1006,9 @@ body.auth .shead{min-height:0;padding-bottom:14px}
 /* ختم البيزار الرسمي: حبر أخضر واحد، شفاف قليلًا ليبدو مختومًا فوق الورق */
 .seal-slot{display:inline-grid;place-items:center;flex:none}.bz-seal{display:block;mix-blend-mode:multiply;opacity:.92}
 @media print{.bz-seal{opacity:.95}}
+/* الستيكر الفضي بجانب الختم: يتراكب قليلًا كأنه ملصق حقيقي، ولمعة هولوغرام تتحرك على الشاشة فقط */
+.seal-slot.stamps{display:inline-flex;align-items:center}.seal-slot.stamps .bz-silver{margin-inline-end:-22px;position:relative;z-index:1}
+.bz-silver{display:block;transform:rotate(var(--tilt,8deg));filter:drop-shadow(0 1px 1.5px rgba(40,44,52,.35))}
+@media screen and (prefers-reduced-motion:no-preference){.bz-silver .bz-holo-band{animation:bzHolo 5.5s ease-in-out infinite}}
+@keyframes bzHolo{0%,100%{transform:translateX(-120px)}50%{transform:translateX(120px)}}
+@media print{.bz-silver{filter:none}.bz-silver .bz-holo-band{opacity:.6}}

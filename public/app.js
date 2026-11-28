@@ -1473,6 +1473,35 @@ const sealSvg = ({ code = '', date = '', ink = '#1f5a3e', size = 132, tilt = -9,
     ${date ? `<text x="${C}" y="${C + 38}" text-anchor="middle" font-family="Arial,sans-serif" font-size="5.8" letter-spacing=".4" direction="ltr">${esc(date)}</text>` : ''}
   </g></svg>`;
 };
+// الستيكر الفضي: ملصق معدني بحافة مسنّنة ولمعة هولوغرام، يحمل رمز الوثيقة. يلمع على الشاشة، ويُطبع بتدرج رمادي فضي
+const silverSticker = ({ code = '', size = 112, tilt = 8 } = {}) => {
+  const id = `bzv${++sealN}`, C = 100;
+  const teeth = Array.from({ length: 96 }, (_, i) => { const a = (i / 96) * Math.PI * 2 - Math.PI / 2, r = i % 2 ? 91.5 : 97; return `${(C + r * Math.cos(a)).toFixed(2)},${(C + r * Math.sin(a)).toFixed(2)}`; }).join(' ');
+  const rays = Array.from({ length: 60 }, (_, i) => { const a = (i / 60) * Math.PI * 2; return `<line x1="${(C + 54 * Math.cos(a)).toFixed(2)}" y1="${(C + 54 * Math.sin(a)).toFixed(2)}" x2="${(C + 72 * Math.cos(a)).toFixed(2)}" y2="${(C + 72 * Math.sin(a)).toFixed(2)}" stroke="url(#${id}r)" stroke-width="${i % 2 ? 0.6 : 1.4}"/>`; }).join('');
+  const emb = (txt) => `<g fill="#ffffff" opacity=".85" transform="translate(.5 .7)">${txt}</g><g fill="#4d545e">${txt}</g>`; // نقش بارز: ظل فاتح تحت النص
+  return `<svg class="bz-silver" viewBox="0 0 200 200" width="${size}" height="${size}" style="--tilt:${tilt}deg" role="img" aria-label="ستيكر فضي للتوثيق${code ? `، ${esc(code)}` : ''}">
+  <defs>
+    <linearGradient id="${id}g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fbfcfd"/><stop offset=".22" stop-color="#c3c8d0"/><stop offset=".42" stop-color="#eef0f3"/><stop offset=".58" stop-color="#9aa1ab"/><stop offset=".78" stop-color="#e3e6ea"/><stop offset="1" stop-color="#8b929c"/></linearGradient>
+    <linearGradient id="${id}i" x1="1" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e9ecef"/><stop offset=".5" stop-color="#b7bdc6"/><stop offset="1" stop-color="#f6f7f9"/></linearGradient>
+    <linearGradient id="${id}r" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7c838e"/><stop offset=".5" stop-color="#ffffff"/><stop offset="1" stop-color="#7c838e"/></linearGradient>
+    <linearGradient id="${id}h" class="bz-holo" x1="0" y1="0" x2="1" y2=".35"><stop offset="0" stop-color="#ff9ad5" stop-opacity="0"/><stop offset=".3" stop-color="#9ad7ff" stop-opacity=".45"/><stop offset=".45" stop-color="#b9ffcf" stop-opacity=".5"/><stop offset=".6" stop-color="#fff3a6" stop-opacity=".45"/><stop offset=".75" stop-color="#ffb3e6" stop-opacity=".35"/><stop offset="1" stop-color="#9ad7ff" stop-opacity="0"/></linearGradient>
+    <path id="${id}t" d="M${C - 64} ${C} A64 64 0 0 1 ${C + 64} ${C}"/><path id="${id}b" d="M${C - 71} ${C} A71 71 0 0 0 ${C + 71} ${C}"/>
+    <clipPath id="${id}c"><polygon points="${teeth}"/></clipPath>
+  </defs>
+  <polygon points="${teeth}" fill="#5d646e" transform="translate(0 1.4)" opacity=".35"/>
+  <polygon points="${teeth}" fill="url(#${id}g)" stroke="#8b929c" stroke-width=".6"/>
+  <g clip-path="url(#${id}c)"><rect class="bz-holo-band" x="-200" y="0" width="600" height="200" fill="url(#${id}h)" style="mix-blend-mode:screen"/></g>
+  <circle cx="${C}" cy="${C}" r="84" fill="none" stroke="#ffffff" stroke-width="1.2" opacity=".9"/><circle cx="${C}" cy="${C}" r="83" fill="none" stroke="#7c838e" stroke-width=".6"/>
+  ${emb(`<text font-family="Hasad,Tahoma,sans-serif" font-weight="700" font-size="10.5" text-anchor="middle" direction="rtl"><textPath href="#${id}t" startOffset="50%">أصلي · موثّق من البيزار</textPath></text>
+    <text font-family="Arial,sans-serif" font-weight="700" font-size="8" letter-spacing="1.4" text-anchor="middle" direction="ltr"><textPath href="#${id}b" startOffset="50%">GENUINE · VERIFIED</textPath></text>`)}
+  ${rays}
+  <circle cx="${C}" cy="${C}" r="52" fill="url(#${id}i)" stroke="#ffffff" stroke-width="1.2"/><circle cx="${C}" cy="${C}" r="49" fill="none" stroke="#868d97" stroke-width=".5"/>
+  <g transform="translate(${C - 10} ${C - 42}) scale(.85)" fill="none" stroke="#4d545e" stroke-width="2" stroke-linecap="round">${IC.grain}</g>
+  ${emb(`<text x="${C}" y="${C + 6}" text-anchor="middle" font-family="Ruqaa,Hasad,serif" font-weight="700" font-size="24">البيزار</text>
+    <text x="${C}" y="${C + 19}" text-anchor="middle" font-family="Hasad,Tahoma,sans-serif" font-weight="700" font-size="8">وثيقة موثّقة</text>
+    ${code ? `<text x="${C}" y="${C + 31}" text-anchor="middle" font-family="Arial,sans-serif" font-weight="700" font-size="6.2" letter-spacing=".4" direction="ltr">${esc(code)}</text>` : ''}`)}
+  </svg>`;
+};
 // إطار متموّج للشهادة كخلفية SVG
 const waveFrame = (() => { let p = ''; for (let i = 0; i < 5; i++) { let d = ''; for (let x = 0; x <= 48; x += 2) d += `${x ? 'L' : 'M'}${x} ${(12 + 7 * Math.sin((x / 48) * Math.PI * 2 + i * 0.7)).toFixed(2)}`; p += `<path d='${d}' fill='none' stroke='%23${['235641', 'b57a12', '235641', '8fae6d', '235641'][i]}' stroke-width='.7' opacity='.75'/>`; }
   return `url(data:image/svg+xml,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' width='48' height='24'>${p.replace(/%23/g, '#')}</svg>`).replace(/'/g, '%27')})`; })();
@@ -1515,7 +1544,7 @@ V.printCert = async (id) => {
         <div><dt>تكلفة الحصص</dt><dd>${money(c.cost, c.currency)}</dd></div>
         <div><dt>مالك منذ</dt><dd>${longDate(c.since)}</dd></div></dl>
       <footer class="cert2-foot">
-        <div class="cert2-sign"><span class="seal-slot">${sealSvg({ code: c.serial, date: isoDay(c.issued_at || Date.now()), size: 118 })}</span><div><span class="cert2-line"></span><b>إدارة منصة البيزار</b><small>مدير الأصل: ${esc(o.manager || 'مركز حصاد البلد')}</small></div></div>
+        <div class="cert2-sign"><span class="seal-slot stamps">${silverSticker({ code: c.code, size: 96 })}${sealSvg({ code: c.serial, date: isoDay(c.issued_at || Date.now()), size: 118 })}</span><div><span class="cert2-line"></span><b>إدارة منصة البيزار</b><small>مدير الأصل: ${esc(o.manager || 'مركز حصاد البلد')}</small></div></div>
         <div class="cert2-qr">${qrSvg(url, 96)}<div><span>امسح الرمز أو أدخل رمز التحقق في albizar.com/#/verify</span><b class="num" dir="ltr">${esc(c.code.replace(/(.{4})/g, '$1 ').trim())}</b></div></div>
       </footer>${S.users?.length ? '<p class="doc-demo cert2-demo">وضع تجريبي: هذه الشهادة ليست مستندًا قانونيًا.</p>' : ''}${micro}
     </div>
@@ -1549,7 +1578,7 @@ V.printAsset = async (id) => {
     <section class="deed-sec"><h3>الشهادات والإثباتات المرفقة</h3>
       ${r.proofs.length ? `<table class="doc-lines"><thead><tr><th>الوثيقة</th><th class="dm">التاريخ</th><th class="dm">الوزن أو العدد</th><th class="dm">الملفات</th></tr></thead><tbody>${r.proofs.map((p) => `<tr><td><span class="deed-k k-${p.kind}">${KP[p.kind] || ''}</span> ${esc(p.title)}${p.note ? `<small>${esc(p.note)}</small>` : ''}</td><td class="dm">${longDate(p.created_at)}</td><td class="dm">${p.weight_g != null ? `<span class="num">${nf.format(p.weight_g / 1000)}</span> كغ` : p.count_n != null ? `<span class="num">${p.count_n}</span>` : '—'}</td><td class="dm"><span class="noprint">${p.files.length ? p.files.map((f, i) => `<a href="${f.url}" target="_blank" rel="noopener">ملف ${i + 1}</a>`).join(' ') : '—'}</span><span class="onlyprint-i">${p.files.length} ملف</span></td></tr>`).join('')}</tbody></table>` : '<p class="deed-small">لم تُرفع وثائق بعد.</p>'}</section>
     <section class="deed-sec"><h3>البيع والتوزيع</h3><p class="deed-small" style="color:var(--ink)">${esc(o.sale_method || '')}. ${esc(o.distribution_rule || '')}</p></section>
-    <footer class="deed-foot"><div class="deed-sig"><span class="cert2-line"></span><b>${esc(o.manager || 'مركز حصاد البلد')}</b><small>مدير الأصل</small></div><span class="seal-slot">${sealSvg({ code: a.code, date: isoDay(Date.now()), size: 124 })}</span><div class="deed-sig"><span class="cert2-line"></span><b>منصة البيزار</b><small>الجهة المُصدِرة</small></div></footer>
+    <footer class="deed-foot"><div class="deed-sig"><span class="cert2-line"></span><b>${esc(o.manager || 'مركز حصاد البلد')}</b><small>مدير الأصل</small></div><span class="seal-slot stamps">${silverSticker({ code: a.code, size: 100 })}${sealSvg({ code: a.code, date: isoDay(Date.now()), size: 124 })}</span><div class="deed-sig"><span class="cert2-line"></span><b>منصة البيزار</b><small>الجهة المُصدِرة</small></div></footer>
     <p class="deed-note">كل وثيقة مذكورة محفوظة بملفها في صفحة الفرصة، قسم «إثبات الأصل». امسح الرمز أعلى السند لفتحها.${S.users?.length ? ' <b class="doc-demo">وضع تجريبي: هذه الوثيقة ليست مستندًا قانونيًا.</b>' : ''}</p>
   </article>`;
 };
