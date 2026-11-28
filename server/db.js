@@ -539,6 +539,13 @@ CREATE TABLE IF NOT EXISTS order_files (
     shares INTEGER NOT NULL, price INTEGER NOT NULL, fee INTEGER NOT NULL, idem_key TEXT NOT NULL, created_at INTEGER NOT NULL, UNIQUE (buyer_id, idem_key));
   CREATE TABLE IF NOT EXISTS invest_plans (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, amount INTEGER NOT NULL CHECK (amount > 0), day INTEGER NOT NULL CHECK (day BETWEEN 1 AND 28),
     kind TEXT NOT NULL DEFAULT 'any', status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','paused','deleted')), last_month TEXT, last_note TEXT, created_at INTEGER NOT NULL);`);
+  // التسمين: أهداف الفرصة وقاعدة النفوق، وسجل العلف، والنفوق، والتعويضات (تُنشأ هنا لأن البيانات التجريبية تحتاجها)
+  db.exec(`CREATE TABLE IF NOT EXISTS opp_fatten (opportunity_id INTEGER PRIMARY KEY REFERENCES opportunities(id), target_adg_g INTEGER, target_fcr_x100 INTEGER,
+      allow_mort_bps INTEGER NOT NULL DEFAULT 200, excess_cover TEXT NOT NULL DEFAULT 'operator' CHECK (excess_cover IN ('operator','insurance','participants')), insurer TEXT, policy_no TEXT, updated_at INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS opp_feed (id INTEGER PRIMARY KEY, opportunity_id INTEGER NOT NULL REFERENCES opportunities(id), kg INTEGER NOT NULL CHECK (kg > 0), cost INTEGER, note TEXT, at INTEGER NOT NULL, by_id INTEGER, idem_key TEXT NOT NULL, UNIQUE (opportunity_id, idem_key));
+    CREATE TABLE IF NOT EXISTS opp_deaths (id INTEGER PRIMARY KEY, opportunity_id INTEGER NOT NULL REFERENCES opportunities(id), heads INTEGER NOT NULL CHECK (heads > 0), weight_g INTEGER, cause TEXT NOT NULL, vet_name TEXT NOT NULL, tags TEXT, at INTEGER NOT NULL, by_id INTEGER, idem_key TEXT NOT NULL, UNIQUE (opportunity_id, idem_key));
+    CREATE TABLE IF NOT EXISTS opp_credits (id INTEGER PRIMARY KEY, opportunity_id INTEGER NOT NULL REFERENCES opportunities(id), death_id INTEGER, source TEXT NOT NULL CHECK (source IN ('operator','insurance','salvage')),
+      label TEXT NOT NULL, amount INTEGER NOT NULL CHECK (amount >= 0), status TEXT NOT NULL DEFAULT 'received' CHECK (status IN ('pending','received')), created_at INTEGER NOT NULL, received_at INTEGER);`);
   db.exec('CREATE TABLE IF NOT EXISTS opp_watch (user_id INTEGER NOT NULL, opportunity_id INTEGER NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY (user_id, opportunity_id))');
   const fc = db.prepare('PRAGMA table_info(feed_centers)').all().map((c) => c.name);
   for (const [c, t] of [['open_24h', 'INTEGER NOT NULL DEFAULT 1'], ['open_from', 'TEXT'], ['open_to', 'TEXT']]) if (!fc.includes(c)) db.exec(`ALTER TABLE feed_centers ADD COLUMN ${c} ${t}`);

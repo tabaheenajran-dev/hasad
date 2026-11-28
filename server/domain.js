@@ -36,7 +36,7 @@ export function audit(db, actor, action, entity, entityId, detail, now) {
     actor?.id ?? null, action, entity, entityId ?? null, detail ? JSON.stringify(detail) : null, now);
 }
 const WATCH_NOTE = { open: 'فُتح الاشتراك', funded: 'اكتمل التمويل', asset_purchased: 'اشتُري الأصل', listed: 'عُرض الأصل للبيع', sold: 'بيع الأصل', distributed: 'وُزّعت الأرباح', cancelled: 'أُلغيت الفرصة' };
-function event(db, oppId, status, note, now) {
+export function event(db, oppId, status, note, now) {
   run(db, 'INSERT INTO opportunity_events (opportunity_id, status, note, at) VALUES (?,?,?,?)', oppId, status, note ?? null, now);
   // من يتابع الفرصة يصله إشعار بكل مرحلة مهمة، مثل متابعة سهم
   if (WATCH_NOTE[status]) {
@@ -82,6 +82,8 @@ function move(db, { userId, currency, amount, kind, refType, refId, idem, now })
     userId, currency, amount, kind, refType ?? null, refId ?? null, idem, now);
   return true;
 }
+// مال يدخل حساب أمانات فرصة من خارجها: تعويض نفوق من المشغّل أو التأمين، أو ثمن ذبيحة ذُبحت اضطراريًا
+export const creditEscrow = (db, currency, amount, refId, idem, now) => move(db, { userId: ESCROW_ID, currency, amount, kind: 'opp_credit', refType: 'opportunity', refId, idem, now });
 export function topUpDemo(db, userId, currency, amount, idem, now) {
   return tx(db, () => move(db, { userId, currency, amount, kind: 'demo_topup', idem: `topup:${userId}:${idem}`, now }));
 }
@@ -245,7 +247,8 @@ export function opportunityCash(db, oppId) {
   const raised = confirmedShares(db, oppId) * o.share_price;
   const purchased = !['draft', 'open', 'funded', 'cancelled'].includes(o.status);
   const spent = one(db, 'SELECT COALESCE(SUM(amount),0) n FROM expenses WHERE opportunity_id=?', oppId).n;
-  return raised - (purchased ? o.asset_cost : 0) - spent + (o.sale_amount ?? 0);
+  const credits = one(db, "SELECT COALESCE(SUM(amount),0) n FROM opp_credits WHERE opportunity_id=? AND status='received'", oppId).n; // تعويض نفوق أو ثمن ذبح اضطراري
+  return raised - (purchased ? o.asset_cost : 0) - spent + (o.sale_amount ?? 0) + credits;
 }
 
 export function purchaseAsset(db, actor, oppId, d, now) {
@@ -334,7 +337,8 @@ export function distribute(db, actor, oppId, now) {
       const lines = [{ label: `نصيبك من حصيلة البيع (${r.shares} من ${o.shares_total} حصة)`, amount: part(o.sale_amount ?? 0) },
         { label: 'نصيبك مما بقي من مال الاشتراك بعد شراء الأصل', amount: part(confirmedShares(db, oppId) * o.share_price - o.asset_cost) },
         ...all(db, "SELECT label, amount FROM expenses WHERE opportunity_id=? AND kind='expense' ORDER BY id", oppId).map((e) => ({ label: `نصيبك من مصروف: ${e.label}`, amount: -part(e.amount) })),
-        ...all(db, "SELECT amount FROM expenses WHERE opportunity_id=? AND kind='platform_fee'", oppId).map((e) => ({ label: `نصيبك من رسوم المنصة ${o.fee_bps / 100}%`, amount: -part(e.amount) }))];
+        ...all(db, "SELECT amount FROM expenses WHERE opportunity_id=? AND kind='platform_fee'", oppId).map((e) => ({ label: `نصيبك من رسوم المنصة ${o.fee_bps / 100}%`, amount: -part(e.amount) })),
+        ...all(db, "SELECT label, amount FROM opp_credits WHERE opportunity_id=? AND status='received' ORDER BY id", oppId).map((c) => ({ label: `نصيبك من ${c.label}`, amount: part(c.amount) }))];
       const diff = r.payout - lines.reduce((t, l) => t + l.amount, 0);
       if (diff) lines.push({ label: 'فرق التقريب (يُوزَّع بالباقي الأكبر حتى لا يضيع قرش)', amount: diff });
       lines.push({ label: `ما دفعته عند المشاركة`, amount: cost, info: true }, { label: r.payout >= cost ? 'ربحك' : 'خسارتك', amount: r.payout - cost, info: true });

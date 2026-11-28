@@ -928,7 +928,9 @@ V.opp = async (id) => {
       <div class="row" style="gap:8px;flex-wrap:wrap">${canJoin ? '<button type="button" class="btn" data-act="oppTab" data-id="o-trade">اشترك الآن</button>' : ''}${S.me ? `<button type="button" class="btn ${o.watching ? '' : 'ghost'}" data-act="oppWatch" data-id="${o.id}" aria-pressed="${!!o.watching}">${o.watching ? '★ تتابعها' : '☆ تابع'}</button>` : ''}<a class="btn ghost" href="#/print/brochure/${o.id}">نشرة الفرصة</a></div>
       ${o.market && o.discount_bps > 100 ? `<p class="small muted" style="margin:0">قيمة الأصل بسعر النشرة اليوم <b class="num">${moneyShort(o.market.market, c)}</b>، واشتُري بـ <b class="num">${moneyShort(o.asset_cost, c)}</b>.</p>` : ''}</div></section>`;
   const facts = `<div class="ofacts"><div><span>الأصل</span><b>${qty(a.quantity_milli, a.unit)}</b></div><div><span>المكان</span><b>${esc(a.location || '—')}</b></div><div><span>من يدير الأصل</span><b>${esc(o.manager || '—')}</b></div><div><span>رسوم المنصة</span><b><span class="num">${nf.format(o.fee_bps / 100)}%</span> من البيع</b></div><div><span>البيع</span><b>${esc(o.sale_method ? o.sale_method.split(/[،,.]/)[0] : 'مزاد في السوق')}</b></div></div>`;
-  const TABS = [['o-how', 'آلية العمل'], ['o-strat', 'الاستراتيجية'], ['o-value', 'القيمة'], ['o-proof', 'إثبات الأصل'], ['o-docs', 'المستندات'], ['o-about', 'التفاصيل'], ['o-faq', 'أسئلة شائعة']];
+  const F = o.fatten;
+  const fat = F ? fattenCard(o, F) : '';
+  const TABS = [['o-how', 'آلية العمل'], ['o-strat', 'الاستراتيجية'], ...(F ? [['o-fat', 'التسمين والنفوق']] : []), ['o-value', 'القيمة'], ['o-proof', 'إثبات الأصل'], ['o-docs', 'المستندات'], ['o-about', 'التفاصيل'], ['o-faq', 'أسئلة شائعة']];
   const nav = `<nav class="otabs" aria-label="أقسام الفرصة">${TABS.map(([k, t], i) => `<button type="button" class="${i ? '' : 'on'}" data-act="oppTab" data-id="${k}">${t}</button>`).join('')}</nav>`;
   const HOW = [['open', 'التمويل', 'تشترك بعدد الحصص الذي تريده، وتصلك شهادة ملكية الحصص.'], ['asset_purchased', 'شراء الأصل', 'يشتري المركز الأصل بفاتورة ووزن وشهادة بيطرية عند الحاجة.'], ['holding', 'الحفظ والرعاية', 'تُنشر الأوزان والصور والمصاريف هنا أولًا بأول.'], ['sold', 'البيع', 'مزاد في سوق المنصة، والمال محجوز حتى يؤكد المشتري الاستلام.'], ['distributed', 'التوزيع', 'يُحوَّل صافي البيع إلى محفظتك بنسبة حصصك، ربحًا أو خسارة.']];
   const how = `<section class="card" id="o-how"><h2>آلية العمل</h2><ol class="ohow2">${HOW.map(([st, t, d]) => { const k = FLOW.indexOf(st), stt = o.status === 'cancelled' ? '' : idx > k || (st === 'distributed' && o.status === 'distributed') ? 'done' : idx === k || (idx > k - 1 && idx < k) ? 'now' : '';
@@ -1005,9 +1007,50 @@ V.opp = async (id) => {
     <div class="legend" style="margin:8px 0 0"><span><i style="background:var(--green)"></i>مؤكدة</span><span><i style="background:#c9b27a"></i>محجوزة مؤقتًا</span>${canJoin ? '<span><i style="background:var(--lime);box-shadow:inset 0 0 0 1.5px var(--green)"></i>اختيارك</span>' : ''}<span><i style="background:#e3eae1"></i>متاحة</span></div></section>`;
 
   return `<a href="#/opps">العودة إلى الفرص</a>${hero}${facts}${linkForm}${stratForm}${nav}
-  <div class="split osplit"><div class="grid">${how}${strat}${price}${stats}<div id="o-proof">${proofCard(o, pf)}</div>${docs}${about}${boxes}${faq}${log}</div>
+  <div class="split osplit"><div class="grid">${how}${strat}${fat}${price}${stats}<div id="o-proof">${proofCard(o, pf)}</div>${docs}${about}${boxes}${faq}${log}</div>
   <aside class="side osidebar">${trade}${mine}${shares}</aside></div>`;
 };
+// أرقام التسمين وقاعدة النفوق لفرص المواشي
+function fattenCard(o, F) {
+  const c = o.currency, T = F.targets, R = F.rule, has = F.adg_g != null;
+  const st = (ok) => (ok == null ? '' : `<span class="fk-s ${ok ? 'ok' : 'warn'}">${ok ? 'ضمن الهدف' : 'دون الهدف'}</span>`);
+  const kpi = (t, v, unit, sub, ok) => `<div class="fk"><span class="fk-t">${t}</span><b>${v}</b><span class="fk-u">${unit}</span>${sub ? `<small>${sub}</small>` : ''}${st(ok)}</div>`;
+  const ser = F.series, W = 520, H = 150, P = 22;
+  const chart = ser.length >= 2 ? (() => { const vs = ser.map((x) => x.avg_kg), mn = Math.min(...vs) - 1, mx = Math.max(...vs) + 1, t0 = ser[0].at, t1 = ser.at(-1).at;
+    const x = (t) => P + ((t - t0) / (t1 - t0 || 1)) * (W - 2 * P), y = (v) => H - P - ((v - mn) / (mx - mn)) * (H - 2 * P);
+    const tgt = T.adg_g ? `<path d="M${x(t0)} ${y(ser[0].avg_kg)}L${x(t1)} ${y(ser[0].avg_kg + (T.adg_g / 1000) * ((t1 - t0) / 86_400_000))}" stroke="#b57a12" stroke-dasharray="5 4" fill="none" stroke-width="1.5"/>` : '';
+    return `<svg class="fchart" viewBox="0 0 ${W} ${H + 18}" role="img" aria-label="متوسط وزن الرأس">${tgt}<path d="${ser.map((p, i) => `${i ? 'L' : 'M'}${x(p.at).toFixed(1)} ${y(p.avg_kg).toFixed(1)}`).join('')}" fill="none" stroke="#235641" stroke-width="2.6"/>
+      ${ser.map((p) => `<circle cx="${x(p.at)}" cy="${y(p.avg_kg)}" r="4.5" fill="#235641"/><text x="${x(p.at)}" y="${y(p.avg_kg) - 10}" font-size="12" font-weight="700" text-anchor="middle" fill="#142a21" direction="ltr">${p.avg_kg} كغ</text><text x="${x(p.at)}" y="${H + 14}" font-size="11" text-anchor="middle" fill="#7c8a82">${new Date(p.at).toLocaleDateString('ar', { numberingSystem: 'latn', day: 'numeric', month: 'short' })}</text>`).join('')}</svg>
+      <div class="gc-leg"><span><i class="l" style="background:#235641"></i>متوسط وزن الرأس الفعلي</span>${T.adg_g ? `<span><i class="d"></i>المستهدف (${T.adg_g} غ/يوم)</span>` : ''}</div>`; })() : '';
+  const allowTxt = `حتى <b class="num">${nf.format(R.allow_mort_bps / 100)}%</b> من الرؤوس${R.allow_heads ? ` (<span class="num">${R.allow_heads}</span> من <span class="num">${F.heads0}</span>)` : ` (أقل من رأس واحد من <span class="num">${F.heads0}</span>)`}`;
+  const coverTxt = R.excess_cover === 'operator' ? `يعوّضه مشغّل الفرصة بسعر شراء الرأس (<b>${money(R.per_head, c)}</b>)، ويُضاف التعويض إلى صافي التوزيع.`
+    : R.excess_cover === 'insurance' ? `يعوّضه التأمين لدى <b>${esc(R.insurer || '')}</b>${R.policy_no ? `، وثيقة رقم <span class="num" dir="ltr">${esc(R.policy_no)}</span>` : ''}. يُضاف التعويض إلى الصافي عند استلامه.` : 'يتحمله المشاركون من صافي البيع، كأي مصروف.';
+  const rule = `<div class="frule"><h3>قاعدة النفوق</h3><ol>
+      <li><b>${allowTxt}</b><span>يتحمله المشاركون، وهو محسوب في تقديرات المصاريف.</span></li>
+      <li><b>ما زاد على ذلك</b><span>${coverTxt}</span></li>
+      <li><b>الذبح الاضطراري</b><span>إن ذُبح رأس مريض قبل نفوقه، يُباع ويُضاف ثمنه إلى حساب الفرصة.</span></li>
+      <li><b>الشفافية</b><span>كل نفوق يُسجَّل بسببه واسم الطبيب البيطري، ويصل إشعار لكل مشارك. القاعدة تُعلن قبل الاشتراك، ولا تُغيَّر بعده إلا لصالح المشاركين.</span></li></ol></div>`;
+  const admin = can('admin', 'ops') ? `<details class="admlink"><summary>للإدارة: أهداف التسمين وقاعدة النفوق</summary><form class="ffm" data-form="fatSet" data-id="${o.id}">
+      <label>الزيادة اليومية المستهدفة (غ)<input name="target_adg_g" type="number" min="1" value="${T.adg_g ?? ''}"></label><label>معامل التحويل المستهدف<input name="target_fcr" type="number" step="0.1" min="1" value="${T.fcr ?? ''}"></label>
+      <label>نسبة النفوق المقبولة %<input name="allow_mort_pct" type="number" step="0.5" min="0" max="20" value="${R.allow_mort_bps / 100}" required></label>
+      <label>النفوق الزائد<select name="excess_cover">${[['operator', 'يعوّضه المشغّل'], ['insurance', 'يعوّضه التأمين'], ['participants', 'يتحمله المشاركون']].map(([k, t]) => `<option value="${k}" ${R.excess_cover === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+      <label>شركة التأمين<input name="insurer" value="${esc(R.insurer || '')}"></label><label>رقم الوثيقة<input name="policy_no" value="${esc(R.policy_no || '')}" dir="ltr"></label><button class="btn sm">احفظ</button></form></details>
+    ${['asset_purchased', 'holding', 'listed'].includes(o.status) ? `<details class="admlink"><summary>للإدارة: سجّل علفًا أو نفوقًا</summary>
+      <form class="ffm" data-form="fatFeed" data-id="${o.id}"><label>علف (كغ)<input name="kg" type="number" min="1" required></label><label>التكلفة $<input name="cost" type="number" step="0.01" min="0"></label><label>الصنف<input name="note" maxlength="80" placeholder="علف تسمين مركّب"></label><button class="btn sm">سجّل العلف</button></form>
+      <form class="ffm" data-form="fatDeath" data-id="${o.id}" style="margin-top:10px"><label>رؤوس نافقة<input name="heads" type="number" min="1" value="1" required></label><label>السبب<input name="cause" required maxlength="120"></label><label>الطبيب البيطري<input name="vet_name" required maxlength="80"></label><label>أرقام الأذن<input name="tags" maxlength="60" dir="ltr"></label><label>ثمن الذبيحة إن ذُبحت $<input name="salvage" type="number" step="0.01" min="0"></label><button class="btn sm danger">سجّل النفوق</button></form></details>` : ''}
+    ${F.credits.filter((x) => x.status === 'pending').map((x) => `<form class="ffm" data-form="fatIns" data-id="${x.id}"><span>${esc(x.label)}: متوقع ${money(x.amount, c)}</span><label>المستلم $<input name="amount" type="number" step="0.01" min="0" value="${x.amount / 100}"></label><button class="btn sm">سجّل الاستلام</button></form>`).join('')}` : '';
+  return `<section class="card fcard" id="o-fat"><div class="row between" style="flex-wrap:wrap;gap:8px"><h2>أرقام التسمين</h2>${has ? `<span class="small muted">من أول وزن إلى آخر وزن، <span class="num">${F.days}</span> يومًا</span>` : ''}</div>
+    ${has ? `<div class="fks">${kpi('الزيادة اليومية للرأس', `<span class="num">${F.adg_g}</span>`, 'غرام في اليوم', T.adg_g ? `المستهدف <span class="num">${T.adg_g}</span> غ` : '', T.adg_g ? F.adg_g >= T.adg_g : null)}
+      ${kpi('معامل التحويل الغذائي', F.fcr != null ? `<span class="num">${F.fcr}</span>` : '—', 'كغ علف لكل كغ لحم', T.fcr ? `المستهدف <span class="num">${T.fcr}</span>، والأقل أفضل` : 'الأقل أفضل', T.fcr && F.fcr != null ? F.fcr <= T.fcr : null)}
+      ${kpi('تكلفة الكيلو المكتسب', F.cost_per_kg_feed != null ? `<span class="fk-m">${money(F.cost_per_kg_feed, c)}</span>` : '—', 'علف لكل كغ زيادة', F.cost_per_kg_all != null && F.cost_per_kg_all !== F.cost_per_kg_feed ? `مع كل المصاريف ${moneyShort(F.cost_per_kg_all, c)}` : '')}
+      ${kpi('نسبة النفوق', `<span class="num" dir="ltr">${nf.format(F.mortality_bps / 100)}%</span>`, `<span class="num">${F.dead}</span> من <span class="num">${F.heads0}</span> رأسًا`, `المقبول <span class="num">${nf.format(R.allow_mort_bps / 100)}%</span>`, F.mortality_bps <= R.allow_mort_bps)}</div>
+      <div class="fmid">${chart ? `<div>${chart}</div>` : ''}<dl class="fnums"><div><dt>الزيادة الكلية للقطيع</dt><dd><span class="num">${nf.format(F.gain_kg)}</span> كغ</dd></div><div><dt>العلف في المدة</dt><dd><span class="num">${nf.format(F.feed_kg)}</span> كغ</dd></div><div><dt>علف الرأس يوميًا</dt><dd><span class="num">${F.feed_per_head_day}</span> كغ</dd></div><div><dt>الرؤوس الحية</dt><dd><span class="num">${F.alive}</span></dd></div></dl></div>`
+      : `<p class="muted" style="margin:4px 0 12px">تظهر الزيادة اليومية ومعامل التحويل وتكلفة الكيلو بعد أول وزنين للقطيع.${T.adg_g || T.fcr ? ` المستهدف: ${T.adg_g ? `زيادة <span class="num">${T.adg_g}</span> غ يوميًا للرأس` : ''}${T.adg_g && T.fcr ? '، و' : ''}${T.fcr ? `معامل تحويل <span class="num">${T.fcr}</span>` : ''}.` : ''}</p>`}
+    ${rule}
+    ${F.deaths.length ? `<h3 class="fh3">سجل النفوق</h3><div class="scroll"><table><tr><th>التاريخ</th><th>الرؤوس</th><th>السبب</th><th>الطبيب</th><th>الأذن</th></tr>${F.deaths.map((x) => `<tr><td>${dt(x.at)}</td><td class="num">${x.heads}</td><td>${esc(x.cause)}</td><td>${esc(x.vet_name)}</td><td class="num">${esc(x.tags || '—')}</td></tr>`).join('')}</table></div>` : ''}
+    ${F.credits.length ? `<ul class="fcred">${F.credits.map((x) => `<li><span>${esc(x.label)}</span><b>${money(x.amount, c)}</b>${x.status === 'pending' ? '<span class="tag warn">بانتظار التأمين</span>' : '<span class="tag ok">أُضيف إلى حساب الفرصة</span>'}</li>`).join('')}</ul>` : ''}
+    ${admin}</section>`;
+}
 // لوحتا التداول بين المشاركين: الشراء من العروض، وبيع حصصك
 function marketPanels(o, mk) {
   const v = o.value, c = o.currency, other = mk.listings.filter((l) => !l.mine), mine = mk.listings.filter((l) => l.mine);
@@ -1430,7 +1473,8 @@ V.printBrochure = async (id) => {
           <dl><dt>المدة</dt><dd>${daysTxt(x.hold_days)}</dd><dt>البيع المقدّر</dt><dd>${moneyShort(x.est_sale, c)}</dd><dt>الصافي للحصة</dt><dd>${moneyShort(x.net_per_share, c)}</dd></dl></div>`).join('')}</div>
         <p class="bp-warn">توقعات مبنية على افتراضات السوق، وليست نتائج. التفاصيل في «ملف التوقعات».</p>` : ''}
       <h2>كيف تعمل</h2><ol class="bp-how"><li><b>تشترك</b><span>وتصلك شهادة ملكية الحصص</span></li><li><b>نشتري الأصل</b><span>بفاتورة ووزن وشهادات</span></li><li><b>نحفظ ونرعى</b><span>ونَنشر كل تحديث</span></li><li><b>نبيع في مزاد</b><span>والمال محجوز حتى الاستلام</span></li><li><b>نوزّع الصافي</b><span>بنسبة الحصص إلى محفظتك</span></li></ol>
-      <div class="bp-risk"><h3>المخاطر</h3><p>قد يُباع الأصل بأقل من المتوقع فتخسر جزءًا من رأس مالك. قد تتغير الأسعار أو يتأخر البيع، وقد تنفق رؤوس من المواشي. المبالغ لا تُستردّ قبل البيع إلا ببيع حصصك لمشارك آخر.</p></div>
+      <div class="bp-risk"><h3>المخاطر</h3><p>قد يُباع الأصل بأقل من المتوقع فتخسر جزءًا من رأس مالك. قد تتغير الأسعار أو يتأخر البيع، وقد تنفق رؤوس من المواشي. المبالغ لا تُستردّ قبل البيع إلا ببيع حصصك لمشارك آخر.</p>
+        ${o.fatten ? `<p><b>قاعدة النفوق:</b> حتى ${nf.format(o.fatten.rule.allow_mort_bps / 100)}% من الرؤوس يتحمله المشاركون، وما زاد ${o.fatten.rule.cover_text}${o.fatten.rule.excess_cover === 'operator' ? ` بسعر شراء الرأس (${moneyShort(o.fatten.rule.per_head, o.currency)})` : ''}.</p>` : ''}</div>
       <dl class="doc-meta"><div><dt>من يدير الأصل</dt><dd>${esc(o.manager || '—')}</dd></div><div><dt>رسوم المنصة</dt><dd><span class="num">${nf.format(o.fee_bps / 100)}%</span> من حصيلة البيع</dd></div><div><dt>إن لم يكتمل التمويل</dt><dd>${esc(o.if_not_funded || '—')}</dd></div><div><dt>يُغلق التمويل</dt><dd>${longDate(o.funding_deadline)}</dd></div></dl>
       <footer class="doc-foot"><p>صدرت من منصة البيزار في ${longDate(Date.now())}. الأرقام كما في صفحة الفرصة وقت الطباعة.</p>${demoNote('هذه النشرة')}</footer>
     </section>
@@ -2197,6 +2241,10 @@ const FORMS = {
   buyShares: (f) => { f.dataset.idem ||= uuid(); return run(() => api('POST', `/api/share-listings/${f.dataset.id}/buy`, { shares: +f.shares.value, idem: f.dataset.idem }), 'اشتريت الحصص، ووصلك الإيصال.'); },
   sellShares: (f) => run(() => api('POST', `/api/opportunities/${f.dataset.id}/listings`, { shares: +f.shares.value, price: toMinor(f.price.value) }), 'عُرضت حصصك للبيع.'),
   planNew: (f) => run(() => api('POST', '/api/invest-plans', { amount: toMinor(f.amount.value), day: +f.day.value, kind: f.kind.value }), 'بدأت خطة الاستثمار الشهري.'),
+  fatSet: (f) => run(() => api('POST', `/api/opportunities/${f.dataset.id}/fatten`, { target_adg_g: f.target_adg_g.value, target_fcr: f.target_fcr.value, allow_mort_pct: f.allow_mort_pct.value, excess_cover: f.excess_cover.value, insurer: f.insurer.value, policy_no: f.policy_no.value }), 'حُفظت أهداف التسمين وقاعدة النفوق.'),
+  fatFeed: (f) => { f.dataset.idem ||= uuid(); return run(() => api('POST', `/api/opportunities/${f.dataset.id}/feed`, { kg: +f.kg.value, cost: f.cost.value ? toMinor(f.cost.value) : null, note: f.note.value, idem: f.dataset.idem }), 'سُجّل العلف.'); },
+  fatDeath: (f) => { if (!confirm('تسجيل النفوق يُبلغ كل المشاركين ويطبّق قاعدة التعويض. متابعة؟')) return; f.dataset.idem ||= uuid(); return run(() => api('POST', `/api/opportunities/${f.dataset.id}/deaths`, { heads: +f.heads.value, cause: f.cause.value, vet_name: f.vet_name.value, tags: f.tags.value, salvage: f.salvage.value ? toMinor(f.salvage.value) : null, idem: f.dataset.idem }), 'سُجّل النفوق وأُبلغ المشاركون.'); },
+  fatIns: (f) => run(() => api('POST', `/api/opp-credits/${f.dataset.id}/receive`, { amount: toMinor(f.amount.value) }), 'سُجّل استلام تعويض التأمين.'),
   stratNew: (f) => run(() => api('POST', `/api/opportunities/${f.dataset.id}/strategies`, { label: f.label.value, description: f.description.value, hold_days: f.hold_days.value ? +f.hold_days.value : null,
     est_sale: Math.round(parseFloat(f.est_sale.value) * 100), est_expenses: Math.round(parseFloat(f.est_expenses.value) * 100), is_default: f.is_default.checked }), 'أُضيفت الخطة.'),
   oppLink: (f) => run(() => api('POST', `/api/opportunities/${f.dataset.id}/price-link`, f.item.value ? { bulletin_item_id: +f.item.value, value_units_milli: Math.round(parseFloat(f.units.value) * 1000) } : { bulletin_item_id: null }), 'حُفظ الربط بالنشرة.'),

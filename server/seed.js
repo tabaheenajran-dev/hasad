@@ -1,4 +1,5 @@
 // بيانات تجريبية عربية. كل الأسعار والأرصدة هنا افتراضية للتجربة، وليست أسعار سوق.
+import * as FAT from './fatten.js';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { existsSync, rmSync, mkdirSync, writeFileSync } from 'node:fs';
@@ -289,7 +290,6 @@ export function seed(db, now, opts = {}) {
     d.addExpense(db, acc, corn, 'تحميل ونقل إلى المستودع', 60_00, k('cr-e1'), tB + DAY);
     const lambs = stakeOpp('GN-2611-06', 'sheep', 'قطيع عواس للتسمين — ٣٠ رأسًا', 'خراف عواس قطيع GN-2611-06', 30_000, 'رأس', item('خروف عواس'), 1_260_000, [[samer, 20], [firas, 15], [maher, 15]],
       { description: 'ثلاثون خروف عواس بمتوسط ٤٢ كغ قائم، في حظيرة المركز. قيمة الحصة = الوزن القائم × سعر الكيلو في نشرة حلب.', inspection: '٣٠ رأسًا، متوسط الوزن ٤٢ كغ، بطاقة بيطرية' });
-    d.addExpense(db, acc, lambs, 'علف تسمين أسبوعين', 120_00, k('lb-e1'), tB + 7 * DAY);
     // الفرصتان المفتوحتان للاشتراك مرتبطتان أيضًا: الشعير بالطن، والقطيع بالكيلو القائم
     d.linkOpportunityPrice(db, admin, barley, { bulletin_item_id: item('شعير').id, value_units_milli: 20_000 }, now);
     d.linkOpportunityPrice(db, admin, flock, { bulletin_item_id: item('خروف عواس').id, value_units_milli: 24 * 45 * 1000 }, now);
@@ -371,9 +371,14 @@ export function seed(db, now, opts = {}) {
     proof(corn, 'count', 'جرد نصف شهري', 'أعيد وزن عيّنة من ٢٠ كيسًا وجُرد العدد.', now - 2 * DAY, { count: 300, weight_kg: 14_990 });
     proof(lambs, 'weigh', 'شهادة الميزان وعدّ القطيع', 'الخراف موسومة بأرقام الأذن ١ إلى ٣٠.', tB, { count: 30, weight_kg: 1_260, file: 'weigh' });
     proof(lambs, 'vet', 'الشهادة البيطرية', 'فحص القطيع ولقاحاته عند الشراء.', tB, { count: 30, file: 'vet' });
-    proof(lambs, 'weigh', 'الوزن الأسبوعي', 'وزن جماعي على ميزان الحظيرة.', tB + 7 * DAY, { count: 30, weight_kg: 1_365 });
-    proof(lambs, 'inspect', 'زيارة بيطرية', 'لقاح التسمم المعوي، لا نفوق ولا إصابات.', tB + 10 * DAY, { count: 30 });
-    proof(lambs, 'weigh', 'الوزن الأسبوعي', 'وزن جماعي على ميزان الحظيرة.', now - DAY, { count: 30, weight_kg: 1_452 });
+    proof(lambs, 'weigh', 'الوزن الأسبوعي', 'وزن جماعي على ميزان الحظيرة.', tB + 7 * DAY, { count: 30, weight_kg: 1_302 });
+    proof(lambs, 'inspect', 'زيارة بيطرية', 'بعد نفوق رأس يوم ٩: لقاح التسمم المعوي لبقية القطيع، لا إصابات جديدة.', tB + 10 * DAY, { count: 29 });
+    proof(lambs, 'weigh', 'الوزن الأسبوعي', 'وزن جماعي على ميزان الحظيرة.', now - DAY, { count: 29, weight_kg: 1_296 });
+    // التسمين: الأهداف وقاعدة النفوق، والعلف المصروف، ورأس نافق عوّضه المشغّل
+    for (const o of [lambs, id('GN-2611-02')].filter(Boolean)) FAT.setFatten(db, admin, o, { target_adg_g: 220, target_fcr: 6.5, allow_mort_pct: 2, excess_cover: 'operator' }, tB);
+    [[tB, 260, 83_20, 'شعير مجروش ونخالة'], [tB + 5 * DAY, 140, 44_80, 'علف تسمين مركّب'], [tB + 9 * DAY, 120, 38_40, 'علف تسمين مركّب']]
+      .forEach(([at, kg, cost, note], i) => FAT.addFeed(db, acc, lambs, { kg, cost, note, at, idem: `seed-feed-${i}` }, at));
+    FAT.addDeath(db, admin, lambs, { heads: 1, cause: 'التهاب رئوي حاد', vet_name: 'د. أحمد الخلف', tags: '17', weight_kg: 41, idem: 'seed-death-1', at: tB + 9 * DAY }, tB + 9 * DAY);
     proof(oil, 'inspect', 'فحص عيّنة الزيت في المعصرة', 'حموضة ٠٫٤٪، طعم ورائحة سليمة. يُشترى بعد اكتمال التمويل.', now - 2 * H);
     proof(herd, 'weigh', 'شهادة الميزان وعدّ القطيع', 'معاينة لدى المربية.', t2 + DAY, { count: 40, weight_kg: 1_760, file: 'weigh' });
     proof(herd, 'vet', 'الشهادة البيطرية', 'فحص القطيع عند الشراء.', t2 + DAY, { count: 40, file: 'vet' });

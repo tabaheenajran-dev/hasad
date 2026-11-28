@@ -12,6 +12,7 @@ import { videoSeconds } from './video.js';
 import { makeCodeSender } from './otp.js';
 import { withValue, portfolioSummary, toggleWatch, isWatching, reviewReservation, getShareReceipt, shareStatement } from './stake.js';
 import { SOON_SCHEMA, joinWaitlist, waitlist } from './soon.js';
+import * as FAT from './fatten.js';
 import { OPPX_SCHEMA, listExtras, pageExtras, addStrategy, removeStrategy } from './oppx.js';
 import { CERT_SCHEMA, shareCertificate, verifyCertificate, assetDocument } from './certs.js';
 import { PROOF_SCHEMA, addProof, proofSlot, proofSlotFor, proofMagicOk, addProofFile, proofByFile, removeProof, listProofs, trackRecord } from './proof.js';
@@ -230,7 +231,7 @@ export function createApp(db, { clock = () => Date.now(), uploads = process.env.
     ['GET', /^\/api\/opportunities\/(\d+)$/, ({ user, m, now }) => {
       const o = d.viewOpportunity(db, +m[1], now);
       if (o.status === 'draft' && !(user && ['admin', 'ops', 'accountant'].includes(user.role))) throw new d.AppError('NOT_FOUND', 'الفرصة غير موجودة', 404);
-      return { ...withValue(db, o, now), ...pageExtras(db, o), watching: isWatching(db, user, o.id), my_shares: user ? db.prepare("SELECT COALESCE(SUM(shares),0) n FROM reservations WHERE opportunity_id=? AND user_id=? AND status='confirmed'").get(o.id, user.id).n : 0 };
+      return { ...withValue(db, o, now), ...pageExtras(db, o), fatten: FAT.fattening(db, o.id, now), watching: isWatching(db, user, o.id), my_shares: user ? db.prepare("SELECT COALESCE(SUM(shares),0) n FROM reservations WHERE opportunity_id=? AND user_id=? AND status='confirmed'").get(o.id, user.id).n : 0 };
     }],
     ['POST', /^\/api\/opportunities$/, ({ user, b, now }) => ({ id: d.createOpportunity(db, user, b, now) })],
     ['POST', /^\/api\/opportunities\/(\d+)\/publish$/, ({ user, m, now }) => d.publishOpportunity(db, user, +m[1], now)],
@@ -377,6 +378,10 @@ export function createApp(db, { clock = () => Date.now(), uploads = process.env.
     ['GET', /^\/api\/opportunities\/(\d+)\/certificate$/, ({ user, m, now }) => shareCertificate(db, user, +m[1], now)],
     ['GET', /^\/api\/opportunities\/(\d+)\/asset-document$/, ({ m }) => assetDocument(db, +m[1])],
     ['GET', /^\/api\/verify\/([A-Za-z0-9]{6,20})$/, ({ m }) => verifyCertificate(db, m[1])],
+    ['POST', /^\/api\/opportunities\/(\d+)\/fatten$/, ({ user, m, b, now }) => FAT.setFatten(db, user, +m[1], b, now)],
+    ['POST', /^\/api\/opportunities\/(\d+)\/feed$/, ({ user, m, b, now }) => FAT.addFeed(db, user, +m[1], b, now)],
+    ['POST', /^\/api\/opportunities\/(\d+)\/deaths$/, ({ user, m, b, now }) => FAT.addDeath(db, user, +m[1], b, now)],
+    ['POST', /^\/api\/opp-credits\/(\d+)\/receive$/, ({ user, m, b, now }) => FAT.receiveInsurance(db, user, +m[1], b, now)],
     ['POST', /^\/api\/opportunities\/(\d+)\/strategies$/, ({ user, m, b }) => addStrategy(db, user, +m[1], b)],
     ['POST', /^\/api\/strategies\/(\d+)\/delete$/, ({ user, m }) => removeStrategy(db, user, +m[1])],
     ['GET', /^\/api\/track-record$/, ({ now }) => trackRecord(db, now)],
