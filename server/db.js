@@ -548,6 +548,17 @@ CREATE TABLE IF NOT EXISTS order_files (
       label TEXT NOT NULL, amount INTEGER NOT NULL CHECK (amount >= 0), status TEXT NOT NULL DEFAULT 'received' CHECK (status IN ('pending','received')), created_at INTEGER NOT NULL, received_at INTEGER);`);
   db.exec(`CREATE TABLE IF NOT EXISTS opp_strategies (id INTEGER PRIMARY KEY, opportunity_id INTEGER NOT NULL REFERENCES opportunities(id), label TEXT NOT NULL, description TEXT,
     hold_days INTEGER, est_sale INTEGER NOT NULL, est_expenses INTEGER NOT NULL, is_default INTEGER NOT NULL DEFAULT 0, sort INTEGER NOT NULL DEFAULT 0);`); // خطط البيع (أيضًا في oppx.js)
+  // الشراء بالأجل حتى البيع: سقف لكل مربٍّ، ومشتريات العلف الآجلة، وسدادها من ثمن البيع أو نقدًا
+  db.exec(`CREATE TABLE IF NOT EXISTS credit_lines (user_id INTEGER PRIMARY KEY REFERENCES users(id), limit_amount INTEGER NOT NULL DEFAULT 0, guarantor_name TEXT, guarantor_phone TEXT,
+      status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','frozen')), frozen_reason TEXT, note TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS credit_buys (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), feed_order_id INTEGER NOT NULL UNIQUE REFERENCES feed_orders(id), label TEXT NOT NULL,
+      cash_price INTEGER NOT NULL, credit_price INTEGER NOT NULL, paid INTEGER NOT NULL DEFAULT 0, currency TEXT NOT NULL, due_at INTEGER NOT NULL,
+      status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','paid')), overdue_notified INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, paid_at INTEGER);
+    CREATE TABLE IF NOT EXISTS credit_pays (id INTEGER PRIMARY KEY, credit_buy_id INTEGER NOT NULL REFERENCES credit_buys(id), amount INTEGER NOT NULL CHECK (amount > 0), source TEXT NOT NULL CHECK (source IN ('sale','cash','guarantor')),
+      ref TEXT, created_at INTEGER NOT NULL);`);
+  { const fo = db.prepare('PRAGMA table_info(feed_orders)').all().map((c) => c.name);
+    if (!fo.includes('pay_mode')) db.exec("ALTER TABLE feed_orders ADD COLUMN pay_mode TEXT NOT NULL DEFAULT 'cash'");
+    if (!fo.includes('credit_total')) db.exec('ALTER TABLE feed_orders ADD COLUMN credit_total INTEGER'); }
   // تمويل المزارعين بالسَّلَم: شروط العقد، وطلبات المزارعين، وتسوية نقص المحصول
   db.exec(`CREATE TABLE IF NOT EXISTS salam_terms (opportunity_id INTEGER PRIMARY KEY REFERENCES opportunities(id), farmer_name TEXT NOT NULL, farmer_user_id INTEGER, village TEXT, area_dunum REAL, yield_kg_dunum INTEGER,
       crop TEXT NOT NULL, grade TEXT NOT NULL, unit_price INTEGER NOT NULL, delivery_from INTEGER NOT NULL, delivery_to INTEGER NOT NULL, delivery_place TEXT NOT NULL, uses TEXT NOT NULL DEFAULT '[]',

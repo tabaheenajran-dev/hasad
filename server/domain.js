@@ -1,3 +1,4 @@
+import * as CREDIT from './credit.js';
 import { createHash, randomInt } from 'node:crypto';
 // منطق الأعمال. كل دالة تأخذ الوقت «now» من الخادم، ولا تثق بأي وقت أو مبلغ يحسبه العميل.
 import { tx } from './db.js';
@@ -84,6 +85,7 @@ function move(db, { userId, currency, amount, kind, refType, refId, idem, now })
 }
 // مال يدخل حساب أمانات فرصة من خارجها: تعويض نفوق من المشغّل أو التأمين، أو ثمن ذبيحة ذُبحت اضطراريًا
 export const creditEscrow = (db, currency, amount, refId, idem, now) => move(db, { userId: ESCROW_ID, currency, amount, kind: 'opp_credit', refType: 'opportunity', refId, idem, now });
+export const moveFunds = (db, userId, currency, amount, kind, idem, now) => move(db, { userId, currency, amount, kind, idem, now });
 export function topUpDemo(db, userId, currency, amount, idem, now) {
   return tx(db, () => move(db, { userId, currency, amount, kind: 'demo_topup', idem: `topup:${userId}:${idem}`, now }));
 }
@@ -1060,6 +1062,7 @@ function releaseHandover(db, h, now, cut = 0) {
     move(db, { userId, currency: o.currency, amount, kind, refType: 'order', refId: o.id, idem: `handover:${h.id}:${tag}`, now }); } };
   if (cut > 0) mv(o.buyer_id, cut, 'dispute_refund', 'refund');
   mv(o.seller_id, seller, 'auction_proceeds', 'seller');
+  if (o.seller_id !== ESCROW_ID) CREDIT.collectFromSale(db, o.seller_id, seller, o.currency, `handover:${h.id}`, now); // سداد العلف الآجل من ثمن البيع
   mv(REVENUE_ID, h.commission_part, 'market_commission', 'commission');
   mv(REVENUE_ID, h.transport_part, 'transport_fee', 'transport');
   run(db, "UPDATE order_handovers SET status='released', released_at=?, confirmed_at=COALESCE(confirmed_at, ?), confirm_kind=COALESCE(confirm_kind, ?) WHERE id=?", now, now, cut ? 'admin' : 'auto', h.id);
@@ -1443,7 +1446,7 @@ export function stockFeed(db, actor, d, now) {
   });
 }
 // حجز أكياس من مخزون مركز: يُخصم من المتاح فورًا، والدفع عند الاستلام
-export function reserveFeed(db, user, stockId, bags, idem, now) {
+export function reserveFeed(db, user, stockId, bags, idem, now, pay = 'cash') {
   requireUser(user);
   need(isInt(bags) && bags > 0, 'INVALID', 'أدخل عدد أكياس صحيحًا.');
   need(typeof idem === 'string' && idem.length >= 8, 'INVALID', 'مفتاح الطلب مفقود');
@@ -1452,9 +1455,10 @@ export function reserveFeed(db, user, stockId, bags, idem, now) {
     if (dup) return dup;
     const st = one(db, 'SELECT * FROM feed_stock WHERE id=?', stockId) ?? fail('NOT_FOUND', 'الصنف غير موجود', 404);
     need(st.bags >= bags, 'OUT_OF_STOCK', `المتاح ${st.bags} ${st.unit === 'ton' ? 'طنًا' : 'كيسًا'} فقط.`);
+    const credit = pay === 'credit' ? CREDIT.quoteCredit(db, user.id, st, bags * st.price, now) : null; // بالأجل حتى البيع
     run(db, 'UPDATE feed_stock SET bags=bags-? WHERE id=?', bags, stockId);
-    const r = run(db, "INSERT INTO feed_orders (stock_id,user_id,bags,unit_price,total,currency,status,expires_at,idem_key,created_at) VALUES (?,?,?,?,?,?, 'reserved', ?,?,?)",
-      stockId, user.id, bags, st.price, bags * st.price, st.currency, now + feedSettings(db).hold_hours * 3600 * 1000, idem, now);
+    const r = run(db, "INSERT INTO feed_orders (stock_id,user_id,bags,unit_price,total,currency,status,expires_at,idem_key,created_at,pay_mode,credit_total) VALUES (?,?,?,?,?,?, 'reserved', ?,?,?,?,?)",
+      stockId, user.id, bags, st.price, bags * st.price, st.currency, now + feedSettings(db).hold_hours * 3600 * 1000, idem, now, credit ? 'credit' : 'cash', credit);
     return one(db, 'SELECT * FROM feed_orders WHERE id=?', Number(r.lastInsertRowid));
   });
 }
@@ -1472,6 +1476,7 @@ export function setFeedOrder(db, actor, id, status, now) {
     const commission = status === 'picked_up' ? Math.round((o.total * one(db, 'SELECT commission_bps FROM feed_centers WHERE id=?', centerId).commission_bps) / 10000) : 0;
     run(db, 'UPDATE feed_orders SET status=?, commission=?, picked_at=? WHERE id=?', status, commission, status === 'picked_up' ? now : null, id);
     if (status === 'cancelled') run(db, 'UPDATE feed_stock SET bags=bags+? WHERE id=?', o.bags, o.stock_id); // تعود الأكياس إلى المخزون
+    if (status === 'picked_up' && o.pay_mode === 'credit') CREDIT.openCreditBuy(db, o, now); // لا قبض: يُقيَّد أجلًا على المربي
     // المنصة قبضت الثمن في مركز التجميع: نسبتها تدخل الإيرادات فورًا، والباقي مستحق للتاجر
     if (commission > 0) move(db, { userId: REVENUE_ID, currency: o.currency, amount: commission, kind: 'feed_commission', refType: 'feed_order', refId: o.id, idem: `feed:${o.id}:commission`, now });
     audit(db, actor, `feed.order.${status}`, 'feed_order', id, { bags: o.bags, total: o.total }, now);

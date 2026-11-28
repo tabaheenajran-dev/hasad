@@ -1,4 +1,5 @@
 // بيانات تجريبية عربية. كل الأسعار والأرصدة هنا افتراضية للتجربة، وليست أسعار سوق.
+import * as CR from './credit.js';
 import * as SAL from './salam.js';
 import * as FAT from './fatten.js';
 import { fileURLToPath } from 'node:url';
@@ -213,6 +214,10 @@ export function seed(db, now, opts = {}) {
     [c4, 'قمح طري', 'ton', 1000, 290_00, 12], [c4, 'شعير حب', 'bag', 50, 12_50, 150],
   ]) d.stockFeed(db, wh, { center_id, product, category: 'grain', unit, bag_kg, price, add_bags, currency: 'USD' }, now - DAY);
   d.reserveFeed(db, yusuf, 1, 12, k('feed-y1'), now - 5 * H);
+  // الشراء بالأجل: سقف للمربي حسن بكفيل، وعلف استلمه بالأجل قبل شهر
+  { const hasan = get(27); CR.setLine(db, admin, hasan.id, { limit_amount: 800_00, guarantor_name: 'سامر الأحمد', guarantor_phone: '0933000111', note: 'مربٍّ يبيع قطيعه في المنصة' }, now - 40 * DAY);
+    const st = db.prepare("SELECT id FROM feed_stock WHERE center_id=? AND product='شعير علفي مجروش'").get(c1).id;
+    const fo = d.reserveFeed(db, hasan, st, 10, k('cr-y1'), now - 30 * DAY, 'credit'); d.setFeedOrder(db, wh, fo.id, 'picked_up', now - 30 * DAY + H); }
   // مكمّل بروتين وعلف خشن في مركز حصاد البلد، لتكتمل خلطات حاسبة العلف
   for (const [product, bag_kg, price, add_bags] of [['كسبة صويا', 50, 27_00, 60], ['تبن مكبوس', 20, 4_25, 150]]) d.stockFeed(db, wh, { center_id: c1, product, bag_kg, price, add_bags, currency: 'USD' }, now - DAY);
   // بيع من مخزون التاجر استُلم في مركز التجميع، ليظهر مستحق التاجر بعد خصم النسبة

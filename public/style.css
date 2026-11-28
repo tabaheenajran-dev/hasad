@@ -984,3 +984,13 @@ body.site .phero{max-width:none}body.site .pcta{max-width:1192px}.pnext a{gap:12
 .farmq ul{margin:0;padding-inline-start:18px;display:grid;gap:8px;line-height:1.7;color:#40554a}
 @media (max-width:900px){.slk{grid-template-columns:1fr}.sldl,.sluses,.slrules,.farmgrid{grid-template-columns:1fr}.farmhero>div{padding:22px 18px}}
 .sldl div:last-child:nth-child(odd){grid-column:span 2}.rw-list{list-style:none;margin:0;padding:0;display:grid}.rw-list li{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:9px 0;border-bottom:1px solid var(--line)}.rw-list li>span:first-child{flex:1}
+
+/* الشراء بالأجل */
+.crhero{display:grid;grid-template-columns:auto 1fr;gap:28px;align-items:center;background:var(--pine);color:#fff;border-radius:20px;padding:22px 26px;margin-bottom:16px}.crhero.frozen{background:#5a3a12}
+.crhero>div:first-child{display:grid;gap:2px}.crhero span{color:#cfe0d3;font-size:13px}.crhero b{font-size:40px;color:var(--lime);line-height:1.15}.crhero em{font-style:normal;color:#ffd9a0;font-size:13px;max-width:34ch}
+.crbar{display:grid;gap:6px}.crbar .ostrip{height:12px}.crbar .ostrip.bar1{background:#ffffff26}.crbar .ostrip i.c{background:var(--lime)}.crbar small{color:#cfe0d3}
+.crbuys{list-style:none;margin:0;padding:0;display:grid}.crbuys li{display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}.crbuys li>div{display:grid;gap:2px}.crbuys small{font-size:12px;color:var(--muted)}
+.crd{text-align:end;justify-items:end}.crbuys li.late .crd b{color:var(--bad)}.crbuys li.late .crd small{color:var(--bad);font-weight:700}.crbuys li.paid{opacity:.7}
+.crrules ol{margin:0;padding:0;list-style:none;display:grid;gap:10px;counter-reset:c}.crrules li{counter-increment:c;display:grid;grid-template-columns:26px 1fr;gap:2px 10px}.crrules li::before{content:counter(c);grid-row:span 2;width:24px;height:24px;border-radius:50%;background:var(--pine);color:var(--lime);display:grid;place-items:center;font-size:13px;font-weight:700}.crrules li span{font-size:13.5px;color:#40554a;line-height:1.7}
+.crt tr.late td{background:#fdf2e6}
+@media (max-width:700px){.crhero{grid-template-columns:1fr;gap:12px}}

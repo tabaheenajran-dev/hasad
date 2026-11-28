@@ -15,6 +15,7 @@ import { SOON_SCHEMA, joinWaitlist, waitlist } from './soon.js';
 import * as FAT from './fatten.js';
 import { feedMix } from './feedmix.js';
 import * as SL from './salam.js';
+import * as CR from './credit.js';
 import { OPPX_SCHEMA, listExtras, pageExtras, addStrategy, removeStrategy } from './oppx.js';
 import { CERT_SCHEMA, shareCertificate, verifyCertificate, assetDocument } from './certs.js';
 import { PROOF_SCHEMA, addProof, proofSlot, proofSlotFor, proofMagicOk, addProofFile, proofByFile, removeProof, listProofs, trackRecord } from './proof.js';
@@ -51,7 +52,8 @@ export function createApp(db, { clock = () => Date.now(), uploads = process.env.
     d.expireRequests(db, now);
     d.accrueStorage(db, now);
     d.runInvestPlans(db, now);  // الاستثمار الشهري التلقائي في يومه
-    d.releaseDue(db, now);      // ثمن ما سُلِّم ومرّت مهلة اعتراضه يُحوَّل للبائع
+    d.releaseDue(db, now);
+    CR.runCredit(db, now);       // الأجل الذي حلّ موعده: يوقف الشراء بالأجل ويُبلَّغ الكفيل، بلا غرامة      // ثمن ما سُلِّم ومرّت مهلة اعتراضه يُحوَّل للبائع
   }
   const isStaff = (u) => !!u && ['admin', 'ops', 'warehouse', 'accountant'].includes(u.role);
   function currentUser(req) {
@@ -358,8 +360,13 @@ export function createApp(db, { clock = () => Date.now(), uploads = process.env.
     ['POST', /^\/api\/opportunities\/(\d+)\/salam\/pay$/, ({ user, m, now }) => SL.paySalam(db, user, +m[1], now)],
     ['POST', /^\/api\/opportunities\/(\d+)\/salam\/deliver$/, ({ user, m, b, now }) => SL.deliverSalam(db, user, +m[1], b, now)],
     ['POST', /^\/api\/opportunities\/(\d+)\/salam\/settle$/, ({ user, m, b, now }) => SL.settleShortfall(db, user, +m[1], b, now)],
+    ['GET', /^\/api\/credit\/me$/, ({ user, now }) => CR.myCredit(db, user, now)],
+    ['GET', /^\/api\/credit$/, ({ user, now }) => CR.listLines(db, user, now)],
+    ['POST', /^\/api\/credit\/settings$/, ({ user, b, now }) => CR.setCreditSettings(db, user, b, now)],
+    ['POST', /^\/api\/credit\/(\d+)$/, ({ user, m, b, now }) => CR.setLine(db, user, +m[1], b, now)],
+    ['POST', /^\/api\/credit\/(\d+)\/pay$/, ({ user, m, b, now }) => CR.cashPay(db, user, +m[1], b, now)],
     ['POST', /^\/api\/feed\/mix$/, ({ b }) => feedMix(db, b)],
-    ['POST', /^\/api\/feed\/stock\/(\d+)\/reserve$/, ({ user, m, b, now }) => d.reserveFeed(db, user, +m[1], b.bags, b.idem, now)],
+    ['POST', /^\/api\/feed\/stock\/(\d+)\/reserve$/, ({ user, m, b, now }) => d.reserveFeed(db, user, +m[1], b.bags, b.idem, now, b.pay)],
     ['GET', /^\/api\/feed\/commissions$/, ({ user }) => ({ ...d.feedSettings(db), centers: d.feedCommissions(db, user) })],
     ['GET', /^\/api\/feed\/settings$/, () => d.feedSettings(db)],
     ['POST', /^\/api\/feed\/settings$/, ({ user, b, now }) => d.setFeedSettings(db, user, b, now)],
