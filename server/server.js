@@ -288,6 +288,7 @@ export function createApp(db, { clock = () => Date.now(), uploads = process.env.
         .map((o) => (o.status === 'delivered' || o.arrived_at == null ? o : { ...o, boarding_due: d.boardingFor(db, o, { category: o.category, price_basis: o.price_basis, quantity_milli: o.lot_milli }, now) }))
         // رمز الاستلام يراه المشتري وحده، ولا يراه البائع ولا الموظف
         .map((o) => ({ ...o, handover_code: o.buyer_id === user.id && o.status === 'paid' ? o.handover_code : undefined, qty_all: o.quantity_milli ?? o.lot_milli,
+          listing_vet: o.category === 'livestock' ? db.prepare("SELECT cert_no, issuer, issued_date FROM auction_docs WHERE auction_id=? AND kind='vet' ORDER BY issued_date DESC LIMIT 1").get(o.auction_id) ?? null : null,
           handovers: d.handoversOf(db, o.id).map((h) => ({ ...h, files: d.orderFiles(db, 'handover', h.id) })),
           disputes: d.disputesOf(db, o.id).map((x) => ({ ...x, files: d.orderFiles(db, 'dispute', x.id) })) }));
     }],
@@ -326,6 +327,8 @@ export function createApp(db, { clock = () => Date.now(), uploads = process.env.
     ['POST', /^\/api\/orders\/(\d+)\/cash$/, ({ user, m, now }) => d.payOrderCash(db, user, +m[1], now)],
     ['POST', /^\/api\/orders\/(\d+)\/pay$/, ({ user, m, now }) => d.payOrder(db, user, +m[1], now)],
     ['POST', /^\/api\/orders\/(\d+)\/deliver$/, ({ user, m, b, now }) => d.markDelivered(db, user, +m[1], now, b)],
+    ['GET', /^\/api\/auctions\/(\d+)\/docs$/, ({ m }) => ({ docs: d.auctionDocs(db, +m[1]), required: d.requiredDocs(d.getAuction(db, +m[1])) })],
+    ['POST', /^\/api\/auction-docs\/(\d+)\/delete$/, ({ user, m, now }) => { const r = d.removeAuctionDoc(db, user, +m[1], now); try { unlinkSync(path.join(uploads, r.file)); } catch {} return { ok: true }; }],
     ['POST', /^\/api\/handovers\/(\d+)\/confirm$/, ({ user, m, now }) => d.confirmHandover(db, user, +m[1], now)],
     ['POST', /^\/api\/orders\/(\d+)\/dispute$/, ({ user, m, b, now }) => d.openDispute(db, user, +m[1], b, now)],
     ['POST', /^\/api\/disputes\/(\d+)\/resolve$/, ({ user, m, b, now }) => d.resolveDispute(db, user, +m[1], b, now)],
@@ -382,7 +385,7 @@ export function createApp(db, { clock = () => Date.now(), uploads = process.env.
     ['GET', /^\/api\/admin\/bidders$/, ({ user, now }) => d.adminBidders(db, user, now)],
     ['GET', /^\/api\/admin\/users$/, ({ user }) => d.adminUsers(db, user)],
     ['POST', /^\/api\/admin\/users\/(\d+)\/role$/, ({ user, m, b, now }) => d.setUserRole(db, user, +m[1], b.role, now)],
-    ['GET', /^\/api\/admin\/listings$/, ({ user }) => d.adminListings(db, user)],
+    ['GET', /^\/api\/admin\/listings$/, ({ user }) => d.adminListings(db, user).map((a) => ({ ...a, docs_missing: d.requiredDocs(a).filter((k) => !db.prepare('SELECT id FROM auction_docs WHERE auction_id=? AND kind=?').get(a.id, k)) }))],
     ['POST', /^\/api\/auctions\/(\d+)\/reject$/, ({ user, m, b, now }) => d.rejectAuction(db, user, +m[1], b?.reason, now)],
     ['GET', /^\/api\/admin\/overview$/, ({ user, now }) => {
       staffOnly(user);
@@ -408,6 +411,22 @@ export function createApp(db, { clock = () => Date.now(), uploads = process.env.
         if (!f || !existsSync(path.join(uploads, f.file))) { res.writeHead(404); return res.end('غير موجود'); }
         res.writeHead(200, { 'Content-Type': f.mime, 'X-Content-Type-Options': 'nosniff', 'Content-Disposition': 'inline', 'Cache-Control': 'private, max-age=3600', 'Content-Length': statSync(path.join(uploads, f.file)).size });
         return createReadStream(path.join(uploads, f.file)).pipe(res);
+      }
+      if (req.method === 'GET' && url.pathname.startsWith('/adoc/')) {
+        const name = url.pathname.slice(6), f = /^[a-f0-9-]{36}\.(jpg|png|webp|pdf)$/.test(name) ? d.auctionDocByFile(db, name) : null;
+        if (!f || !existsSync(path.join(uploads, f.file))) { res.writeHead(404); return res.end('غير موجود'); }
+        res.writeHead(200, { 'Content-Type': f.mime, 'X-Content-Type-Options': 'nosniff', 'Content-Disposition': 'inline', 'Cache-Control': 'public, max-age=86400', 'Content-Length': statSync(path.join(uploads, f.file)).size });
+        return createReadStream(path.join(uploads, f.file)).pipe(res);
+      }
+      const du = req.method === 'POST' && /^\/api\/auctions\/(\d+)\/docs$/.exec(url.pathname);
+      if (du) { // وثيقة العرض: بياناتها في الرابط، والملف في جسم الطلب
+        const user = currentUser(req), sp = url.searchParams;
+        const meta = d.auctionDocSlot(db, user, +du[1], { kind: sp.get('kind'), cert_no: sp.get('no'), issuer: sp.get('issuer'), date: sp.get('date'), weight_kg: sp.get('weight') }, now);
+        const slot = proofSlotFor(req.headers['content-type']);
+        if (slot.kind === 'video') throw new d.AppError('INVALID', 'الوثيقة صورة أو PDF');
+        const data = await receiveFile(req, slot, proofMagicOk, (saved) => d.addAuctionDoc(db, user, +du[1], meta, { kind: slot.kind, ...saved }, now));
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+        return res.end(JSON.stringify({ ok: true, now, data }));
       }
       const ou = req.method === 'POST' && /^\/api\/(handovers|disputes)\/(\d+)\/file$/.exec(url.pathname);
       if (ou) {

@@ -7,6 +7,7 @@ import path from 'node:path';
 import { openDb } from '../server/db.js';
 import { createApp } from '../server/server.js';
 import { seed } from '../server/seed.js';
+import { oppDocs } from './docs-helper.js';
 import * as d from '../server/domain.js';
 
 const UP = mkdtempSync(path.join(tmpdir(), 'hasad-settle-'));
@@ -45,6 +46,7 @@ const buy = async (heads, who = buyer) => {
 
 test('الشهادة البيطرية: المواشي لا تُسلَّم بلا شهادة، ولا يُحوَّل ثمنها قبل رفع صورتها، والمشتري يؤكد الاستلام فيُحوَّل فورًا', async () => {
   await relog();
+  db.prepare("UPDATE auction_docs SET issued_date='2020-01-01' WHERE auction_id=9 AND kind='vet'").run();   // شهادة العرض قديمة: لا تكفي
   const o = await buy(1), got0 = () => got(o.id, 22, 'auction_proceeds');
   assert.equal((await api(wh, 'POST', `/api/orders/${o.id}/deliver`, { code: o.handover_code, novet: true })).code, 'VET_REQUIRED');
   assert.equal((await api(wh, 'POST', `/api/orders/${o.id}/deliver`, { code: o.handover_code, novet: true, ...VET(), vet_date: '2020-01-01' })).code, 'VET_REQUIRED', 'شهادة قديمة');
@@ -69,6 +71,14 @@ test('الشهادة البيطرية: المواشي لا تُسلَّم بلا
   assert.ok((await vetUp(wh, r2.data.handover_id)).ok);
   await tick(1);
   assert.equal(d.handoversOf(db, o2.id)[0].confirm_kind, 'auto');
+  // شهادة العرض الحديثة تكفي للتسليم دون كتابة شهادة جديدة، والمشتري يراها ويؤكد
+  db.prepare("UPDATE auction_docs SET issued_date=? WHERE auction_id=9 AND kind='vet'").run(new Date(T.now).toISOString().slice(0, 10));
+  const o3 = await buy(1);
+  const r3 = await api(wh, 'POST', `/api/orders/${o3.id}/deliver`, { code: o3.handover_code, novet: true });
+  assert.ok(r3.ok, JSON.stringify(r3));
+  const h3 = d.handoversOf(db, o3.id)[0];
+  assert.ok(h3.vet_doc_id && h3.vet_cert_no);
+  assert.ok((await api(buyer, 'POST', `/api/handovers/${h3.id}/confirm`)).ok);
 });
 
 test('تأكيد المشتري قبل انتهاء المهلة يحوّل الثمن دون انتظار، وبلا تأكيد ولا اعتراض يُعتبر مؤكدًا بعد 24 ساعة', async () => {
@@ -85,7 +95,7 @@ test('تأكيد المشتري قبل انتهاء المهلة يحوّل ال
 
 test('السداد يحجز الثمن، والرمز يراه المشتري وحده، والرمز الخاطئ يُقفل بعد 5 محاولات', async () => {
   const s0 = bal(22), H0 = bal(d.holdId(db));
-  const o = await buy(3);
+  const o = await buy(2);
   assert.equal(bal(22), s0, 'البائع لا يقبض قبل الاستلام');
   assert.equal(bal(d.holdId(db)), H0 + o.hold_amount);
   assert.match(o.handover_code, /^\d{6}$/);
@@ -171,10 +181,29 @@ test('بيع أصل الفرصة: التوزيع ينتظر الاستلام و�
   await tick(25);
   const o = ord(db.prepare('SELECT id FROM orders WHERE auction_id=?').get(a).id);
   assert.ok((await api(other, 'POST', `/api/orders/${o.id}/pay`)).ok);
-  assert.equal((await api(acc, 'POST', `/api/opportunities/${id}/distribute`)).code, 'BAD_STATE');
+  assert.equal(((oppDocs(db, id, T.now), await api(acc, 'POST', `/api/opportunities/${id}/distribute`))).code, 'BAD_STATE');
   await api(wh, 'POST', `/api/orders/${o.id}/deliver`, { code: ord(o.id).handover_code });
-  assert.equal((await api(acc, 'POST', `/api/opportunities/${id}/distribute`)).code, 'BAD_STATE', 'قبل انتهاء مهلة الاعتراض');
+  assert.equal(((oppDocs(db, id, T.now), await api(acc, 'POST', `/api/opportunities/${id}/distribute`))).code, 'BAD_STATE', 'قبل انتهاء مهلة الاعتراض');
   await tick(25);
-  const r = await api(acc, 'POST', `/api/opportunities/${id}/distribute`);
+  const r = (oppDocs(db, id, T.now), await api(acc, 'POST', `/api/opportunities/${id}/distribute`));
   assert.ok(r.ok, JSON.stringify(r));
+});
+
+test('وثائق العرض عبر الخادم: البائع يرفع الشهادة البيطرية، والإدارة لا تعتمد قبلها، والزائر يراها', async () => {
+  await relog();
+  const made = await api(seller, 'POST', '/api/auctions', { category: 'livestock', title: 'خراف للتسمين', species: 'sheep', breed: 'عواس', sex: 'male', age_months: 10, avg_weight_kg: 45, quantity_milli: 8000,
+    price_basis: 'head', currency: 'USD', start_price: 150_00, min_increment: 5_00, duration_ms: 24 * H, location: 'الحظيرة', inspection_at: 'غدًا', center_id: 1 });
+  assert.ok(made.ok, JSON.stringify(made));
+  const id = made.data.id;
+  assert.equal((await api(ops, 'POST', `/api/auctions/${id}/approve`)).code, 'DOCS_REQUIRED');
+  const q = (o) => new URLSearchParams({ kind: 'vet', no: 'VT-55', issuer: 'د. سامي', date: new Date(T.now).toISOString().slice(0, 10), ...o });
+  const up = (cookie, o) => fetch(`${base}/api/auctions/${id}/docs?${q(o)}`, { method: 'POST', headers: { cookie, 'Content-Type': 'application/pdf' }, body: PDF }).then((r) => r.json());
+  assert.equal((await up(other, {})).code, 'FORBIDDEN');
+  assert.equal((await up(seller, { no: '' })).code, 'INVALID');
+  const ok = await up(seller, {});
+  assert.ok(ok.ok, JSON.stringify(ok));
+  assert.ok((await api(ops, 'POST', `/api/auctions/${id}/approve`)).ok);
+  const docs = (await raw(null, 'GET', `/api/auctions/${id}/docs`)).data;
+  assert.deepEqual([docs.required, docs.docs[0].cert_no], [['vet'], 'VT-55']);
+  assert.equal((await fetch(base + docs.docs[0].url)).status, 200, 'يراها الزائر');
 });

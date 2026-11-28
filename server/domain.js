@@ -303,6 +303,12 @@ export function distribute(db, actor, oppId, now) {
   return tx(db, () => {
     const o = getOpp(db, oppId);
     need(o.status === 'sold', 'BAD_STATE', 'التوزيع يكون بعد إتمام البيع وتحصيله');
+    { // وثائق الأصل قبل التوزيع: شهادة الميزان لكل أصل، والشهادة البيطرية للمواشي، بملف مرفوع
+      const kind = one(db, 'SELECT kind FROM assets WHERE id=?', o.asset_id).kind;
+      const has = (k) => !!one(db, 'SELECT p.id FROM asset_proofs p JOIN proof_files f ON f.proof_id=p.id WHERE p.opportunity_id=? AND p.kind=? LIMIT 1', oppId, k);
+      const miss = [!has('weigh') && 'شهادة الميزان', kind === 'sheep' && !has('vet') && 'الشهادة البيطرية'].filter(Boolean);
+      need(!miss.length, 'DOCS_REQUIRED', `لا توزيع قبل رفع ${miss.join(' و')} في «إثبات الأصل» بصورتها.`);
+    }
     need(!one(db, "SELECT o.id FROM orders o JOIN auctions a ON a.id=o.auction_id WHERE a.opportunity_id=? AND o.status IN ('paid','delivered') AND o.hold_amount > o.released + o.refunded", oppId),
       'BAD_STATE', 'ثمن البيع محجوز حتى يستلم المشتري وتمر مهلة الاعتراض. التوزيع بعدها.');
     const cash = opportunityCash(db, oppId);
@@ -343,7 +349,7 @@ export function distribute(db, actor, oppId, now) {
 
 // ───────── المزادات ─────────
 export const totalFor = (basis, amount, qtyMilli) => (basis === 'lot' ? amount : Math.round((amount * qtyMilli) / 1000));
-const getAuction = (db, id) => one(db, 'SELECT * FROM auctions WHERE id=?', id) ?? fail('NOT_FOUND', 'المزاد غير موجود', 404);
+export const getAuction = (db, id) => one(db, 'SELECT * FROM auctions WHERE id=?', id) ?? fail('NOT_FOUND', 'المزاد غير موجود', 404);
 const topBid = (db, auctionId) => one(db, 'SELECT * FROM bids WHERE auction_id=? ORDER BY amount DESC, id ASC LIMIT 1', auctionId);
 const DURATIONS = [2, 6, 24].map((h) => h * 3600 * 1000);
 
@@ -706,11 +712,49 @@ export function createAuction(db, user, d, now) {
     return id;
   });
 }
+// ───────── وثائق العرض: الشهادة البيطرية للمواشي، وشهادة الميزان لما يباع بالطن أو دفعة كاملة من الحبوب والأعلاف ─────────
+export const DOC_KINDS = { vet: 'الشهادة البيطرية', weigh: 'شهادة الميزان' };
+export const requiredDocs = (a) => (a.opportunity_id ? [] : a.category === 'livestock' ? ['vet'] : ['grain', 'feed'].includes(a.category) && ['ton', 'lot'].includes(a.price_basis) ? ['weigh'] : []);
+export const auctionDocs = (db, auctionId) => all(db, 'SELECT id, kind, cert_no, issuer, issued_date, weight_g, file_kind, file, created_at FROM auction_docs WHERE auction_id=? ORDER BY id', auctionId).map((x) => ({ ...x, url: `/adoc/${x.file}`, file: undefined }));
+const missingDocs = (db, a) => requiredDocs(a).filter((k) => !one(db, 'SELECT id FROM auction_docs WHERE auction_id=? AND kind=?', a.id, k));
+export function auctionDocSlot(db, user, auctionId, meta, now = Date.now()) {
+  requireUser(user);
+  const a = getAuction(db, auctionId);
+  need(a.seller_id === user.id || ROLE.manage.includes(user.role), 'FORBIDDEN', 'يرفع الوثيقة البائع أو الإدارة', 403);
+  need(['pending', 'open'].includes(a.status), 'BAD_STATE', 'العرض مغلق');
+  need(DOC_KINDS[meta.kind], 'INVALID', 'نوع الوثيقة غير معروف');
+  const no = String(meta.cert_no ?? '').trim(), issuer = String(meta.issuer ?? '').trim(), date = String(meta.date ?? '').trim();
+  need(no && no.length <= 60 && issuer && issuer.length <= 120, 'INVALID', meta.kind === 'vet' ? 'اكتب رقم الشهادة واسم الطبيب البيطري' : 'اكتب رقم الوصل واسم الميزان');
+  need(/^\d{4}-\d{2}-\d{2}$/.test(date), 'INVALID', 'تاريخ الوثيقة غير صحيح');
+  const t = Date.parse(date);
+  need(t <= now + 86_400_000 && t >= now - 30 * 86_400_000, 'INVALID', 'الوثيقة يجب أن تكون صادرة خلال آخر 30 يومًا');
+  const w = meta.weight_kg == null || meta.weight_kg === '' ? null : Number(meta.weight_kg);
+  need(meta.kind !== 'weigh' || (w > 0 && w < 1e8), 'INVALID', 'اكتب الوزن الصافي في شهادة الميزان بالكيلو');
+  need(one(db, 'SELECT COUNT(*) n FROM auction_docs WHERE auction_id=?', auctionId).n < 6, 'LIMIT', 'أقصى عدد للوثائق 6');
+  return { kind: meta.kind, cert_no: no, issuer, issued_date: date, weight_g: w == null ? null : Math.round(w * 1000) };
+}
+export function addAuctionDoc(db, user, auctionId, m, f, now) {
+  const id = Number(run(db, 'INSERT INTO auction_docs (auction_id,kind,cert_no,issuer,issued_date,weight_g,file_kind,mime,size,file,by_id,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
+    auctionId, m.kind, m.cert_no, m.issuer, m.issued_date, m.weight_g, f.kind, f.mime, f.size, f.file, user.id, now).lastInsertRowid);
+  audit(db, user, 'auction.doc', 'auction', auctionId, { kind: m.kind, cert_no: m.cert_no }, now);
+  return { id, url: `/adoc/${f.file}` };
+}
+export function removeAuctionDoc(db, user, id, now) {
+  const x = one(db, 'SELECT * FROM auction_docs WHERE id=?', id) ?? fail('NOT_FOUND', 'الوثيقة غير موجودة', 404);
+  const a = getAuction(db, x.auction_id);
+  need(ROLE.manage.includes(user?.role) || (a.seller_id === user?.id && a.status === 'pending'), 'FORBIDDEN', 'حذف الوثيقة للإدارة، أو للبائع قبل الاعتماد', 403);
+  run(db, 'DELETE FROM auction_docs WHERE id=?', id);
+  audit(db, user, 'auction.doc_remove', 'auction', x.auction_id, { kind: x.kind }, now);
+  return { file: x.file };
+}
+export const auctionDocByFile = (db, file) => one(db, 'SELECT mime, file FROM auction_docs WHERE file=?', file);
 export function approveAuction(db, actor, auctionId, now) {
   requireRole(actor, 'manage');
   return tx(db, () => {
     const a = getAuction(db, auctionId);
     need(a.status === 'pending', 'BAD_STATE', 'المزاد ليس بانتظار الاعتماد');
+    const miss = missingDocs(db, a);
+    need(!miss.length, 'DOCS_REQUIRED', `لا يُعتمد العرض قبل رفع ${miss.map((k) => DOC_KINDS[k]).join(' و')}.`);
     run(db, "UPDATE auctions SET status='open', ends_at=? WHERE id=?", now + (a.ends_at - a.created_at), auctionId); // المدة تبدأ من الاعتماد
     audit(db, actor, 'auction.approve', 'auction', auctionId, null, now);
     if (a.urgent) notifyUrgent(db, a, now);
@@ -967,6 +1011,12 @@ export function markDelivered(db, actor, orderId, now, b = {}) {
     const weight = b.weight_milli == null || b.weight_milli === '' ? null : Number(b.weight_milli);
     // المواشي لا تُسلَّم بلا شهادة بيطرية: رقمها والطبيب وتاريخها، وصورتها تُرفع مع التسليم
     const vet = { no: String(b.vet_cert_no ?? '').trim(), name: String(b.vet_name ?? '').trim(), date: String(b.vet_date ?? '').trim() };
+    let vetDoc = null;
+    if (a.category === 'livestock' && !vet.no) { // شهادة العرض نفسها تكفي إن لم يمض عليها 30 يومًا
+      vetDoc = one(db, "SELECT * FROM auction_docs WHERE auction_id=? AND kind='vet' ORDER BY issued_date DESC LIMIT 1", a.id);
+      if (vetDoc && Date.parse(vetDoc.issued_date) >= now - 30 * 86_400_000) Object.assign(vet, { no: vetDoc.cert_no, name: vetDoc.issuer, date: vetDoc.issued_date });
+      else vetDoc = null;
+    }
     if (a.category === 'livestock') {
       need(vet.no && vet.name && /^\d{4}-\d{2}-\d{2}$/.test(vet.date), 'VET_REQUIRED', 'المواشي تُسلَّم بشهادة بيطرية: اكتب رقمها واسم الطبيب البيطري وتاريخها، وارفع صورتها.');
       need(Date.parse(vet.date) <= now + 86_400_000 && Date.parse(vet.date) >= now - 30 * 86_400_000, 'VET_REQUIRED', 'تاريخ الشهادة البيطرية يجب أن يكون خلال آخر 30 يومًا.');
@@ -978,9 +1028,9 @@ export function markDelivered(db, actor, orderId, now, b = {}) {
     const h = { seller: part(sellerNet, prev.s), com: part(o.commission, prev.c), tr: part(trAll, prev.t) };
     h.buyer = h.seller + h.com + h.tr;
     const releaseAt = now + disputeHours(db) * 3600_000;
-    const id = Number(run(db, `INSERT INTO order_handovers (order_id,qty_milli,weight_milli,note,no_code,seller_amount,commission_part,transport_part,buyer_part,by_id,at,release_at,vet_cert_no,vet_name,vet_date)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, o.id, qty, weight, String(b.note ?? '').trim().slice(0, 1000) || null, noCode || null, h.seller, h.com, h.tr, h.buyer, actor.id, now, releaseAt,
-      a.category === 'livestock' ? vet.no.slice(0, 60) : null, a.category === 'livestock' ? vet.name.slice(0, 120) : null, a.category === 'livestock' ? vet.date : null).lastInsertRowid);
+    const id = Number(run(db, `INSERT INTO order_handovers (order_id,qty_milli,weight_milli,note,no_code,seller_amount,commission_part,transport_part,buyer_part,by_id,at,release_at,vet_cert_no,vet_name,vet_date,vet_doc_id)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, o.id, qty, weight, String(b.note ?? '').trim().slice(0, 1000) || null, noCode || null, h.seller, h.com, h.tr, h.buyer, actor.id, now, releaseAt,
+      a.category === 'livestock' ? vet.no.slice(0, 60) : null, a.category === 'livestock' ? vet.name.slice(0, 120) : null, a.category === 'livestock' ? vet.date : null, vetDoc?.id ?? null).lastInsertRowid);
     run(db, 'UPDATE orders SET delivered_milli=delivered_milli+? WHERE id=?', qty, o.id);
     if (last) {
       const bd = boardingFor(db, o, a, now);
@@ -1017,7 +1067,7 @@ export function releaseDue(db, now, orderId = null) {
     tx(db, () => releaseHandover(db, h, now));
   }
 }
-const vetOk = (db, h) => !h.vet_cert_no || !!one(db, "SELECT id FROM order_files WHERE ref_type='handover' AND ref_id=? AND tag='vet'", h.id);
+const vetOk = (db, h) => !h.vet_cert_no || !!h.vet_doc_id || !!one(db, "SELECT id FROM order_files WHERE ref_type='handover' AND ref_id=? AND tag='vet'", h.id);
 // المشتري يؤكد الاستلام من جهته: يُحوَّل ثمن الدفعة فورًا دون انتظار المهلة
 export function confirmHandover(db, user, handoverId, now) {
   requireUser(user);

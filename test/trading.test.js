@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { openDb } from '../server/db.js';
 import { createApp } from '../server/server.js';
 import { seed } from '../server/seed.js';
+import { oppDocs } from './docs-helper.js';
 
 const db = openDb(), T = { now: Date.now() }; seed(db, T.now);
 const server = createApp(db, { clock: () => T.now, assistant: { key: '' } });
@@ -71,7 +72,7 @@ test('التوزيع بعد التداول: لكل مالك نصيبه بحصص�
   await api(buyer, 'POST', `/api/auctions/${a}/bid`, { amount: 4_600_00, idem: 'tr-bid-00001' });
   T.now += 86_400_000 + 1000; await api(null, 'GET', `/api/auctions/${a}`);
   { const oid = db.prepare('SELECT id FROM orders WHERE auction_id=?').get(a).id; await api(buyer, 'POST', `/api/orders/${oid}/pay`); await handOver(oid); }
-  assert.ok((await api(acc, 'POST', `/api/opportunities/${id}/distribute`)).ok);
+  assert.ok(((oppDocs(db, id, T.now), await api(acc, 'POST', `/api/opportunities/${id}/distribute`))).ok);
   const d = db.prepare('SELECT * FROM distributions WHERE opportunity_id=? AND user_id=24').get(id);
   assert.deepEqual([d.shares, d.cost], [3, 270_00]);
   assert.equal(db.prepare('SELECT SUM(shares) n FROM distributions WHERE opportunity_id=?').get(id).n, 50);

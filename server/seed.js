@@ -11,8 +11,9 @@ const H = 3600 * 1000, DAY = 24 * H;
 const k = (s) => `seed-${s}-000000`;
 
 // شهادة بيطرية تجريبية: PDF صغير يُكتب في مجلد الرفع إن وُجد
-function demoVetPdf(no, vet, date) {
-  const text = `BT /F1 20 Tf 60 760 Td (Albizar - DEMO veterinary certificate) Tj 0 -40 Td /F1 14 Tf (No: ${no}) Tj 0 -24 Td (Vet: ${vet}) Tj 0 -24 Td (Date: ${date}) Tj 0 -24 Td (Demo data only, not a real certificate.) Tj ET`;
+function demoVetPdf(no, vet, date) { return demoPdf('Albizar - DEMO veterinary certificate', [`No: ${no}`, `Vet: ${vet}`, `Date: ${date}`]); }
+function demoPdf(title, lines) {
+  const text = `BT /F1 20 Tf 60 760 Td (${title}) Tj /F1 14 Tf ${lines.map((l) => `0 -26 Td (${l}) Tj`).join(' ')} 0 -26 Td (Demo data only, not a real document.) Tj ET`;
   const objs = ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R] /Count 1 >>', '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>',
     `<< /Length ${text.length} >>\nstream\n${text}\nendstream`, '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>'];
   let out = '%PDF-1.4\n'; const off = [];
@@ -22,6 +23,11 @@ function demoVetPdf(no, vet, date) {
   return Buffer.from(out, 'latin1');
 }
 export function seed(db, now, opts = {}) {
+  const demoFile = (title, lines) => { // ملف PDF تجريبي يُكتب في مجلد الرفع إن وُجد، ويعود اسمه وحجمه
+    const pdf = demoPdf(title, lines), name = `${randomUUID()}.pdf`;
+    if (opts.uploads) { mkdirSync(opts.uploads, { recursive: true }); writeFileSync(path.join(opts.uploads, name), pdf); }
+    return { name, size: pdf.length };
+  };
   const u = db.prepare('INSERT INTO users (id,name,phone,role,kind) VALUES (?,?,?,?,?)');
   u.run(1, 'حساب أمانات الفرص', null, 'system', null);
   u.run(2, 'إيرادات المنصة', null, 'system', null);
@@ -44,6 +50,18 @@ export function seed(db, now, opts = {}) {
   d.setFxRate(db, acc, 13_200_00, now - 3 * H);
   const [khaled, yusuf, samer, firas, layla, maher] = [21, 22, 23, 24, 25, 26].map(get);
   for (const x of [khaled, yusuf, samer, firas, layla, maher]) d.topUpDemo(db, x.id, 'USD', 15_000_00, 'seed', now - 30 * DAY);
+  // وثائق العرض قبل اعتماده: شهادة بيطرية للمواشي، وشهادة ميزان للحبوب والأعلاف بالطن أو دفعة كاملة
+  let docN = 0;
+  const listingDocs = (auctionId, at) => {
+    const a = db.prepare('SELECT * FROM auctions WHERE id=?').get(auctionId), day = new Date(at - DAY).toISOString().slice(0, 10);
+    for (const kind of d.requiredDocs(a)) {
+      const no = `${kind === 'vet' ? 'VT' : 'WB'}-${String(++docN).padStart(4, '0')}`;
+      const f = kind === 'vet' ? demoFile('Albizar - DEMO veterinary certificate', [`No: ${no}`, 'Vet: Dr. Ahmad Al-Khalaf', `Date: ${day}`])
+        : demoFile('Albizar - DEMO weighbridge ticket', [`No: ${no}`, 'Weighbridge: Manbij center', `Net: ${a.quantity_milli} kg`, `Date: ${day}`]);
+      db.prepare('INSERT INTO auction_docs (auction_id,kind,cert_no,issuer,issued_date,weight_g,file_kind,mime,size,file,by_id,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)')
+        .run(auctionId, kind, no, kind === 'vet' ? 'د. أحمد الخلف، الطبيب البيطري لمركز منبج' : 'ميزان مركز منبج', day, kind === 'weigh' ? (a.unit === 'طن' ? a.quantity_milli * 1000 : null) : null, 'pdf', 'application/pdf', f.size, f.name, a.seller_id, at);
+    }
+  };
   // المواشي تُسلَّم بشهادة بيطرية: رقم وطبيب وتاريخ، وصورة الشهادة
   let vetN = 0;
   const vetOf = (o, at) => (o.category === 'livestock' ? { vet_cert_no: `VT-${String(++vetN).padStart(4, '0')}`, vet_name: 'د. أحمد الخلف، الطبيب البيطري لمركز منبج', vet_date: new Date(at).toISOString().slice(0, 10) } : {});
@@ -59,7 +77,16 @@ export function seed(db, now, opts = {}) {
     if (o.category === 'livestock' && !o.arrived_at) d.recordArrival(db, wh, o.id, at);
     const r = d.markDelivered(db, wh, o.id, at, { code: o.handover_code, ...vetOf(o, at) }); vetFile(r.handover_id, o, at); d.releaseDue(db, at + 25 * H); };
   db.exec(PROOF_SCHEMA);
-  const proof = (oppId, kind, title, note, at, r = {}) => addProof(db, kind === 'purchase' || kind === 'weigh' ? wh : ops, oppId, { kind, title, note, ...r }, at);
+  // تحديث على الأصل، ومعه ملف تجريبي إن طُلب: شهادة ميزان أو شهادة بيطرية
+  const proof = (oppId, kind, title, note, at, r = {}) => {
+    const { file, ...rest } = r, p = addProof(db, ['purchase', 'weigh', 'vet'].includes(kind) ? wh : ops, oppId, { kind, title, note, ...rest }, at);
+    if (file) {
+      const day = new Date(at).toISOString().slice(0, 10), f = file === 'vet' ? demoFile('Albizar - DEMO veterinary certificate', ['Vet: Dr. Ahmad Al-Khalaf', `Date: ${day}`])
+        : demoFile('Albizar - DEMO weighbridge ticket', ['Weighbridge: Manbij center', `Net: ${rest.weight_kg ?? '-'} kg`, `Date: ${day}`]);
+      db.prepare("INSERT INTO proof_files (proof_id,kind,mime,size,file,created_at) VALUES (?,'pdf','application/pdf',?,?,?)").run(p.id, f.size, f.name, at);
+    }
+    return p;
+  };
 
 
   // ١) فرصة مكتملة الدورة (تظهر نتيجتها في «حصصي»)
@@ -76,6 +103,7 @@ export function seed(db, now, opts = {}) {
   d.publishOpportunity(db, admin, done, t);
   for (const [x, n] of [[layla, 8], [samer, 7], [maher, 5]]) d.confirmReservation(db, x, d.reserveShares(db, x, done, n, k(`d${x.id}`), t + H).id, t + H);
   d.purchaseAsset(db, wh, done, { weight_gross_kg: 14_180, weight_tare_kg: 4_150, inspection: 'رطوبة ١١٪ — شوائب ١٫٥٪ — مقبول' }, t + DAY);
+  proof(done, 'weigh', 'شهادة الميزان عند الشراء', 'وزن قائم 14,180 كغ، فارغ 4,150 كغ.', t + DAY, { weight_kg: 10_030, file: 'weigh' });
   d.startHolding(db, ops, done, 'خُزّنت الدفعة في المستودع ١', t + DAY);
   d.addExpense(db, acc, done, 'تحميل ونقل إلى المستودع', 35_00, k('e1'), t + DAY);
   d.addExpense(db, acc, done, 'تخزين وتعقيم', 40_00, k('e2'), t + 8 * DAY);
@@ -110,6 +138,7 @@ export function seed(db, now, opts = {}) {
   // مزادات مفتوحة: عيّنات النموذج السابق الثلاث ومعها مزادان إضافيان
   const mk = (seller, data, dur, bids = []) => {
     const id = d.createAuction(db, seller, { currency: 'USD', ...data, duration_ms: dur }, now - H);
+    listingDocs(id, now - H);
     d.approveAuction(db, ops, id, now - H);
     bids.forEach(([x, amt], i) => d.placeBid(db, x, id, amt, k(`a${id}-${i}`), now - 50 * 60 * 1000 + i * 60000));
     return id;
@@ -122,7 +151,7 @@ export function seed(db, now, opts = {}) {
   d.createAuction(db, maher, { title: 'ذرة صفراء علفية', category: 'grain', quantity_milli: 4_000, unit: 'طن', price_basis: 'ton', currency: 'USD', location: 'مدجنة ماهر درويش', inspection_at: 'الاستلام بعد غد', start_price: 240_00, min_increment: 2_00, duration_ms: 6 * H }, now - 10 * 60 * 1000);
 
   // عروض بيع عادي بسعر ثابت، دون مزاد: حبوب وأعلاف وأغنام
-  const fx = (seller, data, days) => { const id = d.createAuction(db, seller, { currency: 'USD', mode: 'fixed', ...data, duration_ms: days * DAY }, now - 2 * H); d.approveAuction(db, ops, id, now - 2 * H); return id; };
+  const fx = (seller, data, days) => { const id = d.createAuction(db, seller, { currency: 'USD', mode: 'fixed', ...data, duration_ms: days * DAY }, now - 2 * H); listingDocs(id, now - 2 * H); d.approveAuction(db, ops, id, now - 2 * H); return id; };
   fx(khaled, { title: 'قمح قاسٍ نظيف', category: 'grain', quantity_milli: 12_000, unit: 'طن', price_basis: 'ton', location: 'مزرعة أبو خالد', inspection_at: 'الاستلام يوميًا من ٨ صباحًا', start_price: 310_00 }, 7);
   fx(yusuf, { title: 'خراف عواس، عمر سنة', category: 'livestock', species: 'sheep', breed: 'عواس', sex: 'male', age_months: 12, avg_weight_kg: 48, health_note: 'محصّنة، بطاقة بيطرية عند المعاينة', quantity_milli: 15_000, unit: 'رأس', price_basis: 'head', location: 'مزرعة أم يوسف', inspection_at: 'المعاينة عند المربية بعد العصر', start_price: 165_00 }, 7);
   fx(samer, { title: 'نخالة قمح', category: 'feed', quantity_milli: 200_000, unit: 'كيس', price_basis: 'bag', bag_weight_kg: 40, location: 'مستودع سامر الأحمد', inspection_at: 'الاستلام خلال أيام العمل', start_price: 8_25 }, 14);
@@ -192,7 +221,7 @@ export function seed(db, now, opts = {}) {
   fx(hasan, { title: 'خراف تسمين بالكيلو قائمًا', category: 'livestock', species: 'sheep', breed: 'عواس', sex: 'male', age_months: 9, avg_weight_kg: 45, quantity_milli: 30_000, price_basis: 'kg', location: 'حظيرة حسن العبدالله', inspection_at: 'الوزن عند التسليم في مركز التجميع', start_price: 3_60 }, 14);
   fx(hasan, { title: 'نعاج عواس ولّادة', category: 'livestock', species: 'sheep', breed: 'عواس', sex: 'female', age_months: 30, avg_weight_kg: 55, quantity_milli: 20_000, price_basis: 'head', location: 'حظيرة حسن العبدالله', inspection_at: 'المعاينة بعد العصر', start_price: 190_00 }, 14);
   d.setMarketCommission(db, acc, 200, now); // 2% على السوق والمزادات والمواشي، قرار محمد في 26-11-2026. تسري على الأوامر اللاحقة
-  { const id = d.createAuction(db, yusuf, { title: 'قطيع ماعز شامي', category: 'livestock', species: 'goat', breed: 'شامي', sex: 'mixed', age_months: 18, avg_weight_kg: 42, quantity_milli: 12_000, price_basis: 'lot', currency: 'USD', location: 'مزرعة أم يوسف', inspection_at: 'المعاينة غدًا ٩ صباحًا', start_price: 1_900_00, min_increment: 25_00, duration_ms: 24 * H }, now - H); d.approveAuction(db, ops, id, now - H); }
+  { const id = d.createAuction(db, yusuf, { title: 'قطيع ماعز شامي', category: 'livestock', species: 'goat', breed: 'شامي', sex: 'mixed', age_months: 18, avg_weight_kg: 42, quantity_milli: 12_000, price_basis: 'lot', currency: 'USD', location: 'مزرعة أم يوسف', inspection_at: 'المعاينة غدًا ٩ صباحًا', start_price: 1_900_00, min_increment: 25_00, duration_ms: 24 * H }, now - H); listingDocs(id, now - H); d.approveAuction(db, ops, id, now - H); }
 
   // فروع تجريبية في محافظتين: مراكز التجميع الحالية وموظفا التشغيل والمستودع يتبعون الفرع الأول، والمدير والمحاسب في الإدارة العامة
   const b1 = d.createBranch(db, admin, { name: 'فرع منبج', governorate: 'حلب', address: 'منبج، ريف حلب، على الطريق الدولي' }, now - 20 * DAY);
@@ -292,7 +321,8 @@ export function seed(db, now, opts = {}) {
       d.publishOpportunity(db, admin, id, t0);
       let left = shares; buyers.forEach((x, j) => { const n = j === buyers.length - 1 ? left : Math.floor(shares / buyers.length); left -= n; d.confirmReservation(db, x, d.reserveShares(db, x, id, n, k(`p${i}-${x.id}`), t0 + H).id, t0 + H); });
       d.purchaseAsset(db, wh, id, { inspection: kind === 'sheep' ? `${q / 1000} رأسًا، بطاقة بيطرية` : 'رطوبة ١٢٪، مقبول' }, t0 + DAY);
-      proof(id, 'purchase', kind === 'sheep' ? 'فاتورة الشراء وعدّ القطيع' : 'فاتورة الشراء ووصل الميزان', 'استلام الأصل في المركز.', t0 + DAY, kind === 'sheep' ? { count: q / 1000, weight_kg: (q / 1000) * 38 } : { weight_kg: q });
+      proof(id, 'weigh', 'شهادة الميزان عند الشراء', 'استلام الأصل في المركز ووزنه على ميزان المركز.', t0 + DAY, kind === 'sheep' ? { count: q / 1000, weight_kg: (q / 1000) * 38, file: 'weigh' } : { weight_kg: q, file: 'weigh' });
+      if (kind === 'sheep') proof(id, 'vet', 'الشهادة البيطرية', 'فحص القطيع ولقاحاته عند الشراء.', t0 + DAY, { count: q / 1000, file: 'vet' });
       d.startHolding(db, ops, id, kind === 'sheep' ? 'القطيع في الرعاية' : 'في مستودع المركز', t0 + DAY);
       proof(id, 'inspect', 'معاينة دورية', kind === 'sheep' ? 'القطيع بصحة جيدة، لا نفوق.' : 'الأكياس سليمة، لا رطوبة ظاهرة.', t0 + Math.round(len / 2) * DAY, kind === 'sheep' ? { count: q / 1000, weight_kg: (q / 1000) * 44 } : {});
       d.addExpense(db, acc, id, kind === 'sheep' ? 'علف ورعاية بيطرية' : 'تخزين ونقل', exp, k(`p${i}-e`), t0 + 2 * DAY);
@@ -322,17 +352,18 @@ export function seed(db, now, opts = {}) {
   {
     const id = (code) => db.prepare('SELECT o.id FROM opportunities o JOIN assets a ON a.id=o.asset_id WHERE a.code=?').get(code).id;
     const tB = now - 13 * DAY, corn = id('CR-2611-05'), lambs = id('GN-2611-06'), oil = id('OL-2611-07');
-    proof(corn, 'purchase', 'فاتورة الشراء ووصل الميزان', 'وزن قائم 22,180 كغ، فارغ 7,160 كغ. رطوبة ١٣٪، شوائب ١٪.', tB, { weight_kg: 15_020 });
+    proof(corn, 'weigh', 'شهادة الميزان عند الشراء', 'وزن قائم 22,180 كغ، فارغ 7,160 كغ. رطوبة ١٣٪، شوائب ١٪.', tB, { weight_kg: 15_020, file: 'weigh' });
     proof(corn, 'inspect', 'معاينة المستودع', 'الأكياس مرصوصة على منصات، لا رطوبة ولا آفات. رطوبة العيّنة ١٢٫٨٪.', tB + 6 * DAY);
     proof(corn, 'count', 'جرد نصف شهري', 'أعيد وزن عيّنة من ٢٠ كيسًا وجُرد العدد.', now - 2 * DAY, { count: 300, weight_kg: 14_990 });
-    proof(lambs, 'purchase', 'فاتورة الشراء وعدّ القطيع', 'الخراف موسومة بأرقام الأذن ١ إلى ٣٠، مع بطاقة بيطرية.', tB, { count: 30, weight_kg: 1_260 });
+    proof(lambs, 'weigh', 'شهادة الميزان وعدّ القطيع', 'الخراف موسومة بأرقام الأذن ١ إلى ٣٠.', tB, { count: 30, weight_kg: 1_260, file: 'weigh' });
+    proof(lambs, 'vet', 'الشهادة البيطرية', 'فحص القطيع ولقاحاته عند الشراء.', tB, { count: 30, file: 'vet' });
     proof(lambs, 'weigh', 'الوزن الأسبوعي', 'وزن جماعي على ميزان الحظيرة.', tB + 7 * DAY, { count: 30, weight_kg: 1_365 });
     proof(lambs, 'inspect', 'زيارة بيطرية', 'لقاح التسمم المعوي، لا نفوق ولا إصابات.', tB + 10 * DAY, { count: 30 });
     proof(lambs, 'weigh', 'الوزن الأسبوعي', 'وزن جماعي على ميزان الحظيرة.', now - DAY, { count: 30, weight_kg: 1_452 });
     proof(oil, 'inspect', 'فحص عيّنة الزيت في المعصرة', 'حموضة ٠٫٤٪، طعم ورائحة سليمة. يُشترى بعد اكتمال التمويل.', now - 2 * H);
-    proof(herd, 'purchase', 'عدّ القطيع ووزنه', 'معاينة لدى المربية.', t2 + DAY, { count: 40, weight_kg: 1_760 });
+    proof(herd, 'weigh', 'شهادة الميزان وعدّ القطيع', 'معاينة لدى المربية.', t2 + DAY, { count: 40, weight_kg: 1_760, file: 'weigh' });
+    proof(herd, 'vet', 'الشهادة البيطرية', 'فحص القطيع عند الشراء.', t2 + DAY, { count: 40, file: 'vet' });
     proof(herd, 'sale', 'البيع بالمزاد', 'بيع القطيع كاملًا، بانتظار التوزيع.', t2 + 6 * DAY);
-    proof(done, 'purchase', 'فاتورة الشراء ووصل الميزان', 'وزن قائم 14,180 كغ، فارغ 4,150 كغ.', t + DAY, { weight_kg: 10_030 });
     proof(done, 'sale', 'البيع والتسليم', 'بيع بالمزاد بسعر 226 $ للطن.', t + 10 * DAY + 2 * H);
   }
 

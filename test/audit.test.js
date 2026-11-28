@@ -2,6 +2,7 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { openDb } from '../server/db.js';
+import { ensureDocs } from './docs-helper.js';
 import { createApp } from '../server/server.js';
 import { seed } from '../server/seed.js';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -23,7 +24,11 @@ async function start({ live = false } = {}) {
   await new Promise((r) => server.listen(0, r)); servers.push(server);
   const base = `http://127.0.0.1:${server.address().port}`;
   const raw = (method, p, body, cookie) => fetch(base + p, { method, headers: cookie ? { cookie } : {}, body: body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body) });
-  const api = async (cookie, method, p, body) => { const r = await raw(method, p, body, cookie); return { status: r.status, ...(await r.json()) }; };
+  const api = async (cookie, method, p, body) => {
+    const am = method === 'POST' && /^\/api\/auctions\/(\d+)\/approve$/.exec(p);
+    if (am) await ensureDocs(db, base, cookie, +am[1], T.now);   // وثائق العرض المطلوبة قبل الاعتماد
+    const r = await raw(method, p, body, cookie); return { status: r.status, ...(await r.json()) };
+  };
   const cookieOf = (r) => r.headers.get('set-cookie')?.split(';')[0];
   const login = async (id) => cookieOf(await raw('POST', '/api/login', { user_id: id }));
   return { db, T, api, raw, login, cookieOf, key: () => 'k-' + Math.random().toString(36).slice(2) };

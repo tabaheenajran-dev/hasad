@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { openDb } from '../server/db.js';
 import { createApp } from '../server/server.js';
 import { seed } from '../server/seed.js';
+import { oppDocs } from './docs-helper.js';
 
 const db = openDb(), T = { now: Date.now() }; seed(db, T.now);
 const server = createApp(db, { clock: () => T.now, assistant: { key: '' } });
@@ -66,7 +67,7 @@ test('② و③ التوزيع: إيصال بنصيبه من البيع والم
   const ord = db.prepare('SELECT id FROM orders WHERE auction_id=?').get(a).id;
   assert.ok((await api(buyer, 'POST', `/api/orders/${ord}/pay`)).ok);
   await handOver(ord);
-  assert.ok((await api(acc, 'POST', `/api/opportunities/${id}/distribute`)).ok);
+  assert.ok(((oppDocs(db, id, T.now), await api(acc, 'POST', `/api/opportunities/${id}/distribute`))).ok);
   const samer = await login(23);
   const rec = db.prepare("SELECT id, total FROM share_receipts WHERE kind='payout' AND opportunity_id=? AND user_id=23").get(id);
   const rc = (await api(samer, 'GET', `/api/share-receipts/${rec.id}`)).data;

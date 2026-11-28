@@ -5,6 +5,7 @@ import { openDb } from '../server/db.js';
 import { createApp } from '../server/server.js';
 import { seed } from '../server/seed.js';
 import * as d from '../server/domain.js';
+import { ensureDocs, oppDocs } from './docs-helper.js';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -37,6 +38,10 @@ async function login(id) {
 }
 async function api(cookie, method, path, body) {
   // التسليم يحتاج رمز المشتري: الاختبارات تقرؤه من قاعدة البيانات ما لم تمرّر غيره
+  const am = method === 'POST' && /^\/api\/auctions\/(\d+)\/approve$/.exec(path);
+  if (am) await ensureDocs(db, base, cookie, +am[1], now);
+  const om = method === 'POST' && /^\/api\/opportunities\/(\d+)\/distribute$/.exec(path);
+  if (om) oppDocs(db, +om[1], now);
   const dm = method === 'POST' && /^\/api\/orders\/(\d+)\/deliver$/.exec(path);
   if (dm && !(body && ('code' in body || 'no_code_reason' in body))) body = { ...(body || {}), code: db.prepare('SELECT handover_code c FROM orders WHERE id=?').get(+dm[1])?.c };
   if (dm) body = { vet_cert_no: 'VT-T-1', vet_name: 'د. اختبار', vet_date: new Date(now).toISOString().slice(0, 10), ...body };

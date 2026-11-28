@@ -517,6 +517,19 @@ CREATE TABLE IF NOT EXISTS order_files (
       if (!hc.includes(c)) db.exec(`ALTER TABLE order_handovers ADD COLUMN ${c} ${t}`);
     if (!db.prepare('PRAGMA table_info(order_files)').all().some((c) => c.name === 'tag')) db.exec('ALTER TABLE order_files ADD COLUMN tag TEXT');
   }
+  { // إثبات الأصل في القاعدة نفسها (والشهادة البيطرية نوع منه)، ووثائق العرض: شهادة بيطرية وشهادة ميزان
+    db.exec(`CREATE TABLE IF NOT EXISTS asset_proofs (id INTEGER PRIMARY KEY, opportunity_id INTEGER NOT NULL REFERENCES opportunities(id),
+      kind TEXT NOT NULL CHECK (kind IN ('purchase','weigh','vet','inspect','count','sale','other')), title TEXT NOT NULL, note TEXT, count_n INTEGER, weight_g INTEGER,
+      by_id INTEGER REFERENCES users(id), created_at INTEGER NOT NULL);
+    CREATE INDEX IF NOT EXISTS asset_proofs_opp ON asset_proofs(opportunity_id, created_at);
+    CREATE TABLE IF NOT EXISTS proof_files (id INTEGER PRIMARY KEY, proof_id INTEGER NOT NULL REFERENCES asset_proofs(id), kind TEXT NOT NULL CHECK (kind IN ('image','video','pdf')),
+      mime TEXT NOT NULL, size INTEGER NOT NULL, file TEXT NOT NULL UNIQUE, created_at INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS auction_docs (id INTEGER PRIMARY KEY, auction_id INTEGER NOT NULL REFERENCES auctions(id),
+      kind TEXT NOT NULL CHECK (kind IN ('vet','weigh')), cert_no TEXT NOT NULL, issuer TEXT NOT NULL, issued_date TEXT NOT NULL, weight_g INTEGER,
+      file_kind TEXT NOT NULL, mime TEXT NOT NULL, size INTEGER NOT NULL, file TEXT NOT NULL UNIQUE, by_id INTEGER, created_at INTEGER NOT NULL);`);
+    widenChecks(db, 'asset_proofs', [["CHECK (kind IN ('purchase','weigh','inspect','count','sale','other'))", "CHECK (kind IN ('purchase','weigh','vet','inspect','count','sale','other'))"]]);
+    if (!db.prepare('PRAGMA table_info(order_handovers)').all().some((c) => c.name === 'vet_doc_id')) db.exec('ALTER TABLE order_handovers ADD COLUMN vet_doc_id INTEGER');
+  }
   widenChecks(db, 'share_receipts', [["CHECK (kind IN ('join','payout'))", "CHECK (kind IN ('join','payout','buy','sell'))"]]);
   // سوق الحصص بين المشاركين، وتكلفة الحصة لكل مالك (من اشترى من مشارك آخر دفع سعرًا غير سعر الاشتراك)
   if (!db.prepare('PRAGMA table_info(reservations)').all().some((c) => c.name === 'unit_cost')) db.exec('ALTER TABLE reservations ADD COLUMN unit_cost INTEGER');

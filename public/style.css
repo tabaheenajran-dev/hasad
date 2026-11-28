@@ -663,3 +663,6 @@ body.site .bzc-fab{bottom:24px}
 fieldset.vetf{border:1px solid #d4e3ea;border-radius:10px;padding:10px 12px;display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));background:#f7fbfc}
 fieldset.vetf legend{font-weight:700;color:var(--green);padding:0 6px}
 .vetc>.tag{justify-self:start}
+.adocs{display:grid;gap:10px}.adoc{display:flex!important;flex-wrap:wrap;align-items:center;gap:8px 12px}
+.pf-docs{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.btn[disabled]{opacity:.5;cursor:not-allowed}

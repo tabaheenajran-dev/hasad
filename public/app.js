@@ -497,13 +497,34 @@ V.auctionNew = async () => {
   </form>`;
 };
 
+// ───────── وثائق العرض: الشهادة البيطرية وشهادة الميزان ─────────
+const DOCK = { vet: 'الشهادة البيطرية', weigh: 'شهادة الميزان' };
+function auctionDocsCard(a, docs, canUp) {
+  const { docs: list = [], required = [] } = docs || {};
+  if (!list.length && !required.length && !canUp) return '';
+  const missing = required.filter((k) => !list.some((x) => x.kind === k));
+  const day = new Date().toISOString().slice(0, 10);
+  const row = (x) => `<li class="adoc"><span class="tag ${x.kind === 'vet' ? 'info' : 'ok'}">${DOCK[x.kind]}</span><span>رقم <b class="num" dir="ltr">${esc(x.cert_no)}</b>، ${esc(x.issuer)}، بتاريخ <span class="num">${esc(x.issued_date)}</span>${x.weight_g ? `، الوزن الصافي ${kgOf(x.weight_g)}` : ''}</span><a class="pf-doc" href="${x.url}" target="_blank" rel="noopener">${ic('slip')}<span>اعرض الوثيقة</span></a>
+    ${can('admin', 'ops') || (S.me?.id === a.seller_id && a.status === 'pending') ? `<button class="lnk bad small" data-act="adocDel" data-id="${x.id}">احذف</button>` : ''}</li>`;
+  const kinds = [...new Set([...required, 'vet', 'weigh'])].filter((k) => a.category === 'livestock' || k === 'weigh');
+  const form = canUp ? `<details class="pf-add" ${missing.length ? 'open' : ''}><summary>ارفع وثيقة</summary><form class="f" data-form="adocUp" data-id="${a.id}">
+    <label>الوثيقة<select name="kind">${kinds.map((k) => `<option value="${k}" ${k === missing[0] ? 'selected' : ''}>${DOCK[k]}</option>`).join('')}</select></label>
+    <label>رقم الشهادة أو الوصل<input name="no" required maxlength="60"></label><label>الطبيب البيطري أو الميزان<input name="issuer" required maxlength="120" placeholder="د. ... / ميزان مركز منبج"></label>
+    <label>التاريخ<input name="date" type="date" required value="${day}"></label><label>الوزن الصافي كغ (لشهادة الميزان)<input name="weight" type="number" min="0" step="0.1"></label>
+    <label class="full">صورة الوثيقة أو PDF<input name="file" type="file" required accept="image/jpeg,image/png,image/webp,application/pdf"></label>
+    <div class="full"><button class="btn sm">ارفع الوثيقة</button> <span class="muted small">صادرة خلال آخر 30 يومًا. يراها كل من يتصفح العرض.</span></div></form></details>` : '';
+  return `<div class="card adocs"><div class="row between"><h2 style="margin:0">الوثائق</h2>${missing.length ? `<span class="tag warn">ينقص: ${missing.map((k) => DOCK[k]).join(' و')}</span>` : required.length ? '<span class="tag ok">الوثائق المطلوبة مرفوعة</span>' : ''}</div>
+    ${missing.length && a.status === 'pending' ? `<p class="small muted">لا يُعتمد العرض ولا يُنشر قبل رفع ${missing.map((k) => DOCK[k]).join(' و')}.</p>` : ''}
+    ${list.length ? `<ul class="hlist">${list.map(row).join('')}</ul>` : '<p class="muted small">لم تُرفع وثائق بعد.</p>'}${form}</div>`;
+}
 V.auction = async (id) => {
-  const [a, tr, media] = await Promise.all([api('GET', `/api/auctions/${id}`), api('GET', '/api/transport'), api('GET', `/api/auctions/${id}/media`).catch(() => [])]);
+  const [a, tr, media, docs] = await Promise.all([api('GET', `/api/auctions/${id}`), api('GET', '/api/transport'), api('GET', `/api/auctions/${id}/media`).catch(() => []), api('GET', `/api/auctions/${id}/docs`).catch(() => ({ docs: [], required: [] }))]);
   const vmax = (await api('GET', '/api/media/settings').catch(() => ({ video_max_s: 60 }))).video_max_s;
   const near = a.urgent && S.me && (S.me.id === a.seller_id || isStaff()) ? await api('GET', `/api/auctions/${id}/nearby`).catch(() => []) : [];
   const waN = (r) => { let p = String(r.phone || '').replace(/\D/g, ''); if (p.startsWith('00')) p = p.slice(2); else if (p.startsWith('0')) p = '963' + p.slice(1); return p ? `https://wa.me/${p}?text=${encodeURIComponent(`مرحبًا ${r.name}، معك إدارة البيزار. عندنا بيع مستعجل: ${a.title}.`)}` : ''; };
   const nearCard = a.urgent && near.length ? `<div class="card"><div class="row between"><h2 style="margin:0">الأقرب إلى هذا البيع المستعجل</h2><span class="small muted">${near.filter((n) => n.notified).length} أُبلغوا، ${near.filter((n) => n.opened).length} فتحوا العرض</span></div><p class="small muted" style="margin:4px 0 8px">الترتيب بالمنطقة المسجلة: القرية، ثم قرى المركز، ثم المحافظة. ${a.status === 'pending' ? 'يُبلَّغون عند اعتماد العرض.' : ''}</p><div class="scroll"><table><tr><th>الاسم</th><th>النوع</th><th>المكان</th><th>القرب</th><th></th></tr>${near.map((n) => `<tr><td><b>${esc(n.name)}</b></td><td>${TYPES[n.account_type]?.[0] || ''}</td><td>${esc([n.village, n.governorate].filter(Boolean).join('، ') || 'لم يحدد')}</td><td>${n.tier <= 3 ? `<span class="tag ok">${n.tier_label}</span>` : `<span class="small muted">${n.tier_label}</span>`}</td><td>${n.opened ? '<span class="tag ok">فتح العرض</span> ' : n.notified ? '<span class="small muted">أُبلغ</span> ' : ''}${waN(n) ? `<a class="btn sm" href="${waN(n)}" target="_blank" rel="noopener">واتساب</a>` : ''}</td></tr>`).join('')}</table></div></div>` : '';
   const canMedia = S.me && (S.me.id === a.seller_id || can('admin', 'ops')) && a.status !== 'cancelled';
+  const docsCard = auctionDocsCard(a, docs, S.me && (S.me.id === a.seller_id || can('admin', 'ops')) && ['pending', 'open'].includes(a.status));
   const gallery = media.length || canMedia ? `<div class="card"><h2 style="margin-bottom:10px">صور وفيديو البضاعة</h2>
     ${media.length ? `<div class="gallery">${media.map((m) => `<figure>${m.kind === 'video' ? `<video controls preload="metadata" playsinline src="${m.url}"></video>` : `<a href="${m.url}" target="_blank" rel="noopener"><img loading="lazy" src="${m.url}" alt="صورة من ${esc(a.title)}"></a>`}${m.status === 'pending' ? `<span class="tag warn">بانتظار مراجعة الإدارة</span>${can('admin', 'ops') ? `<button type="button" class="btn sm" data-act="mediaOk" data-id="${m.id}">اعتمد</button>` : ''}` : ''}${canMedia ? `<button type="button" class="btn sm danger" data-act="mediaDel" data-id="${m.id}">احذف</button>` : ''}</figure>`).join('')}</div>` : '<p class="muted" style="margin:0 0 10px">لا صور ولا فيديو بعد. العرض المصوَّر يُباع أسرع.</p>'}
     ${canMedia ? `<form data-form="mediaUp" data-id="${a.id}" data-vmax="${vmax}" class="row" style="margin-top:10px"><input name="files" type="file" accept="image/jpeg,image/png,image/webp,video/mp4,video/quicktime,video/webm" multiple required aria-label="اختر صورًا أو فيديو" style="flex:1;min-width:200px"><button class="btn sm">ارفع</button><span class="small muted" style="flex-basis:100%">حتى 8 صور (8 ميغابايت للصورة) وفيديوهين، مدة الواحد حتى ${vmax} ثانية (60 ميغابايت للفيديو). يراها كل من يفتح العرض.</span></form>` : ''}</div>` : '';
@@ -525,7 +546,7 @@ V.auction = async (id) => {
       <dt>البائع</dt><dd>${esc(a.seller_name)} ${starsOf(a.seller_rating)}</dd>${a.opportunity_id ? `<dt>أصل ممول</dt><dd><a href="#/opps/${a.opportunity_id}">الفرصة رقم ${a.opportunity_id}</a></dd>` : ''}
       ${a.reserve_price != null ? `<dt>الحد الأدنى للبيع</dt><dd>${money(a.reserve_price, a.currency)} <span class="muted small">يظهر لك فقط</span></dd>` : a.has_reserve ? '<dt>الحد الأدنى</dt><dd>محدد من البائع</dd>' : ''}</dl></div>
     ${nearCard}
-    ${gallery}
+    ${docsCard}${gallery}
     ${fixed ? '' : `<div class="card"><h2 style="margin-bottom:8px">سجل العروض</h2>
       ${a.bids.length ? `<div class="scroll"><table><tr><th>المزايد</th><th>العرض</th><th>إجمالي الالتزام</th><th>وقت الخادم</th></tr>${a.bids.map((b) => `<tr><td>${b.mine ? '<b>أنت</b>' : esc(b.label)}</td><td>${money(b.amount, a.currency)}</td><td>${money(b.total, a.currency)}</td><td class="small">${dt(b.at)}</td></tr>`).join('')}</table></div>` : '<p class="muted">لا عروض بعد. كن أول من يزايد.</p>'}</div>`}
   </div>
@@ -592,7 +613,7 @@ V.record = async () => {
 };
 
 // ───────── إثبات وجود الأصل: فواتير وأوزان ومعاينات دورية بصورها ─────────
-const PF_KINDS = [['purchase', 'فاتورة وشراء'], ['weigh', 'وزن'], ['inspect', 'معاينة دورية'], ['count', 'جرد وعدّ'], ['sale', 'بيع وتسليم'], ['other', 'تحديث']];
+const PF_KINDS = [['purchase', 'فاتورة وشراء'], ['weigh', 'وزن وشهادة ميزان'], ['vet', 'شهادة بيطرية'], ['inspect', 'معاينة دورية'], ['count', 'جرد وعدّ'], ['sale', 'بيع وتسليم'], ['other', 'تحديث']];
 const kgTxt = (g) => `${nf.format(Math.round(g / 100) / 10)} كغ`;
 const dday = (ms) => new Date(ms).toLocaleDateString('ar', { numberingSystem: 'latn', day: 'numeric', month: 'short', year: 'numeric' });
 const ago = (ms) => { const d = Math.floor((Date.now() - ms) / 86_400_000); return d <= 0 ? 'اليوم' : d === 1 ? 'أمس' : d === 2 ? 'قبل يومين' : d <= 10 ? `قبل ${d} أيام` : `قبل ${d} يومًا`; };
@@ -618,7 +639,10 @@ function proofCard(o, pf) {
     <label class="full">ملاحظة<textarea name="note" rows="2" maxlength="1500" placeholder="ما الذي عوين؟ الحالة، الرطوبة، النفوق..."></textarea></label>
     <label class="full">صور أو فيديو أو PDF<input name="files" type="file" multiple accept="image/jpeg,image/png,image/webp,video/mp4,video/quicktime,video/webm,application/pdf"></label>
     <div class="full"><button class="btn">انشر التحديث</button> <span class="muted small">يصل إشعار لكل من يملك حصة أو يتابع الفرصة.</span></div></form></details>` : '';
-  return `<section class="card oproof"><div class="row between"><h2>إثبات الأصل</h2><span class="muted small">من فريق التشغيل، بالتاريخ</span></div>${sum}${list}${form}</section>`;
+  const hasDoc = (k) => it.some((p) => p.kind === k && p.files.length);
+  const need = [['weigh', 'شهادة الميزان'], ...(o.asset.kind === 'sheep' ? [['vet', 'الشهادة البيطرية']] : [])];
+  const docs = `<div class="pf-docs">${need.map(([k, t]) => `<span class="tag ${hasDoc(k) ? 'ok' : 'warn'}">${hasDoc(k) ? '✓' : '✗'} ${t}</span>`).join('')}<span class="muted small">وثائق لازمة قبل توزيع الحصيلة على المشاركين</span></div>`;
+  return `<section class="card oproof"><div class="row between"><h2>إثبات الأصل</h2><span class="muted small">من فريق التشغيل، بالتاريخ</span></div>${docs}${sum}${list}${form}</section>`;
 }
 V.opp = async (id) => {
   const [o, mk, pf] = await Promise.all([api('GET', `/api/opportunities/${id}`), api('GET', `/api/opportunities/${id}/listings`), api('GET', `/api/opportunities/${id}/proofs`).catch(() => null)]); S.opp = o;
@@ -778,10 +802,12 @@ function deliverForm(o) {
     <label>رمز الاستلام من المشتري<input name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="off" placeholder="6 أرقام"></label>
     ${whole ? '' : `<label>الكمية المسلَّمة الآن (${esc(o.unit || '')})<input name="qty" type="number" min="0" step="any" max="${left / 1000}" value="${left / 1000}" required></label>`}
     <label>الوزن عند التسليم كغ (اختياري)<input name="kg" type="number" min="0" step="0.1"></label><label class="full">ملاحظة<input name="note" maxlength="500" placeholder="حالة البضاعة عند التسليم"></label>
-    ${o.category === 'livestock' ? `<fieldset class="full vetf"><legend>الشهادة البيطرية (إلزامية للمواشي)</legend>
-      <label>رقم الشهادة<input name="vno" required maxlength="60"></label><label>الطبيب البيطري<input name="vname" required maxlength="120" placeholder="د. ..."></label>
-      <label>تاريخ الشهادة<input name="vdate" type="date" required value="${new Date().toISOString().slice(0, 10)}"></label>
-      <label>صورة الشهادة<input name="vfile" type="file" required accept="image/jpeg,image/png,image/webp,application/pdf"></label></fieldset>` : ''}
+    ${o.category === 'livestock' ? (() => { const lv = o.listing_vet && Date.parse(o.listing_vet.issued_date) >= Date.now() - 30 * 86_400_000 ? o.listing_vet : null, req = lv ? '' : 'required';
+      return `<fieldset class="full vetf"><legend>الشهادة البيطرية (إلزامية للمواشي)</legend>
+      ${lv ? `<p class="small full" style="margin:0">تُستخدم شهادة العرض رقم <b class="num" dir="ltr">${esc(lv.cert_no)}</b>، ${esc(lv.issuer)}، بتاريخ <span class="num">${esc(lv.issued_date)}</span>. اكتب شهادة جديدة فقط إن تغيّرت.</p>` : ''}
+      <label>رقم الشهادة<input name="vno" ${req} maxlength="60"></label><label>الطبيب البيطري<input name="vname" ${req} maxlength="120" placeholder="د. ..."></label>
+      <label>تاريخ الشهادة<input name="vdate" type="date" ${req} value="${lv ? '' : new Date().toISOString().slice(0, 10)}"></label>
+      <label>صورة الشهادة<input name="vfile" type="file" ${req} accept="image/jpeg,image/png,image/webp,application/pdf"></label></fieldset>`; })() : ''}
     <label class="full">صورة البضاعة ووصل الميزان<input name="files" type="file" multiple accept="image/jpeg,image/png,image/webp,video/mp4,video/quicktime,video/webm,application/pdf"></label>
     ${can('admin', 'ops') ? '<label class="full">بلا رمز؟ اكتب السبب (للمدير فقط)<input name="nocode" maxlength="300" placeholder="مثل: المشتري حاضر بهويته وضاع جواله"></label>' : ''}
     <div class="full"><button class="btn sm">سجّل التسليم</button></div></form></details>`;
@@ -792,12 +818,12 @@ function settleRow(o) {
   if (!code && !hs.length && !ds.length) return '';
   const part = o.qty_all && hs.length && o.delivered_milli < o.qty_all ? `<div class="small"><b>سُلّم ${qtyTxt(o, o.delivered_milli)} من ${qtyTxt(o, o.qty_all)}</b></div>` : '';
   const CONF = { buyer: 'أكّده المشتري', auto: 'تأكيد تلقائي بعد المهلة', admin: 'بقرار الإدارة' };
-  const hline = (h) => { const vf = (h.files || []).filter((f) => f.tag === 'vet'), other = (h.files || []).filter((f) => f.tag !== 'vet'), vetMissing = h.vet_cert_no && !vf.length;
+  const hline = (h) => { const vf = (h.files || []).filter((f) => f.tag === 'vet'), other = (h.files || []).filter((f) => f.tag !== 'vet'), vetMissing = h.vet_cert_no && !vf.length && !h.vet_doc_id;
     const mine = S.me?.id === o.buyer_id && h.status === 'pending' && !open;
     return `<li><div><b>سُلّم ${qtyTxt(o, h.qty_milli)}</b> <span class="muted small">${dt(h.at)}${h.by_name ? `، ${esc(h.by_name)}` : ''}${h.weight_milli ? `، الوزن ${kgOf(h.weight_milli)}` : ''}</span>
     ${h.status === 'pending' ? `<span class="tag warn">${open ? 'موقوف: اعتراض مفتوح' : vetMissing ? 'موقوف: بانتظار صورة الشهادة البيطرية' : `محجوز حتى يؤكد المشتري أو حتى ${dt(h.release_at)}`}</span>` : h.status === 'released' ? `<span class="tag ok">حُوّل الثمن، ${CONF[h.confirm_kind] || ''}</span>` : '<span class="tag bad">أُعيد للمشتري</span>'}</div>
     ${h.note ? `<div class="small">${esc(h.note)}</div>` : ''}${h.no_code ? `<div class="small warn-t">سُلّم بلا رمز: ${esc(h.no_code)}</div>` : ''}
-    ${h.vet_cert_no ? `<div class="vetc"><span class="tag info">الشهادة البيطرية</span> <span class="small">رقم <b class="num" dir="ltr">${esc(h.vet_cert_no)}</b>، ${esc(h.vet_name)}، بتاريخ <span class="num">${esc(h.vet_date)}</span></span>${vf.length ? `<div class="pf-files">${vf.map(ofile).join('')}</div>` : '<span class="small warn-t">لم تُرفع صورتها بعد</span>'}
+    ${h.vet_cert_no ? `<div class="vetc"><span class="tag info">الشهادة البيطرية</span> <span class="small">رقم <b class="num" dir="ltr">${esc(h.vet_cert_no)}</b>، ${esc(h.vet_name)}، بتاريخ <span class="num">${esc(h.vet_date)}</span></span>${vf.length ? `<div class="pf-files">${vf.map(ofile).join('')}</div>` : h.vet_doc_id ? `<a class="small" href="#/auctions/${o.auction_id}">شهادة العرض نفسها، اعرضها في صفحة العرض</a>` : '<span class="small warn-t">لم تُرفع صورتها بعد</span>'}
       ${vetMissing && can('admin', 'ops', 'warehouse') ? `<form class="row" data-form="vetUp" data-id="${h.id}" style="gap:6px"><input name="files" type="file" required accept="image/jpeg,image/png,image/webp,application/pdf"><button class="btn sm ghost">ارفع صورة الشهادة</button></form>` : ''}</div>` : ''}
     ${other.length ? `<div class="pf-files">${other.map(ofile).join('')}</div>` : ''}
     ${mine && !vetMissing ? `<div class="row" style="gap:8px"><button class="btn sm" data-act="confirmHo" data-id="${h.id}">أؤكد الاستلام</button><span class="muted small">استلمت البضاعة سليمة وكاملة؟ يصل الثمن للبائع فورًا.</span></div>` : ''}</li>`; };
@@ -1292,7 +1318,7 @@ V.admin = async () => {
     <div class="card scroll"><table><tr><th>رقم</th><th>العرض</th><th>البائع</th><th>الكمية</th><th>السعر</th><th>الحالة</th><th></th></tr>
     ${list.map((a) => `<tr><td class="num">${a.id}</td><td><a href="#/auctions/${a.id}"><b>${esc(a.title)}</b></a><div class="small muted">${CAT[a.category] || esc(a.category)}، ${a.mode === 'fixed' ? 'بيع مباشر' : 'مزاد'}${a.species ? `<br>${liveLine(a)}` : ''}</div></td><td>${esc(a.seller_name)}</td>
       <td>${qty(a.quantity_milli, a.unit)}${a.mode === 'fixed' && a.status !== 'pending' ? `<div class="small muted">المتاح ${qty(a.remaining_milli, a.unit)}</div>` : ''}</td><td>${money(a.top_amount ?? a.start_price, a.currency)} <span class="small muted">${basisOf(a)}</span></td><td>${tag(A_ST[a.status])}</td>
-      <td>${a.status === 'pending' && manage ? `<div class="row"><button class="btn sm" data-act="approve" data-id="${a.id}">اعتمد وانشر</button><button class="btn sm danger" data-act="rejectListing" data-id="${a.id}">ارفض</button></div>` : ''}</td></tr>`).join('') || '<tr><td colspan="7" class="empty">لا عروض في هذا القسم.</td></tr>'}</table></div>`;
+      <td>${a.docs_missing?.length ? `<div class="small warn-t">ينقص: ${a.docs_missing.map((k) => DOCK[k]).join(' و')}</div>` : ''}${a.status === 'pending' && manage ? `<div class="row"><button class="btn sm" data-act="approve" data-id="${a.id}" ${a.docs_missing?.length ? 'disabled title="ارفع الوثائق المطلوبة أولًا"' : ''}>اعتمد وانشر</button><button class="btn sm danger" data-act="rejectListing" data-id="${a.id}">ارفض</button></div>` : ''}</td></tr>`).join('') || '<tr><td colspan="7" class="empty">لا عروض في هذا القسم.</td></tr>'}</table></div>`;
   } else if (tab === 'orders') {
     const [orders, feed, disputes] = await Promise.all([api('GET', '/api/orders'), api('GET', '/api/feed/orders'), can('admin', 'ops') ? api('GET', '/api/disputes') : []]);
     body = `${disputesCard(disputes)}<h2>أوامر السوق والمزادات والمواشي</h2>${ordersTable(orders)}
@@ -1611,12 +1637,18 @@ const milli = (v) => Math.round(parseFloat(v) * 1000);
 
 const upFiles = async (url, files, btn, label) => { let i = 0; for (const file of files) { btn.textContent = `يرفع ${++i} من ${files.length}`; let r; try { r = await fetch(url, { method: 'POST', headers: { 'Content-Type': file.type || 'application/octet-stream' }, body: file }); } catch { throw new Error('انقطع الاتصال أثناء الرفع. أعد المحاولة.'); } const j = await r.json(); if (!j.ok) throw new Error(`${file.name}: ${j.message}`); } btn.textContent = label; };
 const FORMS = {
+  adocUp: (f) => { const btn = $('button', f); btn.disabled = true; const file = f.file.files[0];
+    return run(async () => {
+      const q = new URLSearchParams({ kind: f.kind.value, no: f.no.value.trim(), issuer: f.issuer.value.trim(), date: f.date.value, weight: f.weight.value });
+      let r; try { r = await fetch(`/api/auctions/${f.dataset.id}/docs?${q}`, { method: 'POST', headers: { 'Content-Type': file.type || 'application/octet-stream' }, body: file }); } catch { throw new Error('انقطع الاتصال أثناء الرفع. أعد المحاولة.'); }
+      const j = await r.json(); if (!j.ok) throw new Error(j.message);
+    }, 'رُفعت الوثيقة.').finally(() => { btn.disabled = false; }); },
   vetUp: (f) => { const btn = $('button', f); btn.disabled = true; return run(() => upFiles(`/api/handovers/${f.dataset.id}/file?tag=vet`, [...f.files.files], btn, 'ارفع صورة الشهادة'), 'رُفعت صورة الشهادة البيطرية.').finally(() => { btn.disabled = false; btn.textContent = 'ارفع صورة الشهادة'; }); },
   deliverOrder: (f) => { const files = [...f.files.files], btn = $('button', f); btn.disabled = true;
     return run(async () => {
       const r = await api('POST', `/api/orders/${f.dataset.id}/deliver`, { code: f.code.value.trim(), qty_milli: f.qty ? Math.round(parseFloat(f.qty.value) * 1000) : undefined, weight_milli: f.kg.value ? Math.round(parseFloat(f.kg.value) * 1000) : undefined, note: f.note.value.trim(), no_code_reason: f.nocode?.value.trim() || undefined,
-        vet_cert_no: f.vno?.value.trim(), vet_name: f.vname?.value.trim(), vet_date: f.vdate?.value });
-      if (f.vfile) await upFiles(`/api/handovers/${r.handover_id}/file?tag=vet`, [...f.vfile.files], btn, 'سجّل التسليم');
+        vet_cert_no: f.vno?.value.trim() || undefined, vet_name: f.vname?.value.trim() || undefined, vet_date: f.vdate?.value || undefined });
+      if (f.vfile?.files.length) await upFiles(`/api/handovers/${r.handover_id}/file?tag=vet`, [...f.vfile.files], btn, 'سجّل التسليم');
       await upFiles(`/api/handovers/${r.handover_id}/file`, files, btn, 'سجّل التسليم');
     }, 'سُجّل التسليم. يُحوَّل الثمن للبائع حين يؤكد المشتري، أو بعد 24 ساعة إن لم يعترض.').finally(() => { btn.disabled = false; btn.textContent = 'سجّل التسليم'; }); },
   disputeNew: (f) => { const files = [...f.files.files], btn = $('button', f); btn.disabled = true;
@@ -1740,6 +1772,7 @@ document.addEventListener('submit', (e) => { const f = e.target.closest('form[da
 document.addEventListener('click', (e) => { document.querySelectorAll('details.smore[open]').forEach((d) => { if (!d.contains(e.target) || e.target.closest('.smenu a')) d.open = false; }); });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') document.querySelectorAll('details.smore[open]').forEach((d) => { d.open = false; d.querySelector('summary').focus(); }); });
 const ACTS = {
+  adocDel: (id) => confirm('حذف هذه الوثيقة؟') && run(() => api('POST', `/api/auction-docs/${id}/delete`), 'حُذفت الوثيقة.'),
   confirmHo: (id) => confirm('هل استلمت البضاعة سليمة وكاملة؟ تأكيد الاستلام يحوّل الثمن للبائع فورًا، ولا يمكن الاعتراض بعده.') && run(() => api('POST', `/api/handovers/${id}/confirm`), 'أكّدت الاستلام، وحُوّل الثمن للبائع.'),
   proofDel: (id) => confirm('حذف هذا التحديث وملفاته؟') && run(() => api('POST', `/api/proofs/${id}/delete`), 'حُذف التحديث.'),
   tradeTab: (k, b) => { const box = b.closest('.trade'); box.querySelectorAll('[data-act=tradeTab]').forEach((x) => { const on = x === b; x.classList.toggle('on', on); x.setAttribute('aria-selected', on); }); box.querySelectorAll('.tpanel').forEach((p) => (p.hidden = p.dataset.tab !== k)); },

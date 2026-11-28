@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { openDb } from '../server/db.js';
 import * as d from '../server/domain.js';
+import { insertDocs, oppDocs } from './docs-helper.js';
 
 const H = 3600 * 1000;
 const T0 = 1_800_000_000_000;
@@ -62,7 +63,7 @@ test('الدورة الكاملة: تمويل ← شراء ← مزاد ← مص
   settle(s, order.id, T0 + 5 * H);
   assert.equal(d.viewOpportunity(s.db, id, T0).status, 'sold');
   d.addExpense(s.db, s.admin, id, 'نقل وتخزين', 80_00, key('e1'), T0 + 5 * H);
-  const out = d.distribute(s.db, s.admin, id, T0 + 6 * H);
+  const out = (oppDocs(s.db, id, T0), d.distribute(s.db, s.admin, id, T0 + 6 * H));
   // 2100 جُمع − 2000 أصل − 80 مصاريف − 50 رسوم (2%) + 2500 بيع = 2470
   assert.equal(out.pool, 2_470_00);
   const p = d.portfolio(s.db, 11, T0 + 6 * H)[0];
@@ -77,7 +78,7 @@ test('البيع بخسارة: المشارك يتحمل الخسارة بنسب
   const id = fundedOpp(s);
   const auc = sellViaAuction(s, id, 1_500_00);
   settle(s, d.viewAuction(s.db, auc, s.buyer).order.id, T0 + 5 * H);
-  const out = d.distribute(s.db, s.admin, id, T0 + 6 * H);
+  const out = (oppDocs(s.db, id, T0), d.distribute(s.db, s.admin, id, T0 + 6 * H));
   assert.equal(out.pool, 2_100_00 - 2_000_00 - 30_00 + 1_500_00); // 1570
   const p = d.portfolio(s.db, 11, T0 + 6 * H)[0];
   assert.ok(p.profit < 0); assert.equal(p.payout, 1_099_00);
@@ -91,7 +92,7 @@ test('التوزيع لا يضيّع أي قرش عند الكسور (الباق
   for (const [u, k] of [[s.a, 'a'], [s.b, 'b'], [s.c, 'c']]) d.confirmReservation(s.db, u, d.reserveShares(s.db, u, id, 1, key(k), T0).id, T0);
   const auc = sellViaAuction(s, id, 2_000_01);
   settle(s, d.viewAuction(s.db, auc, s.buyer).order.id, T0 + 5 * H);
-  const out = d.distribute(s.db, s.admin, id, T0 + 6 * H);
+  const out = (oppDocs(s.db, id, T0), d.distribute(s.db, s.admin, id, T0 + 6 * H));
   assert.equal(out.rows.reduce((t, r) => t + r.payout, 0), out.pool);
   assert.equal(d.balance(s.db, 1, 'USD'), 0);
 });
@@ -149,6 +150,7 @@ function openAuction(s, over = {}) {
     title: 'شعير علفي', category: 'grain', quantity_milli: 5_000, unit: 'طن', price_basis: 'ton', currency: 'USD',
     start_price: 200_00, min_increment: 5_00, duration_ms: 2 * H, ...over,
   }, T0);
+  insertDocs(s.db, id, T0);
   d.approveAuction(s.db, s.admin, id, T0);
   return id;
 }
@@ -244,7 +246,7 @@ test('الصلاحيات على الخادم والمصاريف لا تتكرر'
   code(() => d.createOpportunity(s.db, null, oppData(), T0), 'UNAUTHENTICATED');
   const id = fundedOpp(s);
   code(() => d.purchaseAsset(s.db, s.a, id, {}, T0), 'FORBIDDEN');
-  code(() => d.distribute(s.db, s.admin, id, T0), 'BAD_STATE');
+  code(() => (oppDocs(s.db, id, T0), d.distribute(s.db, s.admin, id, T0)), 'BAD_STATE');
   d.purchaseAsset(s.db, s.admin, id, {}, T0 + H);
   d.addExpense(s.db, s.admin, id, 'نقل', 60_00, key('e1'), T0 + H);
   assert.equal(d.addExpense(s.db, s.admin, id, 'نقل', 60_00, key('e1'), T0 + H).duplicate, true);
@@ -274,7 +276,7 @@ test('اختبار القبول: قطيع ٧٬٢٠٠ على ٨٠ حصة، ٥ ح�
   assert.equal(p.due, 400_00, 'المستحق بعد البيع');
   assert.equal(p.due - p.cost, -50_00, 'خسارة ٥٠');
   assert.equal(p.auctions[0].id, auc); assert.equal(p.actuals.expenses[0].amount, 300_00); // سجل البيع والمصاريف من نفس الشاشة
-  d.distribute(s.db, s.admin, id, T0 + 6 * H);
+  (oppDocs(s.db, id, T0), d.distribute(s.db, s.admin, id, T0 + 6 * H));
   p = d.portfolio(s.db, 11, T0 + 6 * H)[0];
   assert.equal(p.payout, 400_00); assert.equal(p.profit, -50_00);
   assert.equal(d.balance(s.db, 11, 'USD'), 10_000_00 - 50_00);
@@ -287,9 +289,36 @@ test('مصاريف تتجاوز الحصيلة: التوزيع صفر، والأ
   const auc = sellViaAuction(s, id, 1_000_00);
   d.addExpense(s.db, s.admin, id, 'نفوق وعلاج', 1_500_00, key('big'), T0 + 4 * H);
   settle(s, d.viewAuction(s.db, auc, s.buyer).order.id, T0 + 5 * H);
-  const out = d.distribute(s.db, s.admin, id, T0 + 6 * H);
+  const out = (oppDocs(s.db, id, T0), d.distribute(s.db, s.admin, id, T0 + 6 * H));
   assert.equal(out.pool, 0);
   assert.equal(d.balance(s.db, 1, 'USD'), 0);
   const log = s.db.prepare("SELECT detail FROM audit_log WHERE action='opportunity.distribute'").get();
   assert.equal(JSON.parse(log.detail).shortfall, 1_500_00 - (2_100_00 - 2_000_00 - 20_00 + 1_000_00));
+});
+
+test('وثائق الأصل قبل التوزيع: لا توزيع بلا شهادة ميزان مرفوعة، وللمواشي شهادة بيطرية أيضًا', () => {
+  const s = setup();
+  const id = fundedOpp(s);
+  const auc = sellViaAuction(s, id, 2_500_00);
+  settle(s, d.viewAuction(s.db, auc, s.buyer).order.id, T0 + 5 * H);
+  code(() => d.distribute(s.db, s.admin, id, T0 + 6 * H), 'DOCS_REQUIRED');
+  // تحديث «وزن» بلا ملف لا يكفي
+  s.db.prepare("INSERT INTO asset_proofs (opportunity_id,kind,title,created_at) VALUES (?, 'weigh', 'وزن بلا وصل', ?)").run(id, T0);
+  code(() => d.distribute(s.db, s.admin, id, T0 + 6 * H), 'DOCS_REQUIRED');
+  oppDocs(s.db, id, T0);
+  assert.ok(d.distribute(s.db, s.admin, id, T0 + 6 * H).pool > 0);
+});
+
+test('اعتماد العرض: المواشي بشهادة بيطرية، والحبوب بالطن بشهادة ميزان', () => {
+  const s = setup();
+  const g = d.createAuction(s.db, s.seller, { title: 'شعير', category: 'grain', quantity_milli: 5_000, unit: 'طن', price_basis: 'ton', currency: 'USD', start_price: 200_00, min_increment: 5_00, duration_ms: 2 * H }, T0);
+  code(() => d.approveAuction(s.db, s.admin, g, T0), 'DOCS_REQUIRED');
+  assert.deepEqual(d.requiredDocs(d.getAuction(s.db, g)), ['weigh']);
+  insertDocs(s.db, g, T0);
+  d.approveAuction(s.db, s.admin, g, T0);
+  assert.equal(d.getAuction(s.db, g).status, 'open');
+  // التاريخ والبيانات تُفحص قبل قبول الملف
+  code(() => d.auctionDocSlot(s.db, s.seller, g, { kind: 'vet', cert_no: 'V1', issuer: 'د. س', date: '2020-01-01' }, T0), 'INVALID');
+  code(() => d.auctionDocSlot(s.db, s.buyer, g, { kind: 'vet', cert_no: 'V1', issuer: 'د. س', date: new Date(T0).toISOString().slice(0, 10) }, T0), 'FORBIDDEN');
+  code(() => d.auctionDocSlot(s.db, s.seller, g, { kind: 'weigh', cert_no: 'W1', issuer: 'ميزان', date: new Date(T0).toISOString().slice(0, 10) }, T0), 'INVALID', 'الوزن مطلوب');
 });

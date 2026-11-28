@@ -8,7 +8,7 @@ export const PROOF_SCHEMA = `
 CREATE TABLE IF NOT EXISTS asset_proofs (
   id INTEGER PRIMARY KEY,
   opportunity_id INTEGER NOT NULL REFERENCES opportunities(id),
-  kind TEXT NOT NULL CHECK (kind IN ('purchase','weigh','inspect','count','sale','other')),
+  kind TEXT NOT NULL CHECK (kind IN ('purchase','weigh','vet','inspect','count','sale','other')),
   title TEXT NOT NULL, note TEXT,
   count_n INTEGER, weight_g INTEGER,
   by_id INTEGER REFERENCES users(id), created_at INTEGER NOT NULL
@@ -21,7 +21,7 @@ CREATE TABLE IF NOT EXISTS proof_files (
   mime TEXT NOT NULL, size INTEGER NOT NULL, file TEXT NOT NULL UNIQUE, created_at INTEGER NOT NULL
 );`;
 
-export const PROOF_KINDS = { purchase: 'فاتورة وشراء', weigh: 'وزن', inspect: 'معاينة دورية', count: 'جرد وعدّ', sale: 'بيع وتسليم', other: 'تحديث' };
+export const PROOF_KINDS = { purchase: 'فاتورة وشراء', weigh: 'وزن وشهادة ميزان', vet: 'شهادة بيطرية', inspect: 'معاينة دورية', count: 'جرد وعدّ', sale: 'بيع وتسليم', other: 'تحديث' };
 const TYPES = {
   'image/jpeg': ['image', '.jpg'], 'image/png': ['image', '.png'], 'image/webp': ['image', '.webp'],
   'video/mp4': ['video', '.mp4'], 'video/quicktime': ['video', '.mov'], 'video/webm': ['video', '.webm'],
