@@ -1709,7 +1709,7 @@ V.printContract = async (id) => {
         <div><dt>رمز التحقق</dt><dd class="num" dir="ltr">${esc(k.code.replace(/(.{4})/g, '$1 ').trim())}</dd></div></dl>
         <div class="ksig-q">${qrSvg(`${location.origin}/#/verify/${k.code}`, 104)}<small>امسح للتحقق</small></div>
         <span class="seal-slot">${sealSvg({ code: k.no, date: isoDay(k.signed_at), size: 112 })}</span></div></section>` : '';
-  return `${docNav(id, 'contract', { cert: false, live: o.asset_kind === 'sheep' })}
+  return `${docNav(id, 'contract', { cert: !!r.my_shares, live: o.asset_kind === 'sheep' })}
   <article class="doc kdoc">
     <header class="doc-head">${brandBlock()}<div class="doc-id"><span class="doc-kind">${esc(b.title)}</span><span>${k ? `رقم العقد <b class="num" dir="ltr">${esc(k.no)}</b>` : `نموذج العقد <b class="num" dir="ltr">${esc(t.no)}</b>`}</span><span>الفرصة: ${esc(o.title)}</span></div></header>
     ${k ? '' : `<p class="kdraft">${S.me ? 'لم توقّع هذا العقد بعد. اقرأه، ثم وقّعه في أسفل الصفحة.' : 'نموذج العقد. ادخل إلى حسابك لتوقيعه.'}</p>`}

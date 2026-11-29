@@ -257,7 +257,7 @@ export function createApp(db, { clock = () => Date.now(), uploads = process.env.
     ['POST', /^\/api\/opportunities\/(\d+)\/listings$/, ({ user, m, b, now }) => d.listShares(db, user, +m[1], b, now)],
     ['POST', /^\/api\/share-listings\/(\d+)\/buy$/, ({ user, m, b, now }) => { const l = g('SELECT opportunity_id FROM share_listings WHERE id=?', +m[1]); if (l) CT.requireSigned(db, user, l.opportunity_id); return d.buyListing(db, user, +m[1], b.shares, b.idem, now); }],
     // عقد المشاركة والتوقيع الإلكتروني وخدمة الكاتب بالعدل
-    ['GET', /^\/api\/opportunities\/(\d+)\/contract$/, ({ user, m }) => CT.contractPage(db, user, +m[1])],
+    ['GET', /^\/api\/opportunities\/(\d+)\/contract$/, ({ user, m }) => ({ ...CT.contractPage(db, user, +m[1]), my_shares: (user ? db.prepare("SELECT COALESCE(SUM(shares),0) n FROM reservations WHERE opportunity_id=? AND user_id=? AND status='confirmed'").get(+m[1], user.id).n : 0) })],
     ['POST', /^\/api\/opportunities\/(\d+)\/contract\/code$/, async ({ user, m, now }) => { const r = CT.requestCode(db, user, +m[1], now);
       if (DEMO) return { sent: true, masked: r.masked, demo_code: r.code };
       await codes.send(r.phone, r.code); return { sent: true, masked: r.masked }; }],
@@ -413,7 +413,7 @@ export function createApp(db, { clock = () => Date.now(), uploads = process.env.
     ['POST', /^\/api\/opportunities\/(\d+)\/proofs$/, ({ user, m, b, now }) => addProof(db, user, +m[1], b, now)],
     ['POST', /^\/api\/proofs\/(\d+)\/delete$/, ({ user, m, now }) => { const r = removeProof(db, user, +m[1], now); for (const f of r.files) { try { unlinkSync(path.join(uploads, f)); } catch {} } return { ok: true }; }],
     ['GET', /^\/api\/opportunities\/(\d+)\/certificate$/, ({ user, m, now }) => ({ ...shareCertificate(db, user, +m[1], now), contract: CT.mine(db, user, +m[1]) })],
-    ['GET', /^\/api\/opportunities\/(\d+)\/asset-document$/, ({ user, m }) => ({ ...assetDocument(db, +m[1]), contract_template: CT.template(db, +m[1]), my_contract: CT.mine(db, user, +m[1]) })],
+    ['GET', /^\/api\/opportunities\/(\d+)\/asset-document$/, ({ user, m }) => ({ ...assetDocument(db, +m[1]), contract_template: CT.template(db, +m[1]), my_contract: CT.mine(db, user, +m[1]), my_shares: (user ? db.prepare("SELECT COALESCE(SUM(shares),0) n FROM reservations WHERE opportunity_id=? AND user_id=? AND status='confirmed'").get(+m[1], user.id).n : 0) })],
     ['GET', /^\/api\/verify\/([A-Za-z0-9]{6,20})$/, ({ m }) => { const c = verifyCertificate(db, m[1]); return c.valid || c.serial ? c : CT.verifyContract(db, m[1]) ?? c; }],
     ['POST', /^\/api\/opportunities\/(\d+)\/fatten$/, ({ user, m, b, now }) => FAT.setFatten(db, user, +m[1], b, now)],
     ['POST', /^\/api\/opportunities\/(\d+)\/feed$/, ({ user, m, b, now }) => FAT.addFeed(db, user, +m[1], b, now)],
