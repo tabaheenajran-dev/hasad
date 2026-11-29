@@ -1,7 +1,7 @@
 // صوت «الدلال» الطبيعي: تحويل الرد إلى كلام بصوت بشري من مزوّد خارجي، بدل صوت المتصفح الآلي.
 // يُختار المزوّد من متغيرات البيئة (المفاتيح يكتبها المسؤول على الخادم فقط):
 //   Azure:      AZURE_SPEECH_KEY + AZURE_SPEECH_REGION [+ TTS_VOICE، الافتراضي ar-SY-LaithNeural: صوت رجل بلهجة سورية]
-//   OpenAI:     OPENAI_API_KEY [+ TTS_VOICE، الافتراضي ash]
+//   OpenAI:     OPENAI_API_KEY [+ TTS_VOICE، الافتراضي onyx بأسلوب «المدرّب الرياضي» الذي اختاره صاحب المنصة؛ TTS_STYLE لأسلوب آخر]
 //   ElevenLabs: ELEVENLABS_API_KEY + ELEVENLABS_VOICE_ID
 //   TTS_PROVIDER=azure|openai|elevenlabs لتحديد واحد إن وُجد أكثر من مفتاح.
 // بلا مفتاح: enabled=false، وتبقى الواجهة على صوت المتصفح.
@@ -10,11 +10,16 @@ import { createHash } from 'node:crypto';
 const T = (s) => String(s ?? '').trim();
 const xml = (s) => s.replace(/[<>&'"]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', "'": '&apos;', '"': '&quot;' })[c]);
 
+// أسلوب «المدرّب الرياضي» من openai.fm مع صوت onyx، مكيّفًا لدلّال السوق
+const STYLE = `Voice: deep, strong and full of energy, like a motivating sports coach — confident and encouraging, never shouting.
+Tone: upbeat, warm and decisive; you believe in the deal and want the listener to win.
+Delivery: punchy and clear, short sentences with brief pauses before key numbers and prices; stress the important word.
+Language: Arabic with a light Levantine (Syrian) accent, like «الدلال», a trusted market broker from Manbij talking to a customer.`;
 export function ttsConfig(env = process.env) {
   const has = { azure: T(env.AZURE_SPEECH_KEY) && T(env.AZURE_SPEECH_REGION), openai: T(env.OPENAI_API_KEY), elevenlabs: T(env.ELEVENLABS_API_KEY) && T(env.ELEVENLABS_VOICE_ID) };
   const want = T(env.TTS_PROVIDER).toLowerCase();
   const provider = want && has[want] ? want : ['azure', 'openai', 'elevenlabs'].find((p) => has[p]) || null;
-  const voice = T(env.TTS_VOICE) || (provider === 'azure' ? 'ar-SY-LaithNeural' : provider === 'openai' ? 'ash' : T(env.ELEVENLABS_VOICE_ID));
+  const voice = T(env.TTS_VOICE) || (provider === 'azure' ? 'ar-SY-LaithNeural' : provider === 'openai' ? 'onyx' : T(env.ELEVENLABS_VOICE_ID));
   return { provider, voice, env };
 }
 
@@ -36,7 +41,7 @@ export function makeTTS(cfg = ttsConfig(), { fetchImpl = fetch } = {}) {
       r = await fetchImpl(`https://${T(env.AZURE_SPEECH_REGION)}.tts.speech.microsoft.com/cognitiveservices/v1`, { method: 'POST', headers: { 'Ocp-Apim-Subscription-Key': T(env.AZURE_SPEECH_KEY), 'Content-Type': 'application/ssml+xml', 'X-Microsoft-OutputFormat': 'audio-24khz-48kbitrate-mono-mp3', 'User-Agent': 'albizar' }, body: ssml });
     } else if (provider === 'openai') {
       r = await fetchImpl('https://api.openai.com/v1/audio/speech', { method: 'POST', headers: { authorization: `Bearer ${T(env.OPENAI_API_KEY)}`, 'content-type': 'application/json' },
-        body: JSON.stringify({ model: T(env.TTS_MODEL) || 'gpt-4o-mini-tts', voice, input: text, response_format: 'mp3', instructions: 'أنت «الدلال»، دلّال سوق ودود من منبج. تكلّم بالعربية بلهجة شامية خفيفة، بنبرة دافئة وواثقة وإيقاع طبيعي غير مستعجل، كأنك تشرح لزبون في السوق.' }) });
+        body: JSON.stringify({ model: T(env.TTS_MODEL) || 'gpt-4o-mini-tts', voice, input: text, response_format: 'mp3', instructions: T(env.TTS_STYLE) || STYLE }) });
     } else if (provider === 'elevenlabs') {
       r = await fetchImpl(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voice)}?output_format=mp3_44100_64`, { method: 'POST', headers: { 'xi-api-key': T(env.ELEVENLABS_API_KEY), 'content-type': 'application/json', accept: 'audio/mpeg' },
         body: JSON.stringify({ text, model_id: T(env.ELEVENLABS_MODEL) || 'eleven_multilingual_v2', voice_settings: { stability: 0.45, similarity_boost: 0.8, style: 0.2 } }) });

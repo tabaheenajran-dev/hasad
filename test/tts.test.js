@@ -40,3 +40,10 @@ test('مسار الخادم يعيد mp3، ويُبلغ الواجهة بتفع�
   assert.equal(r.status, 200); assert.equal(r.headers.get('content-type'), 'audio/mpeg'); assert.equal((await r.arrayBuffer()).byteLength, 3);
   assert.equal((await fetch(`${base}/api/assistant/speak`, { method: 'POST', body: JSON.stringify({ text: '  ' }) })).status, 400);
 });
+
+test('OpenAI: صوت onyx بأسلوب المدرّب الرياضي افتراضيًا', async () => {
+  let sent; const fake = async (url, opt) => { sent = JSON.parse(opt.body); return { ok: true, arrayBuffer: async () => new Uint8Array([1]).buffer }; };
+  const t = makeTTS(ttsConfig({ OPENAI_API_KEY: 'x' }), { fetchImpl: fake });
+  await t.speak('أهلًا', 'u', 0);
+  assert.equal(sent.voice, 'onyx'); assert.equal(sent.model, 'gpt-4o-mini-tts'); assert.match(sent.instructions, /sports coach/);
+});
