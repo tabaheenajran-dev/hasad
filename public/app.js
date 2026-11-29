@@ -2386,20 +2386,41 @@ V.support = async () => {
 
 // صفحات الموقع الدعائية منفصلة عن المنصة: أي رابط فيها إلى صفحة داخلية يمر بصفحة الدخول أولًا
 const gateLinks = (html) => html.replace(/href="#\/(?!site\b|login\b|register\b|verify\b)([^"]*)"/g, (_, rest) => `href="#/login?next=${encodeURIComponent('/' + rest)}"`);
-const authHead = `<header class="shead"><div class="shead-top"><a class="sbrand" href="#/site"><span class="brandmark" aria-hidden="true">${ic('grain')}</span><span><b>البيزار</b><small>سوق الأعلاف والحبوب والمواشي والزيت</small></span></a><div class="sacts"><a class="btn sm ghost" href="#/site">الموقع</a></div></div></header>`;
-const demoPick = (title) => (S.users.length ? `<details class="card authdemo"><summary>${title}</summary><div class="authdemo-g">${S.users.map((u) => `<button type="button" class="chip" data-act="demoIn" data-id="${u.id}"><b>${esc(u.name)}</b><small>${esc(u.kind || '')}</small></button>`).join('')}</div></details>` : '');
+const demoPick = (title) => (S.users.length ? `<details class="authdemo"><summary>${title}</summary><div class="authdemo-g">${S.users.map((u) => `<button type="button" class="chip" data-act="demoIn" data-id="${u.id}"><b>${esc(u.name)}</b><small>${esc(u.kind || '')}</small></button>`).join('')}</div></details>` : '');
+// صفحات الدخول: لوحتان، واحدة للهوية والطمأنة وأخرى للنموذج. على الجوال تصير اللوحة الأولى شريطًا قصيرًا أعلى النموذج
+const authShell = ({ panel = false, form }) => {
+  const pts = panel
+    ? [['shield', 'دخول برقم مسجّل عند المدير', 'لا حسابات عامة، ولا تسجيل ذاتي.'], ['slip', 'كل إجراء مسجّل باسمك', 'الاعتماد والتسويات والتوثيق في سجل لا يُعدَّل.'], ['board', 'جلسة مستقلة عن التطبيق', 'الخروج من هنا لا يمسّ حساب المستخدمين.']]
+    : [['shield', 'مالك محفوظ حتى تستلم', 'يبقى الثمن في حساب الأمانات إلى أن يُسلَّم الطلب.'], ['slip', 'بلا كلمة مرور', 'تدخل برمز لمرة واحدة يصل إلى جوالك.'], ['gavel', 'عروض معتمدة', 'كل عرض يُراجع قبل نشره، والتسليم في مراكز موثوقة.']];
+  return `<div class="auth2 ${panel ? 'is-panel' : ''}">
+    <aside class="auth2-side" aria-label="${panel ? 'لوحة التحكم' : 'منصة البيزار'}">
+      <a class="auth2-brand" href="${panel ? '#/' : '#/site'}"><span class="brandmark" aria-hidden="true">${ic('grain')}</span><span><b>البيزار</b><small>${panel ? 'لوحة التحكم' : 'سوق الأعلاف والحبوب والمواشي والزيت'}</small></span></a>
+      <div class="auth2-pitch"><h2>${panel ? 'إدارة السوق من مكان واحد' : 'بِع واشترِ من مركز موثوق'}</h2>
+        <p>${panel ? 'العروض والشحنات والتسويات والعقود، لموظفي البيزار في الإدارة والفروع.' : 'علف وحبوب ومواشٍ وزيت زيتون، ومشاركة في فرص الحصص، من مركز حصاد البلد في منبج.'}</p></div>
+      <ul class="auth2-pts">${pts.map(([i, t, d]) => `<li><span aria-hidden="true">${ic(i)}</span><div><b>${t}</b><small>${d}</small></div></li>`).join('')}</ul>
+      <p class="auth2-foot">${panel ? 'للمستخدمين: <a href="/">albizar.com</a>' : 'albizar.com · منبج، ريف حلب'}</p>
+    </aside>
+    <main class="auth2-main"><div class="auth2-box">${form}</div></main></div>`;
+};
 V.authPage = async (path) => {
-  const inner = S.auth ? await V.register() : path === '/register' ? await V.register()
-    : `<div><h1>ادخل إلى حسابك</h1><p class="lead">اكتب رقم جوالك، فيصلك رمز من 6 أرقام. لا كلمة مرور.</p></div>
-    <form class="card f" data-form="loginPhone" style="max-width:480px"><label class="full">رقم الجوال<input name="phone" type="tel" inputmode="tel" required autocomplete="tel" placeholder="09xxxxxxxx" dir="ltr" style="text-align:right"></label>
-      <div class="full"><button class="btn">أرسل رمز الدخول</button></div></form>
-    <p class="small">ليس لديك حساب؟ <a href="#/register">سجّل حسابًا</a></p>${demoPick('وضع تجريبي: ادخل بحساب جاهز')}`;
-  return `${authHead}<section class="authwrap"><div class="authbox">${S.next ? '<p class="tag info" style="margin:0 0 12px">ادخل أولًا، ثم نكمل إلى الصفحة التي طلبتها.</p>' : ''}${inner}</div></section>`;
+  const step = !!S.auth, reg = path === '/register';
+  const tabs = step ? '' : `<nav class="auth2-tabs" aria-label="الدخول أو التسجيل"><a href="#/login" class="${reg ? '' : 'on'}" ${reg ? '' : 'aria-current="page"'}>دخول</a><a href="#/register" class="${reg ? 'on' : ''}" ${reg ? 'aria-current="page"' : ''}>حساب جديد</a></nav>`;
+  const inner = step || reg ? await V.register()
+    : `<div><h1>أهلًا بعودتك</h1><p class="lead">اكتب رقم جوالك، فيصلك رمز من 6 أرقام.</p></div>
+    <form class="card f" data-form="loginPhone"><label class="full">رقم الجوال<input name="phone" type="tel" inputmode="tel" required autocomplete="tel" placeholder="09xxxxxxxx" dir="ltr" style="text-align:right"></label>
+      <div class="full"><button class="btn wide">أرسل رمز الدخول</button></div></form>
+    <p class="auth2-alt">ليس لديك حساب؟ <a href="#/register">أنشئ حسابًا في دقيقة</a></p>`;
+  const form = `${S.next ? '<p class="auth2-note">ادخل أولًا، ثم نكمل إلى الصفحة التي طلبتها.</p>' : ''}${tabs}<div class="auth2-form">${inner}</div>
+    ${step ? '' : demoPick('وضع تجريبي: ادخل بحساب جاهز')}
+    <p class="auth2-legal">بدخولك توافق على شروط استخدام البيزار. لن نرسل لك إعلانات على جوالك.</p>`;
+  return authShell({ form });
 };
 // لوحة التحكم: صفحة دخول مستقلة للموظفين والإدارة
-V.panelLogin = async () => `<header class="shead"><div class="shead-top"><span class="sbrand"><span class="brandmark" aria-hidden="true">${ic('grain')}</span><span><b>البيزار</b><small>لوحة التحكم</small></span></span></div></header>
-  <section class="authwrap"><div class="authbox">${(await V.staff()).replace(/<p class="small muted">لست موظفًا؟[\s\S]*?<\/p>\s*$/, '')}
-  <p class="small muted">هذه الصفحة لموظفي البيزار والإدارة فقط. حسابات المستخدمين تدخل من <a href="/">albizar.com</a>.</p>${demoPick('وضع تجريبي: ادخل بحساب موظف')}</div></section>`;
+V.panelLogin = async () => {
+  const staff = (await V.staff()).replace(/<p class="small muted">لست موظفًا؟[\s\S]*?<\/p>\s*$/, '').replace('<h1>دخول لوحة التحكم</h1>', '<h1>دخول لوحة التحكم</h1>');
+  return authShell({ panel: true, form: `<div class="auth2-form">${staff}</div>${demoPick('وضع تجريبي: ادخل بحساب موظف')}
+    <p class="auth2-legal">هذه الصفحة لموظفي البيزار والإدارة فقط. حسابات المستخدمين تدخل من <a href="/">albizar.com</a>.</p>` });
+};
 
 async function route() {
   const h = (location.hash || '#/').slice(1);
