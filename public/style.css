@@ -1034,3 +1034,9 @@ body.auth .shead{min-height:0;padding-bottom:14px}
 @media screen and (max-width:700px){.ksig-g{grid-template-columns:1fr}.ksig-g dl{grid-template-columns:1fr}.karts{padding:8px 34px 16px 16px}.kparties,.kdoc .kdraft{padding-inline:16px}.kblock,.ksignbox{margin-inline:12px}}
 @media print{.karts{font-size:12.5px;line-height:1.8}.kblock{margin:0 22px 10px}}
 .nrow form{display:flex;align-items:center}.nrow form input{width:auto;margin:0}
+/* «اسأل الدلال» في يمين الشاشة: على الكمبيوتر بجانب القائمة الجانبية، وعلى الجوال وفي صفحات الموقع عند الحافة اليمنى */
+.bzc-fab,.bzc{inset-inline-end:auto!important;right:auto;left:auto}
+.bzc-fab{inset-inline-start:calc(248px + 20px)!important}
+.bzc{inset-inline-start:calc(248px + 20px)!important}
+body.site .bzc-fab,body.site .bzc{inset-inline-start:24px!important}
+@media screen and (max-width:860px){.bzc-fab{inset-inline-start:12px!important}.bzc{inset:0!important}}
