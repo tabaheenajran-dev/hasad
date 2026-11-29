@@ -1087,3 +1087,14 @@ body.auth .wrap{min-height:0;background:none}
 .pwbox input[dir=ltr]{padding-left:64px;padding-right:12px}
 .linkbtn{border:0;background:none;padding:0;font:inherit;color:var(--green);text-decoration:underline;cursor:pointer}
 .auth2-row{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:14px}
+/* صور الأسواق في لوحة الهوية بين الشعار والعنوان */
+.auth2-gal{flex:1;min-height:0;display:grid;grid-template-columns:1.25fr 1fr 1fr;grid-template-rows:1fr 1fr;gap:10px;max-height:380px}
+.auth2-gal figure{position:relative;margin:0;border-radius:16px;overflow:hidden;background:#ffffff10;box-shadow:0 10px 30px #0006}
+.auth2-gal .g0{grid-row:1/3}.auth2-gal img{width:100%;height:100%;object-fit:cover;display:block}
+.auth2-gal figcaption{position:absolute;inset:auto 8px 8px auto;padding:3px 10px;border-radius:999px;background:#142a21cc;color:#fff;font-size:12.5px;font-weight:700}
+.auth2-gal figure::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,transparent 55%,#142a2166)}
+.auth2-gal figcaption{z-index:1}
+.auth2.is-panel .auth2-gal img{filter:saturate(.55) brightness(.85)}
+.auth2-pitch{margin-top:0}
+@media screen and (max-height:760px){.auth2-gal{max-height:260px}}
+@media screen and (max-width:900px){.auth2-gal{display:none}}

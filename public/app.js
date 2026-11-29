@@ -2401,6 +2401,7 @@ const authShell = ({ panel = false, form }) => {
   return `<div class="auth2 ${panel ? 'is-panel' : ''}">
     <aside class="auth2-side" aria-label="${panel ? 'لوحة التحكم' : 'منصة البيزار'}">
       <a class="auth2-brand" href="${panel ? '#/' : '#/site'}"><span class="brandmark" aria-hidden="true">${ic('grain')}</span><span><b>البيزار</b><small>${panel ? 'لوحة التحكم' : 'سوق الأعلاف والحبوب والمواشي والزيت'}</small></span></a>
+      <div class="auth2-gal" aria-hidden="true">${[['sheep', 'المواشي'], ['barley', 'الحبوب'], ['olive', 'زيت الزيتون'], ['feed', 'الأعلاف'], ['corn', 'الذرة']].map(([k, t], i) => `<figure class="g${i}"><img src="/assets/cat/${k}.webp" alt="" loading="eager"><figcaption>${t}</figcaption></figure>`).join('')}</div>
       <div class="auth2-pitch"><h2>${panel ? 'إدارة السوق من مكان واحد' : 'بِع واشترِ من مركز موثوق'}</h2>
         <p>${panel ? 'العروض والشحنات والتسويات والعقود، لموظفي البيزار في الإدارة والفروع.' : 'علف وحبوب ومواشٍ وزيت زيتون، ومشاركة في فرص الحصص، من مركز حصاد البلد في منبج.'}</p></div>
       <ul class="auth2-pts">${pts.map(([i, t, d]) => `<li><span aria-hidden="true">${ic(i)}</span><div><b>${t}</b><small>${d}</small></div></li>`).join('')}</ul>
