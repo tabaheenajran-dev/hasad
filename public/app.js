@@ -130,7 +130,7 @@ const NAV = PANEL ? [
 ] : [
   ['السوق', [['#/', 'الرئيسية', 'home'], ['#/auctions', 'السوق والمزادات', 'gavel'], ['#/livestock', 'المواشي', 'sheep'], ['#/oil', 'زيت الزيتون', 'oil'], ['#/opps', 'فرص الحصص', 'shares'], ['#/farm', 'تمويل المزارعين', 'leaf'], ['#/record', 'سجل الأداء', 'chart'], ['#/mine', 'حصصي', 'slip'], ['#/requests', 'طلبات الشراء', 'slip'], ['#/urgent', 'بيع مستعجل', 'truck'], ['#/feed', 'مراكز العلف والحبوب', 'feed'], ['#/feed/mix', 'حاسبة خلطة العلف', 'feed'], ['#/credit', 'الشراء بالأجل', 'slip'], ['#/prices', 'نشرة الأسعار', 'chart']]],
   ['قريبًا', [['#/veg', 'سوق الخضار', 'leaf'], ['#/fruits', 'سوق الفواكه والثمار', 'fruit'], ['#/export', 'التصدير', 'ship']]],
-  ['عن التطبيق', [['#/scenario', 'كيف يعمل التطبيق', 'route'], ['#/print/vet', 'نموذج الشهادة البيطرية', 'slip']]],
+  ['عن التطبيق', [['#/scenario', 'كيف يعمل التطبيق', 'route']]],
 ];
 function chrome() {
   const h = location.hash || '#/';
@@ -962,6 +962,7 @@ V.opp = async (id) => {
     ${o.my_shares ? `<a class="odoc" href="#/print/cert/${o.id}"><b>شهادة ملكية حصصك</b><span>برقم تسلسلي ورمز تحقق، <span class="num">${o.my_shares}</span> حصة</span></a>` : ''}
     <a class="odoc" href="#/print/asset/${o.id}"><b>سند ملكية الأصل</b><span>الفاتورة والوزن والشهادة البيطرية ومكان الحفظ</span></a>
     <a class="odoc" href="#/print/brochure/${o.id}"><b>نشرة الفرصة</b><span>ملخص من صفحة واحدة، للطباعة أو الحفظ PDF</span></a>
+    ${liveOpp(o) ? `<a class="odoc" href="#/print/vet/opp/${o.id}"><b>نموذج الشهادة البيطرية</b><span>يملؤه الطبيب البيطري بفحص القطيع وتحصيناته، ثم يُرفع في الإثباتات</span></a>` : ''}
     ${st.length ? `<a class="odoc" href="#/print/proj/${o.id}"><b>ملف التوقعات</b><span>الخطط والسيناريوهات وسعر التعادل، PDF أو CSV</span></a>` : ''}
     <a class="odoc" href="#/verify"><b>تحقق من شهادة</b><span>أدخل رمز التحقق المطبوع على الشهادة</span></a></div></section>`;
   const FAQ = [['ماذا أملك بالضبط؟', `تملك نسبة من الأصل بعدد حصصك من ${nf.format(o.shares_total)} حصة، ونصيبًا بالنسبة نفسها من صافي بيعه. تثبت ذلك شهادة ملكية الحصص.`],
@@ -1376,8 +1377,12 @@ function doc({ kind, no, issued, status, hero, meta, body, back, tools = '', rat
 const docTable = (rows, rate, head = 'البيان') => `<table class="doc-lines"><thead><tr><th>${head}</th><th class="dm">ل.س</th><th class="dm">$</th></tr></thead><tbody>${rows}</tbody></table>`;
 
 // نموذج الشهادة الصحية البيطرية: يُطبع معبّأ ببيانات العرض، يملؤه الطبيب ويوقّعه ويختمه، ثم يُصوَّر ويُرفع في «الوثائق»
-V.printVet = async (id) => {
-  const a = id ? await api('GET', `/api/auctions/${id}`) : {}; // بلا رقم: نموذج فارغ يُملأ باليد
+V.printVet = async (id, oppId) => {
+  // ثلاث حالات: من عرض مواشٍ في السوق، أو من فرصة حصص مواشٍ (مع مستندات الفرصة)، أو نموذج فارغ يُملأ باليد
+  let a = {}, o = null;
+  if (oppId) { o = await api('GET', `/api/opportunities/${oppId}`); const f = o.fatten, last = f?.series?.at(-1);
+    a = { seller_name: o.manager, location: o.asset.location, center_name: o.asset.location, species: 'sheep', quantity_milli: f ? f.alive * 1000 : o.asset.quantity_milli, avg_weight_kg: last ? Math.round(last.avg_kg) : null }; }
+  else if (id) a = await api('GET', `/api/auctions/${id}`);
   const today = new Date().toLocaleDateString('ar', { numberingSystem: 'latn', day: 'numeric', month: 'long', year: 'numeric' });
   const blank = (w = '100%') => `<span class="vf-line" style="min-width:${w}"></span>`;
   const box = (t) => `<span class="vf-box"><i></i>${t}</span>`;
@@ -1385,14 +1390,14 @@ V.printVet = async (id) => {
   const exam = [['الحرارة', 'طبيعية / مرتفعة: ____ م°'], ['الحالة العامة والشهية', ''], ['الجهاز التنفسي', 'سعال، إفرازات أنفية'], ['الجهاز الهضمي', 'إسهال، انتفاخ'], ['الجلد والصوف', 'جرب، قمل، قراد'],
     ['الفم والأقدام', 'تقرحات، عرج'], ['العيون والأغشية المخاطية', 'شحوب، احمرار'], ['الغدد اللمفاوية والضرع', 'تضخم، التهاب']];
   const vacc = ['الحمى القلاعية', 'طاعون المجترات الصغيرة (PPR)', 'جدري الأغنام والماعز', 'التسمم المعوي (الإنتيروتوكسيميا)', 'الحمى المالطية (البروسيلا)', ''];
-  return `<div class="row between noprint docbar">${a.id ? `<a href="#/auctions/${a.id}">رجوع إلى العرض</a>` : `<a href="#/livestock">رجوع</a>`}<span class="row"><button class="btn" type="button" data-act="print">اطبع أو احفظ PDF</button></span></div>
+  return `${o ? docNav(o.id, 'vet', { cert: !!o.my_shares, live: true }) : `<div class="row between noprint docbar">${a.id ? `<a href="#/auctions/${a.id}">رجوع إلى العرض</a>` : `<a href="#/livestock">رجوع</a>`}<span class="row"><button class="btn" type="button" data-act="print">اطبع أو احفظ PDF</button></span></div>`}
   <article class="doc vetdoc">
     <header class="doc-head">
       <div class="doc-brand"><span class="doc-mark" aria-hidden="true">${ic('grain')}</span><span><b>البيزار</b><small>مركز حصاد البلد، منبج، ريف حلب</small><small dir="ltr">albizar.com</small></span></div>
-      <div class="doc-id"><span class="doc-kind">شهادة صحية بيطرية للمواشي</span><span>للعرض رقم ${a.id ? `<b class="num" dir="ltr">${a.id}</b>` : blank('90px')}</span><span class="vf-no">رقم الشهادة ${blank('120px')}</span></div>
+      <div class="doc-id"><span class="doc-kind">شهادة صحية بيطرية للمواشي</span><span>${o ? `للفرصة: قطيع <b class="num" dir="ltr">${esc(o.asset.code)}</b>` : `للعرض رقم ${a.id ? `<b class="num" dir="ltr">${a.id}</b>` : blank('90px')}`}</span><span class="vf-no">رقم الشهادة ${blank('120px')}</span></div>
     </header>
-    <section class="vf-sec"><h3><span>١</span>المالك والعرض</h3>
-      <dl class="vf-grid"><div><dt>اسم المالك</dt><dd>${val(esc(a.seller_name || ''))}</dd></div><div><dt>رقم هاتفه</dt><dd>${blank()}</dd></div>
+    <section class="vf-sec"><h3><span>١</span>${o ? 'المالك والقطيع' : 'المالك والعرض'}</h3>
+      <dl class="vf-grid"><div><dt>${o ? 'الجهة المديرة (نيابة عن المشاركين)' : 'اسم المالك'}</dt><dd>${val(esc(a.seller_name || ''))}</dd></div><div><dt>رقم هاتفه</dt><dd>${blank()}</dd></div>
       <div><dt>مكان وجود الحيوانات</dt><dd>${val(esc(a.location || ''))}</dd></div><div><dt>مركز التسليم</dt><dd>${val(esc(a.center_name || ''))}</dd></div></dl></section>
     <section class="vf-sec"><h3><span>٢</span>الحيوانات المفحوصة</h3>
       <dl class="vf-grid g4"><div><dt>النوع</dt><dd>${val(SPECIES[a.species])}</dd></div><div><dt>السلالة</dt><dd>${val(esc(a.breed || ''))}</dd></div><div><dt>الجنس</dt><dd>${val(SEX[a.sex])}</dd></div><div><dt>العمر التقريبي</dt><dd>${val(a.age_months ? ageOf(a.age_months) : '')}</dd></div>
@@ -1415,7 +1420,7 @@ V.printVet = async (id) => {
       <div><dt>العيادة أو دائرة الصحة الحيوانية</dt><dd>${blank()}</dd></div><div><dt>هاتف الطبيب</dt><dd>${blank()}</dd></div>
       <div><dt>تاريخ الإصدار</dt><dd>${blank()}</dd></div><div><dt>التوقيع</dt><dd>${blank()}</dd></div></dl>
       <div class="vf-stamp">ختم الطبيب<br>أو الجهة البيطرية</div></section>
-    <footer class="doc-foot"><p>بعد التوقيع والختم: صوّر الشهادة كاملة وارفعها في قسم «الوثائق» بصفحة العرض${a.id ? ` رقم <span class="num">${a.id}</span>` : ''}، مع رقمها واسم الطبيب وتاريخها. لا يُعتمد عرض المواشي ولا تُسلَّم قبلها.</p>
+    <footer class="doc-foot"><p>بعد التوقيع والختم: صوّر الشهادة كاملة ${o ? `وارفعها في قسم «الإثباتات» بصفحة الفرصة، مع رقمها واسم الطبيب وتاريخها. تُفحص المواشي عند الشراء وعند كل نقل أو بيع، ولا يُباع القطيع قبلها.` : `وارفعها في قسم «الوثائق» بصفحة العرض${a.id ? ` رقم <span class="num">${a.id}</span>` : ''}، مع رقمها واسم الطبيب وتاريخها. لا يُعتمد عرض المواشي ولا تُسلَّم قبلها.`}</p>
       <p>نموذج من منصة البيزار طُبع في ${today}. إن كانت لدى مديرية الزراعة أو الطب البيطري شهادة رسمية معتمدة فهي تكفي بدل هذا النموذج.</p>
       ${S.users?.length ? '<p class="doc-demo">وضع تجريبي: البيانات افتراضية.</p>' : ''}</footer>
   </article>`;
@@ -1505,8 +1510,10 @@ const silverSticker = ({ code = '', size = 112, tilt = 8 } = {}) => {
 // إطار متموّج للشهادة كخلفية SVG
 const waveFrame = (() => { let p = ''; for (let i = 0; i < 5; i++) { let d = ''; for (let x = 0; x <= 48; x += 2) d += `${x ? 'L' : 'M'}${x} ${(12 + 7 * Math.sin((x / 48) * Math.PI * 2 + i * 0.7)).toFixed(2)}`; p += `<path d='${d}' fill='none' stroke='%23${['235641', 'b57a12', '235641', '8fae6d', '235641'][i]}' stroke-width='.7' opacity='.75'/>`; }
   return `url(data:image/svg+xml,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' width='48' height='24'>${p.replace(/%23/g, '#')}</svg>`).replace(/'/g, '%27')})`; })();
-const docNav = (id, cur, { cert = false, extra = '' } = {}) => {
-  const L = [cert && ['cert', `#/print/cert/${id}`, 'شهادة الحصص'], ['asset', `#/print/asset/${id}`, 'سند ملكية الأصل'], ['brochure', `#/print/brochure/${id}`, 'نشرة الفرصة'], ['proj', `#/print/proj/${id}`, 'ملف التوقعات']].filter(Boolean);
+// مستندات الفرصة؛ فرص المواشي تضيف نموذج الشهادة البيطرية
+const liveOpp = (o) => o?.asset?.kind === 'sheep';
+const docNav = (id, cur, { cert = false, extra = '', live = false } = {}) => {
+  const L = [cert && ['cert', `#/print/cert/${id}`, 'شهادة الحصص'], ['asset', `#/print/asset/${id}`, 'سند ملكية الأصل'], ['brochure', `#/print/brochure/${id}`, 'نشرة الفرصة'], ['proj', `#/print/proj/${id}`, 'ملف التوقعات'], live && ['vet', `#/print/vet/opp/${id}`, 'الشهادة البيطرية']].filter(Boolean);
   return `<div class="docnav noprint"><a href="#/opps/${id}">رجوع إلى الفرصة</a><nav aria-label="مستندات الفرصة">${L.map(([k, h, t]) => `<a href="${h}" class="${k === cur ? 'on' : ''}" ${k === cur ? 'aria-current="page"' : ''}>${t}</a>`).join('')}</nav><span class="row">${extra}<button class="btn" type="button" data-act="print">اطبع أو احفظ PDF</button></span></div>`;
 };
 const brandBlock = (sub = 'مركز حصاد البلد، منبج، ريف حلب') => `<div class="doc-brand"><span class="doc-mark" aria-hidden="true">${ic('grain')}</span><span><b>البيزار</b><small>${sub}</small></span></div>`;
@@ -1532,7 +1539,7 @@ V.printCert = async (id) => {
     .layout,.workspace,main#app{display:block!important;margin:0!important;padding:0!important;min-height:0!important;height:auto!important;width:auto!important;max-width:none!important;border:0!important}
     main#app{padding:8mm 8mm 0!important;box-sizing:border-box!important}
     .cert2{position:static!important;transform:none!important;width:100%!important;max-width:none!important;height:auto!important;aspect-ratio:281/192;margin:0!important;box-sizing:border-box!important;display:flex!important;break-inside:avoid;page-break-inside:avoid;overflow:visible!important}
-    .cert2-in{flex:1 1 0;min-width:0!important;width:100%!important;box-sizing:border-box!important;display:flex!important;flex-direction:column;justify-content:space-between}.cert2-in>*,.cert2-body>*{min-width:0!important;max-width:100%!important}.cert2-txt{width:auto!important}.cert2-micro{overflow:hidden!important;white-space:nowrap}}</style>${docNav(o.id, 'cert', { cert: true })}
+    .cert2-in{flex:1 1 0;min-width:0!important;width:100%!important;box-sizing:border-box!important;display:flex!important;flex-direction:column;justify-content:space-between}.cert2-in>*,.cert2-body>*{min-width:0!important;max-width:100%!important}.cert2-txt{width:auto!important}.cert2-micro{overflow:hidden!important;white-space:nowrap}}</style>${docNav(o.id, 'cert', { cert: true, live: liveOpp(o) })}
   <article class="cert2" style="background-image:${waveFrame}">
     <div class="cert2-in">${micro}
       <header class="cert2-head">${brandBlock()}<div class="cert2-no"><span>رقم الشهادة</span><b class="num" dir="ltr">${esc(c.serial)}</b><small>صدرت في ${longDate(c.issued_at)}</small></div></header>
@@ -1568,7 +1575,7 @@ V.printAsset = async (id) => {
     a.kind === 'sheep' && ['الشهادة البيطرية', first('vet')?.created_at], ['الحفظ والرعاية', r.dates.holding]].filter(Boolean);
   const net = a.weight_net_kg ?? (lastW ? lastW.weight_g / 1000 : null);
   const pctHeld = Math.round((r.shares_held / o.shares_total) * 100), url = `${location.origin}/#/opps/${o.id}`;
-  return `${docNav(o.id, 'asset')}
+  return `${docNav(o.id, 'asset', { cert: !!(o.my_shares ?? r.my_shares), live: a?.kind === 'sheep' })}
   <article class="doc deed">
     <header class="deed-head">${brandBlock()}<div class="deed-t"><span>سند ملكية الأصل</span><b class="num" dir="ltr">${esc(a.code)}</b><small>${longDate(Date.now())} · ${O_ST[o.status]?.[0] || ''}</small></div>${qrSvg(url, 84)}</header>
     <p class="deed-lead">تشهد منصة البيزار بأن الأصل الموصوف في هذا السند اشتُري لحساب فرصة «<b>${esc(o.title)}</b>»، وأنه مملوك لمشاركيها بنسبة حصصهم، ويديره ${esc(o.manager || 'مركز حصاد البلد')} نيابة عنهم حتى بيعه وتوزيع صافيه.</p>
@@ -1596,7 +1603,7 @@ V.printBrochure = async (id) => {
   const done = ['sold', 'distributed'].includes(o.status), maxR = Math.max(1, ...st.map((x) => Math.abs(x.return_bps)));
   const why = [o.discount_bps > 100 && `اشتُري الأصل بأقل من قيمته بسعر نشرة اليوم بـ ${pctB(o.discount_bps, false)}.`, `يدير الأصل ${esc(o.manager || 'مركز حصاد البلد')}، وتُنشر أوزانه وصوره وشهاداته في صفحة الفرصة.`,
     'البيع في مزاد مفتوح على المنصة، والمال محجوز حتى يؤكد المشتري الاستلام.', 'تستطيع بيع حصصك لمشارك آخر قبل بيع الأصل.'].filter(Boolean);
-  return `${docNav(o.id, 'brochure', { cert: !!o.my_shares })}
+  return `${docNav(o.id, 'brochure', { cert: !!o.my_shares, live: liveOpp(o) })}
   <div class="broc">
     <section class="bp bp1">
       <div class="bp-cover"><img src="${img}" alt="">${ill ? '<span class="oc-ill">صورة توضيحية للصنف</span>' : ''}
@@ -1624,7 +1631,7 @@ V.printBrochure = async (id) => {
 V.printProj = async (id) => {
   const o = await api('GET', `/api/opportunities/${id}`); S.opp = o;
   const c = o.currency, st = o.strategies || [], def = st.find((x) => x.is_default) || st[0], fee = o.fee_bps / 10000;
-  if (!def) return `${docNav(o.id, 'proj')}<div class="card empty">لم تُنشر خطط بيع لهذه الفرصة بعد.</div>`;
+  if (!def) return `${docNav(o.id, 'proj', { cert: !!o.my_shares, live: liveOpp(o) })}<div class="card empty">لم تُنشر خطط بيع لهذه الفرصة بعد.</div>`;
   const be = (exp) => Math.round((o.asset_cost + exp) / (1 - fee)); // سعر البيع الذي يعيد للحصة سعرها
   const sc = [['متشائم', 'البيع أقل بـ 10% والمصاريف أعلى بـ 10%', Math.round(def.est_sale * 0.9), Math.round(def.est_expenses * 1.1)], ['أساسي', 'أرقام الخطة المعتمدة كما هي', def.est_sale, def.est_expenses], ['متفائل', 'البيع أعلى بـ 10%', Math.round(def.est_sale * 1.1), def.est_expenses]]
     .map(([t, d, sale, exp]) => { const net = netShareOf(o, sale, exp); return { t, d, sale, exp, net, ret: retOf(o, net) }; });
@@ -1636,7 +1643,7 @@ V.printProj = async (id) => {
       return `<rect x="${x.toFixed(1)}" y="${y}" width="${w.toFixed(1)}" height="${rowH - 12}" rx="3" fill="${neg ? '#b4472f' : s.p === 0 ? '#142a21' : '#235641'}"/>
       <text x="${W + 155}" y="${y + 13}" font-size="12" fill="${s.p === 0 ? '#142a21' : '#55675d'}" font-weight="${s.p === 0 ? 700 : 400}" text-anchor="start">${s.p === 0 ? 'سعر الخطة' : `${s.p > 0 ? 'أعلى' : 'أقل'} بـ ${Math.abs(s.p)}%`}</text>
       <text x="${neg ? x - 6 : x + w + 6}" y="${y + 13}" font-size="12" font-weight="700" fill="${neg ? '#b4472f' : '#142a21'}" text-anchor="${neg ? 'end' : 'start'}" direction="ltr">${s.ret > 0 ? '+' : ''}${(s.ret / 100).toFixed(1)}%</text>`; }).join('')}</svg>`;
-  return `${docNav(o.id, 'proj', { cert: !!o.my_shares, extra: '<button class="btn ghost" type="button" data-act="projCsv">نزّل CSV</button>' })}
+  return `${docNav(o.id, 'proj', { cert: !!o.my_shares, live: liveOpp(o), extra: '<button class="btn ghost" type="button" data-act="projCsv">نزّل CSV</button>' })}
   <article class="doc proj">
     <header class="doc-head">${brandBlock('ملف التوقعات')}<div class="doc-id"><span class="doc-kind">${esc(o.title)}</span><span>رمز الأصل <b class="num" dir="ltr">${esc(o.asset.code)}</b></span><span>${longDate(Date.now())}</span></div></header>
     <p class="pj-banner">توقعات مبنية على افتراضات السوق في تاريخ هذا الملف، وليست نتائج ولا وعدًا بعائد. الأرقام الملزمة هي صافي البيع الفعلي.</p>
@@ -2386,6 +2393,7 @@ async function route() {
   else if ((x = m(/^\/print\/order\/(\d+)$/))) view = V.printOrder(x[1]);
   else if ((x = m(/^\/print\/payout\/(\d+)$/))) view = V.printPayout(x[1]);
   else if ((x = m(/^\/print\/share\/(\d+)$/))) view = V.printShare(x[1]);
+  else if ((x = m(/^\/print\/vet\/opp\/(\d+)$/))) view = V.printVet(null, x[1]);
   else if ((x = m(/^\/print\/vet(?:\/(\d+))?$/))) view = V.printVet(x[1]);
   else if ((x = m(/^\/print\/cert\/(\d+)$/))) view = V.printCert(x[1]);
   else if ((x = m(/^\/print\/asset\/(\d+)$/))) view = V.printAsset(x[1]);
