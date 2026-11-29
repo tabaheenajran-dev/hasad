@@ -580,6 +580,11 @@ CREATE TABLE IF NOT EXISTS order_files (
   const fc = db.prepare('PRAGMA table_info(feed_centers)').all().map((c) => c.name);
   for (const [c, t] of [['open_24h', 'INTEGER NOT NULL DEFAULT 1'], ['open_from', 'TEXT'], ['open_to', 'TEXT']]) if (!fc.includes(c)) db.exec(`ALTER TABLE feed_centers ADD COLUMN ${c} ${t}`);
   if (!db.prepare('PRAGMA table_info(users)').all().some((c) => c.name === 'deleted_at')) db.exec('ALTER TABLE users ADD COLUMN deleted_at INTEGER');
+  // كلمة مرور اختيارية للمستخدم (مجزّأة بـ scrypt)، وعداد المحاولات الخاطئة لكل رقم
+  if (!db.prepare('PRAGMA table_info(users)').all().some((c) => c.name === 'password_hash')) db.exec('ALTER TABLE users ADD COLUMN password_hash TEXT');
+  if (!db.prepare('PRAGMA table_info(users)').all().some((c) => c.name === 'email')) db.exec('ALTER TABLE users ADD COLUMN email TEXT');
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS users_email ON users(email) WHERE email IS NOT NULL');
+  db.exec('CREATE TABLE IF NOT EXISTS login_fails (phone TEXT PRIMARY KEY, fails INTEGER NOT NULL DEFAULT 0, first_at INTEGER NOT NULL, locked_until INTEGER)');
   if (!db.prepare('PRAGMA table_info(users)').all().some((c) => c.name === 'notify_sms')) db.exec('ALTER TABLE users ADD COLUMN notify_sms INTEGER NOT NULL DEFAULT 1');
   for (const t of ['users', 'feed_centers'])
     if (!db.prepare(`PRAGMA table_info(${t})`).all().some((c) => c.name === 'branch_id')) db.exec(`ALTER TABLE ${t} ADD COLUMN branch_id INTEGER`);

@@ -1953,6 +1953,10 @@ V.more = async () => {
   return `<div><h1 class="title" style="font-size:20px">المزيد</h1></div>${me}
     ${S.users.length ? `<section class="moresec demo"><h2>وضع تجريبي</h2><div class="card"><label>جرّب بحساب آخر<select data-usersel aria-label="تبديل الحساب التجريبي"><option value="">${PANEL ? 'خروج' : 'زائر'}</option>${S.users.map((u) => `<option value="${u.id}" ${S.me?.id === u.id ? 'selected' : ''}>${esc(u.name)} — ${esc(u.kind || '')}</option>`).join('')}</select></label>${S.fx?.rate ? `<p class="small muted" style="margin:8px 0 0">سعر الصرف: الدولار <b class="num">${nf.format(S.fx.rate / 100)}</b> ل.س</p>` : ''}</div></section>` : ''}
     ${S.me ? `<section class="moresec"><h2>حسابي</h2><div class="card morelist">${row(['#/account', 'حسابي', 'home'])}${row(['#/notifications', `الإشعارات${S.unread ? ` (${S.unread} جديدة)` : ''}`, 'slip'])}${row(['#/account/listings', 'عروضي للبيع', 'gavel'])}${row(['#/account/profile', 'بياناتي ومنطقتي', 'route'])}</div></section>` : ''}
+    ${S.me && !PANEL ? `<section class="moresec"><h2>${S.me.has_password ? 'تغيير كلمة المرور' : 'ضع كلمة مرور'}</h2><form class="card f" data-form="myPassword">
+      ${S.me.has_password ? `<label class="full">كلمة المرور الحالية<span class="pwbox"><input name="current" type="password" required minlength="8" maxlength="72" autocomplete="current-password" dir="ltr"><button type="button" class="pweye" data-act="pwEye" aria-label="أظهر كلمة المرور">أظهر</button></span></label>` : '<p class="full small muted" style="margin:0">حسابك يدخل برمز فقط. ضع كلمة مرور لتدخل بها أيضًا برقم الواتساب أو البريد.</p>'}
+      <label class="full">كلمة المرور الجديدة<span class="pwbox"><input name="password" type="password" required minlength="8" maxlength="72" autocomplete="new-password" dir="ltr"><button type="button" class="pweye" data-act="pwEye" aria-label="أظهر كلمة المرور">أظهر</button></span></label><label class="full">أعد كتابتها<span class="pwbox"><input name="password2" type="password" required minlength="8" maxlength="72" autocomplete="new-password" dir="ltr"><button type="button" class="pweye" data-act="pwEye" aria-label="أظهر كلمة المرور">أظهر</button></span></label>
+      <div class="full"><button class="btn">احفظ كلمة المرور</button></div></form></section>` : ''}
     ${groups.map(([title, items]) => `<section class="moresec"><h2>${title}</h2><div class="card morelist">${items.map(row).join('')}</div></section>`).join('')}
     ${S.me ? `<div class="grid" style="gap:10px"><button type="button" class="btn ghost wide" data-act="logout">سجّل الخروج</button></div>` : ''}
     ${S.me && !isStaff() ? `<p class="small" style="margin:4px 0 0;text-align:center"><a href="#/account/delete" style="color:#8a2f25">احذف حسابي</a></p>` : ''}`;
@@ -1981,11 +1985,11 @@ const typeSelect = () => `<label>نوع الحساب<select name="account_type" 
 V.register = async () => {
   const a = S.auth;
   if (a) {
-    const via = a.channel === 'whatsapp' ? 'أرسلنا الرمز عبر <b>واتساب</b> إلى' : a.channel === 'demo' ? 'رمز التجربة للرقم' : 'أرسلنا الرمز برسالة نصية إلى';
-    return `<div><h1>${a.signup || a.needs ? 'أكّد رقمك' : 'ادخل برمز'}</h1><p class="lead">${via} <b class="num" dir="ltr">${esc(a.phone)}</b>. <button type="button" class="btn sm ghost" data-act="authReset">غيّر الرقم</button></p></div>
+    const via = a.channel === 'whatsapp' ? 'أرسلنا الرمز عبر <b>واتساب</b> إلى' : a.channel === 'email' ? 'أرسلنا الرمز إلى بريدك' : a.channel === 'demo-email' ? 'رمز التجربة للبريد' : a.channel === 'demo' ? 'رمز التجربة للرقم' : 'أرسلنا الرمز برسالة نصية إلى';
+    return `<div><h1>${a.signup || a.needs ? 'أكّد حسابك' : 'ادخل برمز'}</h1><p class="lead">${via} <b class="num" dir="ltr">${esc(a.phone)}</b>. <button type="button" class="btn sm ghost" data-act="authReset">غيّر</button></p></div>
     <form class="card f" data-form="authVerify" style="max-width:480px">
       ${a.demo ? `<p class="full tag warn" style="margin:0">وضع تجريبي: لا رسائل الآن، ورمزك <b class="num" dir="ltr">${esc(a.demo)}</b></p>` : ''}
-      ${a.needs ? `<p class="full small" style="margin:0">رقمك جديد. أكمل بياناتك ليُنشأ حسابك.</p><label class="full">الاسم الكامل<input name="name" minlength="3" maxlength="60" required autocomplete="name"></label><div class="full">${typeSelect()}</div>` : ''}
+      ${a.needs ? `<p class="full small" style="margin:0">رقمك جديد. أكمل بياناتك ليُنشأ حسابك.</p><label class="full">الاسم الكامل<input name="name" minlength="3" maxlength="60" required autocomplete="name"></label><div class="full">${typeSelect()}</div><label class="full">اختر كلمة مرور<span class="pwbox"><input name="password" type="password" required minlength="8" maxlength="72" autocomplete="new-password" dir="ltr"><button type="button" class="pweye" data-act="pwEye" aria-label="أظهر كلمة المرور">أظهر</button></span></label>` : ''}
       <label class="full">الرمز<input name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required autocomplete="one-time-code" dir="ltr" style="text-align:center;font-size:22px;letter-spacing:6px" value="${a.demo ? esc(a.demo) : ''}"></label>
       <div class="full row"><button class="btn">${a.signup || a.needs ? 'أنشئ الحساب' : 'ادخل'}</button><span class="small muted">الرمز صالح 10 دقائق ولمرة واحدة.</span></div>
       ${a.channel === 'whatsapp' && a.sms_button ? '<div class="full"><button type="button" class="btn sm ghost" data-act="authSms">لم يصلك؟ أرسله برسالة نصية</button></div>' : ''}
@@ -1995,11 +1999,13 @@ V.register = async () => {
   <form class="card grid" data-form="register" style="gap:16px">
     <fieldset class="types"><legend>نوع الحساب</legend>${Object.entries(TYPES).map(([k, [label, icon, desc]], i) => `<label class="type"><input type="radio" name="account_type" value="${k}" ${i === 4 ? 'checked' : ''} required><span class="mark ${icon}">${ic(icon)}</span><span><b>${label}</b><span class="muted small">${desc}</span></span></label>`).join('')}</fieldset>
     <div class="f" style="display:grid;gap:12px 16px;grid-template-columns:repeat(auto-fit,minmax(220px,1fr))"><label>الاسم الكامل<input name="name" minlength="3" maxlength="60" required autocomplete="name"></label>
-      <label>رقم الجوال<input name="phone" type="tel" inputmode="tel" pattern="\\+?[0-9 \\-]{9,18}" required autocomplete="tel" placeholder="09xxxxxxxx" dir="ltr" style="text-align:right"></label></div>
-    <p class="small muted" style="margin:0">يصلك رمز تحقق من 6 أرقام ${S.authInfo?.first === 'whatsapp' ? 'على واتساب' : 'برسالة نصية'}، ولا تُطلب كلمة مرور.</p>
+      <label>رقم الواتساب<input name="phone" type="tel" inputmode="tel" pattern="\\+?[0-9 \\-]{9,18}" autocomplete="tel" placeholder="09xxxxxxxx" dir="ltr" style="text-align:right"></label>
+      <label>البريد الإلكتروني <small class="muted">(اختياري إن كتبت رقم الواتساب)</small><input name="email" type="email" autocomplete="email" placeholder="name@example.com" dir="ltr" style="text-align:right"></label>
+      <label >كلمة المرور<span class="pwbox"><input name="password" type="password" required minlength="8" maxlength="72" autocomplete="new-password" dir="ltr"><button type="button" class="pweye" data-act="pwEye" aria-label="أظهر كلمة المرور">أظهر</button></span></label></div>
+    <p class="small muted" style="margin:0">نرسل رمز تحقق من 6 أرقام إلى رقم الواتساب، أو إلى بريدك إن سجّلت بالبريد وحده. كلمة المرور 8 أحرف أو أرقام على الأقل.</p>
     <div><button class="btn">أرسل رمز التحقق</button></div>
   </form>
-  <p class="small">عندك حساب؟ <a href="#/login">ادخل برقم جوالك</a></p>`;
+  <p class="small">عندك حساب؟ <a href="#/login">ادخل إلى حسابك</a></p>`;
 };
 
 // ===== حاسبة خلطة العلف للمربي =====
@@ -2385,13 +2391,13 @@ V.support = async () => {
 };
 
 // صفحات الموقع الدعائية منفصلة عن المنصة: أي رابط فيها إلى صفحة داخلية يمر بصفحة الدخول أولًا
-const gateLinks = (html) => html.replace(/href="#\/(?!site\b|login\b|register\b|verify\b)([^"]*)"/g, (_, rest) => `href="#/login?next=${encodeURIComponent('/' + rest)}"`);
+const gateLinks = (html) => html.replace(/href="#\/(?!site\b|login\b|register\b|forgot\b|verify\b)([^"]*)"/g, (_, rest) => `href="#/login?next=${encodeURIComponent('/' + rest)}"`);
 const demoPick = (title) => (S.users.length ? `<details class="authdemo"><summary>${title}</summary><div class="authdemo-g">${S.users.map((u) => `<button type="button" class="chip" data-act="demoIn" data-id="${u.id}"><b>${esc(u.name)}</b><small>${esc(u.kind || '')}</small></button>`).join('')}</div></details>` : '');
 // صفحات الدخول: لوحتان، واحدة للهوية والطمأنة وأخرى للنموذج. على الجوال تصير اللوحة الأولى شريطًا قصيرًا أعلى النموذج
 const authShell = ({ panel = false, form }) => {
   const pts = panel
     ? [['shield', 'دخول برقم مسجّل عند المدير', 'لا حسابات عامة، ولا تسجيل ذاتي.'], ['slip', 'كل إجراء مسجّل باسمك', 'الاعتماد والتسويات والتوثيق في سجل لا يُعدَّل.'], ['board', 'جلسة مستقلة عن التطبيق', 'الخروج من هنا لا يمسّ حساب المستخدمين.']]
-    : [['shield', 'مالك محفوظ حتى تستلم', 'يبقى الثمن في حساب الأمانات إلى أن يُسلَّم الطلب.'], ['slip', 'بلا كلمة مرور', 'تدخل برمز لمرة واحدة يصل إلى جوالك.'], ['gavel', 'عروض معتمدة', 'كل عرض يُراجع قبل نشره، والتسليم في مراكز موثوقة.']];
+    : [['shield', 'مالك محفوظ حتى تستلم', 'يبقى الثمن في حساب الأمانات إلى أن يُسلَّم الطلب.'], ['slip', 'بالواتساب أو البريد', 'بكلمة مرور، أو برمز لمرة واحدة يصل إليك.'], ['gavel', 'عروض معتمدة', 'كل عرض يُراجع قبل نشره، والتسليم في مراكز موثوقة.']];
   return `<div class="auth2 ${panel ? 'is-panel' : ''}">
     <aside class="auth2-side" aria-label="${panel ? 'لوحة التحكم' : 'منصة البيزار'}">
       <a class="auth2-brand" href="${panel ? '#/' : '#/site'}"><span class="brandmark" aria-hidden="true">${ic('grain')}</span><span><b>البيزار</b><small>${panel ? 'لوحة التحكم' : 'سوق الأعلاف والحبوب والمواشي والزيت'}</small></span></a>
@@ -2403,16 +2409,32 @@ const authShell = ({ panel = false, form }) => {
     <main class="auth2-main"><div class="auth2-box">${form}</div></main></div>`;
 };
 V.authPage = async (path) => {
-  const step = !!S.auth, reg = path === '/register';
-  const tabs = step ? '' : `<nav class="auth2-tabs" aria-label="الدخول أو التسجيل"><a href="#/login" class="${reg ? '' : 'on'}" ${reg ? '' : 'aria-current="page"'}>دخول</a><a href="#/register" class="${reg ? 'on' : ''}" ${reg ? 'aria-current="page"' : ''}>حساب جديد</a></nav>`;
-  const inner = step || reg ? await V.register()
-    : `<div><h1>أهلًا بعودتك</h1><p class="lead">اكتب رقم جوالك، فيصلك رمز من 6 أرقام.</p></div>
-    <form class="card f" data-form="loginPhone"><label class="full">رقم الجوال<input name="phone" type="tel" inputmode="tel" required autocomplete="tel" placeholder="09xxxxxxxx" dir="ltr" style="text-align:right"></label>
-      <div class="full"><button class="btn wide">أرسل رمز الدخول</button></div></form>
-    <p class="auth2-alt">ليس لديك حساب؟ <a href="#/register">أنشئ حسابًا في دقيقة</a></p>`;
+  const step = !!S.auth, reg = path === '/register', forgot = path === '/forgot';
+  const tabs = step || forgot ? '' : `<nav class="auth2-tabs" aria-label="الدخول أو التسجيل"><a href="#/login" class="${reg ? '' : 'on'}" ${reg ? '' : 'aria-current="page"'}>دخول</a><a href="#/register" class="${reg ? 'on' : ''}" ${reg ? 'aria-current="page"' : ''}>حساب جديد</a></nav>`;
+  const R = S.reset;
+  const inner = forgot ? (!R ? `<div><h1>نسيت كلمة المرور</h1><p class="lead">اكتب رقم الواتساب أو البريد المسجّل في حسابك، فنرسل لك رمزًا تضع به كلمة مرور جديدة.</p></div>
+      <form class="card f" data-form="forgotCode"><label class="full">رقم الواتساب أو البريد الإلكتروني<input name="id" required autocomplete="username" placeholder="09xxxxxxxx أو name@example.com" dir="ltr" style="text-align:right"></label>
+        <div class="full"><button class="btn wide">أرسل الرمز</button></div></form>
+      <p class="auth2-alt"><a href="#/login">رجوع إلى الدخول</a></p>`
+    : `<div><h1>ضع كلمة مرور جديدة</h1><p class="lead">${R.channel === 'whatsapp' ? 'أرسلنا الرمز عبر <b>واتساب</b> إلى' : R.channel === 'email' ? 'أرسلنا الرمز إلى' : R.channel?.startsWith('demo') ? 'رمز التجربة لـ' : 'أرسلنا الرمز برسالة نصية إلى'} <b dir="ltr">${esc(R.id)}</b>. <button type="button" class="btn sm ghost" data-act="forgotBack">غيّر</button></p></div>
+      <form class="card f" data-form="forgotSet">${R.demo ? `<p class="full tag warn" style="margin:0">وضع تجريبي: لا رسائل الآن، ورمزك <b class="num" dir="ltr">${esc(R.demo)}</b></p>` : ''}
+        <label class="full">الرمز<input name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required autocomplete="one-time-code" dir="ltr" style="text-align:center;font-size:22px;letter-spacing:6px" value="${R.demo ? esc(R.demo) : ''}"></label>
+        <label class="full">كلمة المرور الجديدة<span class="pwbox"><input name="password" type="password" required minlength="8" maxlength="72" autocomplete="new-password" dir="ltr"><button type="button" class="pweye" data-act="pwEye" aria-label="أظهر كلمة المرور">أظهر</button></span></label><label class="full">أعد كتابتها<span class="pwbox"><input name="password2" type="password" required minlength="8" maxlength="72" autocomplete="new-password" dir="ltr"><button type="button" class="pweye" data-act="pwEye" aria-label="أظهر كلمة المرور">أظهر</button></span></label>
+        <div class="full"><button class="btn wide">احفظ وادخل</button></div><p class="full small muted" style="margin:0">بعد الحفظ تخرج كل الأجهزة الأخرى من حسابك.</p></form>`)
+    : step || reg ? await V.register()
+    : S.loginMode === 'code' ? `<div><h1>ادخل برمز</h1><p class="lead">اكتب رقم الواتساب أو البريد، فيصلك رمز من 6 أرقام.</p></div>
+      <form class="card f" data-form="loginPhone"><label class="full">رقم الواتساب أو البريد الإلكتروني<input name="phone" required autocomplete="username" placeholder="09xxxxxxxx أو name@example.com" dir="ltr" style="text-align:right"></label>
+        <div class="full"><button class="btn wide">أرسل رمز الدخول</button></div></form>
+      <p class="auth2-alt"><button type="button" class="linkbtn" data-act="loginMode" data-id="password">ادخل بكلمة المرور</button></p>`
+    : `<div><h1>أهلًا بعودتك</h1><p class="lead">ادخل برقم الواتساب أو البريد الإلكتروني وكلمة المرور.</p></div>
+      <form class="card f" data-form="loginPassword"><label class="full">رقم الواتساب أو البريد الإلكتروني<input name="id" required autocomplete="username" placeholder="09xxxxxxxx أو name@example.com" dir="ltr" style="text-align:right"></label>
+        <label class="full">كلمة المرور<span class="pwbox"><input name="password" type="password" required minlength="8" maxlength="72" autocomplete="current-password" dir="ltr"><button type="button" class="pweye" data-act="pwEye" aria-label="أظهر كلمة المرور">أظهر</button></span></label>
+        <div class="full auth2-row"><a href="#/forgot">نسيت كلمة المرور؟</a><button type="button" class="linkbtn" data-act="loginMode" data-id="code">ادخل برمز بدلًا منها</button></div>
+        <div class="full"><button class="btn wide">ادخل</button></div></form>
+      <p class="auth2-alt">ليس لديك حساب؟ <a href="#/register">أنشئ حسابًا في دقيقة</a></p>`;
   const form = `${S.next ? '<p class="auth2-note">ادخل أولًا، ثم نكمل إلى الصفحة التي طلبتها.</p>' : ''}${tabs}<div class="auth2-form">${inner}</div>
-    ${step ? '' : demoPick('وضع تجريبي: ادخل بحساب جاهز')}
-    <p class="auth2-legal">بدخولك توافق على شروط استخدام البيزار. لن نرسل لك إعلانات على جوالك.</p>`;
+    ${step || forgot ? '' : demoPick('وضع تجريبي: ادخل بحساب جاهز')}
+    <p class="auth2-legal">بدخولك توافق على شروط استخدام البيزار. لن نرسل لك إعلانات على جوالك أو بريدك.</p>`;
   return authShell({ form });
 };
 // لوحة التحكم: صفحة دخول مستقلة للموظفين والإدارة
@@ -2429,13 +2451,13 @@ async function route() {
   const path = h.split('?')[0], qs = new URLSearchParams(h.split('?')[1] || '');
   // لوحة التحكم: لا شيء قبل دخول الموظف، ولا صفحات الموقع الدعائية
   if (PANEL && !S.me) { document.body.classList.add('site', 'auth'); app.innerHTML = await V.panelLogin(); chrome(); return; }
-  if (PANEL && (path === '/' || path === '/site' || path.startsWith('/site/') || path === '/login' || path === '/register' || path === '/staff')) { location.replace(phone.matches ? '#/ops' : '#/admin'); return; }
+  if (PANEL && (path === '/' || path === '/site' || path.startsWith('/site/') || path === '/login' || path === '/register' || path === '/forgot' || path === '/staff')) { location.replace(phone.matches ? '#/ops' : '#/admin'); return; }
   // تطبيق المستخدمين: الموظفون يدخلون من لوحة التحكم، والزائر يرى الموقع وصفحتي الدخول والتسجيل فقط
   if (!PANEL && path === '/staff') { location.replace('/admin'); return; }
-  const OPEN = path === '/site' || path.startsWith('/site/') || path === '/login' || path === '/register' || path.startsWith('/verify');
+  const OPEN = path === '/site' || path.startsWith('/site/') || path === '/login' || path === '/register' || path === '/forgot' || path.startsWith('/verify');
   if (!PANEL && !S.me && !OPEN) { if (path === '/' || path === '') location.replace('#/site'); else { S.next = '#' + h; location.replace('#/login'); } return; }
   if (path === '/login') { if (qs.get('next')) S.next = '#' + qs.get('next'); if (S.me) { const nx = S.next || '#/'; S.next = null; location.replace(nx); return; } }
-  const auth = path === '/login' || (path === '/register' && !S.me);
+  const auth = (path === '/login' || path === '/forgot' || path === '/register') && !S.me;
   const site = h === '/site' || h.startsWith('/site/') || auth;
   document.body.classList.toggle('site', site); document.body.classList.toggle('auth', auth);
   if (auth) view = V.authPage(path);
@@ -2660,12 +2682,20 @@ const FORMS = {
   shipReserve: (f) => run(() => api('POST', `/api/shipments/${f.dataset.id}/reserve`, { qty_milli: milli(f.qty.value), source: f.source.value }), 'تم تحديث العملية.'),
   shipReceive: (f) => run(() => api('POST', `/api/shipments/${f.dataset.id}/receive`, { name: f.name.value.trim(), qty_milli: milli(f.qty.value), rejected_milli: f.rejected ? milli(f.rejected.value || '0') : 0 }), 'سُجّل الاستلام.'),
   shipDeliver: (f) => run(() => api('POST', `/api/shipments/${f.dataset.id}/deliver`, { qty_milli: milli(f.qty.value) }), 'سُجّل التسليم.'),
-  register: async (f) => { try { await sendAuthCode(f.phone.value, { name: f.name.value.trim(), account_type: f.account_type.value }); } catch (e) { toast(e.message, true); } },
+  register: async (f) => { const ph = f.phone.value.trim(), em = f.email.value.trim();
+    if (!ph && !em) { toast('اكتب رقم الواتساب أو البريد الإلكتروني.', true); return; }
+    try { await sendAuthCode(ph || em, { name: f.name.value.trim(), account_type: f.account_type.value, password: f.password.value, ...(ph && em ? { email: em } : {}) }, 'whatsapp'); } catch (e) { toast(e.message, true); } },
+  loginPassword: async (f) => { try { await api('POST', '/api/auth/password', { phone: f.id.value.trim(), password: f.password.value }); S.users = await api('GET', '/api/demo-users'); await refreshMe(); toast('أهلًا بعودتك.'); const nx = S.next || '#/'; S.next = null; location.hash = nx; route(); } catch (e) { toast(e.message, true); } },
+  forgotCode: async (f) => { try { const id = f.id.value.trim(), r = await api('POST', '/api/auth/code', { phone: id, via: 'whatsapp' }); S.reset = { id, channel: r.channel, demo: r.demo_code || null }; route(); } catch (e) { toast(e.message, true); } },
+  forgotSet: async (f) => { if (f.password.value !== f.password2.value) { toast('كلمتا المرور غير متطابقتين.', true); return; }
+    try { await api('POST', '/api/auth/reset', { phone: S.reset.id, code: f.code.value.trim(), password: f.password.value }); S.reset = null; S.users = await api('GET', '/api/demo-users'); await refreshMe(); toast('غُيّرت كلمة المرور، ودخلت إلى حسابك.'); const nx = S.next || '#/'; S.next = null; location.hash = nx; route(); } catch (e) { toast(e.message, true); } },
+  myPassword: (f) => { if (f.password.value !== f.password2.value) { toast('كلمتا المرور غير متطابقتين.', true); return; } return run(() => api('POST', '/api/me/password', { current: f.current?.value, password: f.password.value }), 'حُفظت كلمة المرور.'); },
   loginPhone: async (f) => { try { await sendAuthCode(f.phone.value, null); } catch (e) { toast(e.message, true); } },
   authVerify: async (f) => {
     const a = S.auth, signup = a.needs ? { name: f.name.value.trim(), account_type: f.account_type.value } : a.signup;
     try {
-      const r = await api('POST', '/api/auth/verify', { phone: a.phone, code: f.code.value.trim(), ...(signup || {}) });
+      const pw = a.needs ? f.password?.value : undefined;
+      const r = await api('POST', '/api/auth/verify', { phone: a.phone, code: f.code.value.trim(), ...(signup || {}), ...(pw ? { password: pw } : {}) });
       if (r.needs_signup) { a.needs = true; toast('رقمك غير مسجّل. أكمل بياناتك.'); return route(); }
       S.auth = null; S.users = await api('GET', '/api/demo-users'); await refreshMe();
       toast(r.created ? 'أُنشئ حسابك. أهلًا بك في البيزار.' : 'أهلًا بعودتك.'); location.hash = S.next || '#/'; S.next = null;
@@ -2698,6 +2728,9 @@ document.addEventListener('submit', (e) => { const f = e.target.closest('form[da
 document.addEventListener('click', (e) => { document.querySelectorAll('details.smore[open]').forEach((d) => { if (!d.contains(e.target) || e.target.closest('.smenu a')) d.open = false; }); });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') document.querySelectorAll('details.smore[open]').forEach((d) => { d.open = false; d.querySelector('summary').focus(); }); });
 const ACTS = {
+  pwEye: (id, b) => { const i = b.closest('.pwbox').querySelector('input'), show = i.type === 'password'; i.type = show ? 'text' : 'password'; b.textContent = show ? 'أخفِ' : 'أظهر'; b.setAttribute('aria-label', show ? 'أخفِ كلمة المرور' : 'أظهر كلمة المرور'); },
+  loginMode: (m) => { S.loginMode = m; route(); },
+  forgotBack: () => { S.reset = null; route(); },
   contractCode: async (id) => { const ag = $('#kAgree'); if (ag && !ag.checked) { toast('أكّد أنك قرأت العقد ووافقت عليه أولًا.', true); return; }
     try { const r = await api('POST', `/api/opportunities/${id}/contract/code`); S.ksent = +id; S.kdemo = r.demo_code || null; toast(`أرسلنا رمز التوقيع إلى ${r.masked}.`); route(); } catch (e) { toast(e.message, true); } },
   salamPay: (id) => confirm('دفع ثمن السلم كاملًا للمزارع من حساب الفرصة؟') && run(() => api('POST', `/api/opportunities/${id}/salam/pay`), 'دُفع ثمن السلم للمزارع.'),

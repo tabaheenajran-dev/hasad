@@ -19,6 +19,8 @@ import * as CR from './credit.js';
 import { OPPX_SCHEMA, listExtras, pageExtras, addStrategy, removeStrategy } from './oppx.js';
 import { CERT_SCHEMA, shareCertificate, verifyCertificate, assetDocument } from './certs.js';
 import * as CT from './contracts.js';
+import * as PW from './passwords.js';
+import { makeMailer } from './mail.js';
 import { PROOF_SCHEMA, addProof, proofSlot, proofSlotFor, proofMagicOk, addProofFile, proofByFile, removeProof, listProofs, trackRecord } from './proof.js';
 import { ASSISTANT_SCHEMA, assistantConfig, assistantReply, requestHuman, supportTickets, closeTicket } from './assistant.js';
 import { spawn, spawnSync } from 'node:child_process';
@@ -37,7 +39,7 @@ const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(ROOT, '..', 'public');
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.json': 'application/json', '.ttf': 'font/ttf', '.woff2': 'font/woff2', '.webp': 'image/webp', '.png': 'image/png', '.webmanifest': 'application/manifest+json; charset=utf-8' };
 
-export function createApp(db, { clock = () => Date.now(), uploads = process.env.HASAD_UPLOADS || path.join(ROOT, '..', 'uploads'), codes = makeCodeSender(), assistant = assistantConfig(), aiFetch = (...a) => fetch(...a) } = {}) {
+export function createApp(db, { clock = () => Date.now(), uploads = process.env.HASAD_UPLOADS || path.join(ROOT, '..', 'uploads'), codes = makeCodeSender(), mailer = makeMailer(), assistant = assistantConfig(), aiFetch = (...a) => fetch(...a) } = {}) {
   db.exec(ASSISTANT_SCHEMA); db.exec(SOON_SCHEMA); db.exec(PROOF_SCHEMA); db.exec(CERT_SCHEMA); db.exec(OPPX_SCHEMA);
   // عنوان الزائر: من Caddy أمام التطبيق، وإلا من الاتصال نفسه
   const clientIp = (req) => String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket.remoteAddress || '';
@@ -162,7 +164,7 @@ export function createApp(db, { clock = () => Date.now(), uploads = process.env.
 
   // المسارات: [الطريقة، النمط، المعالج]
   const routes = [
-    ['GET', /^\/api\/me$/, ({ user }) => ({ user: user && { id: user.id, name: user.name, role: user.role, kind: user.kind, account_type: user.account_type, notify_sms: !!user.notify_sms, governorate: user.governorate ?? null, village_id: user.village_id ?? null, branch_id: user.branch_id ?? null, branch: user.branch_id ? g('SELECT name FROM branches WHERE id=?', user.branch_id)?.name : null }, wallets: user ? wallets(user.id) : [] })],
+    ['GET', /^\/api\/me$/, ({ user }) => ({ user: user && { id: user.id, name: user.name, role: user.role, kind: user.kind, account_type: user.account_type, has_password: !!user.password_hash, notify_sms: !!user.notify_sms, governorate: user.governorate ?? null, village_id: user.village_id ?? null, branch_id: user.branch_id ?? null, branch: user.branch_id ? g('SELECT name FROM branches WHERE id=?', user.branch_id)?.name : null }, wallets: user ? wallets(user.id) : [] })],
     ['GET', /^\/api\/demo-users$/, ({ req }) => { if (!DEMO) return []; const sc = scopeOf(req); // لوحة التحكم تعرض الموظفين فقط، وتطبيق المستخدمين يعرض المستخدمين فقط
       return q("SELECT id,name,role,kind,account_type FROM users WHERE role<>'system' AND deleted_at IS NULL ORDER BY id").filter((u) => !sc || (sc === 'panel') === isStaff(u)); }],
     ['GET', /^\/api\/account\/delete-check$/, ({ user }) => ({ blockers: d.deletionBlockers(db, user, DEMO) })],
@@ -189,17 +191,24 @@ export function createApp(db, { clock = () => Date.now(), uploads = process.env.
     ['GET', /^\/api\/auth\/channel$/, () => (DEMO ? { first: 'demo', sms_button: false } : codes.info)],
     ['POST', /^\/api\/auth\/code$/, async ({ b, now }) => {
       const r = d.requestUserCode(db, b.phone, now);
-      if (DEMO) return { sent: true, channel: 'demo', demo_code: r.code };
+      if (DEMO) return { sent: true, channel: r.kind === 'email' ? 'demo-email' : 'demo', demo_code: r.code };
+      if (r.kind === 'email') return { sent: true, channel: await mailer.send(r.phone, r.code) };
       const channel = await codes.send(r.phone, r.code, { via: b.via });
       return { sent: true, channel, sms_button: channel === 'whatsapp' && codes.info.sms_button };
     }],
     ['POST', /^\/api\/auth\/verify$/, ({ b, res, now }) => {
-      const signup = b.name || b.account_type ? { name: b.name, account_type: b.account_type } : null;
+      const signup = b.name || b.account_type ? { name: b.name, account_type: b.account_type, email: b.email || undefined } : null;
+      if (signup && b.password != null) PW.checkStrength(b.password); // قبل إنشاء الحساب، حتى لا يُنشأ بكلمة مرور مرفوضة
       const r = d.verifyUserCode(db, b.phone, b.code, signup, now, { demo: DEMO });
       if (r.needs_signup) return { needs_signup: true };
+      if (signup && b.password != null && !r.user.password_hash) PW.setHash(db, r.user.id, b.password);
       startSession(res, r.user.id);
       return { ok: true, created: !!signup };
     }],
+    // الدخول برقم الواتساب وكلمة المرور، ونسيت كلمة المرور، وتغييرها من الحساب
+    ['POST', /^\/api\/auth\/password$/, ({ b, res, now }) => { const u = PW.loginPassword(db, b.phone, b.password, now); startSession(res, u.id); return { ok: true }; }],
+    ['POST', /^\/api\/auth\/reset$/, ({ b, res, now }) => { const u = PW.resetPassword(db, b.phone, b.code, b.password, now); startSession(res, u.id); return { ok: true }; }],
+    ['POST', /^\/api\/me\/password$/, ({ user, b, now }) => PW.changePassword(db, user, b.current, b.password, now)],
     // دخول الموظفين برقم الجوال ورمز. في الوضع التجريبي لا رسائل نصية، فيُعاد الرمز في الرد ليُعرض على الشاشة
     ['POST', /^\/api\/staff\/code$/, async ({ b, now }) => {
       const r = d.requestStaffCode(db, b.phone, now);
@@ -260,7 +269,7 @@ export function createApp(db, { clock = () => Date.now(), uploads = process.env.
     ['GET', /^\/api\/opportunities\/(\d+)\/contract$/, ({ user, m }) => ({ ...CT.contractPage(db, user, +m[1]), my_shares: (user ? db.prepare("SELECT COALESCE(SUM(shares),0) n FROM reservations WHERE opportunity_id=? AND user_id=? AND status='confirmed'").get(+m[1], user.id).n : 0) })],
     ['POST', /^\/api\/opportunities\/(\d+)\/contract\/code$/, async ({ user, m, now }) => { const r = CT.requestCode(db, user, +m[1], now);
       if (DEMO) return { sent: true, masked: r.masked, demo_code: r.code };
-      await codes.send(r.phone, r.code); return { sent: true, masked: r.masked }; }],
+      if (r.email) await mailer.send(r.email, r.code); else await codes.send(r.phone, r.code); return { sent: true, masked: r.masked }; }],
     ['POST', /^\/api\/opportunities\/(\d+)\/contract\/sign$/, ({ req, user, m, b, now }) => CT.sign(db, user, +m[1], b.code, { ip: req.socket.remoteAddress, ua: req.headers['user-agent'] }, now)],
     ['POST', /^\/api\/contracts\/(\d+)\/notary$/, ({ user, m, b, now }) => CT.requestNotary(db, user, +m[1], b, now)],
     ['GET', /^\/api\/notary$/, ({ user }) => CT.listNotary(db, user)],

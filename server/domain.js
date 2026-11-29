@@ -49,15 +49,22 @@ export function event(db, oppId, status, note, now) {
 // ───────── التسجيل وأنواع الحسابات ─────────
 export const ACCOUNT_TYPES = { feed_trader: 'تاجر علف', grain_trader: 'تاجر حبوب', sheep_trader: 'تاجر أغنام', breeder: 'مربّي', butcher: 'جزار', buyer: 'مشتري' };
 const DEMO_GRANT = 10_000_00; // رصيد افتراضي للتجربة فقط
+export const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]+\.[^\s@]{2,}$/;
+// المعرّف في الدخول: رقم الواتساب أو البريد الإلكتروني
+export function ident(x) { const v = String(x ?? '').trim(); if (v.includes('@')) { const e = v.toLowerCase(); need(EMAIL_RE.test(e), 'INVALID', 'البريد الإلكتروني غير صحيح.'); return { kind: 'email', key: e }; }
+  const p = v.replace(/[\s-]/g, ''); need(/^\+?\d{9,15}$/.test(p), 'INVALID', 'رقم الواتساب غير صحيح. اكتبه بالأرقام فقط.'); return { kind: 'phone', key: p }; }
 export function registerUser(db, d, now, { demo = true } = {}) {
   const name = String(d.name ?? '').trim().replace(/\s+/g, ' ');
-  const phone = String(d.phone ?? '').replace(/[\s-]/g, '');
+  const phone = String(d.phone ?? '').replace(/[\s-]/g, '') || null, email = String(d.email ?? '').trim().toLowerCase() || null;
   need(name.length >= 3 && name.length <= 60, 'INVALID', 'اكتب اسمك الكامل.');
-  need(/^\+?\d{9,15}$/.test(phone), 'INVALID', 'رقم الجوال غير صحيح. اكتبه بالأرقام فقط.');
+  need(phone || email, 'INVALID', 'اكتب رقم الواتساب أو البريد الإلكتروني.');
+  need(!phone || /^\+?\d{9,15}$/.test(phone), 'INVALID', 'رقم الجوال غير صحيح. اكتبه بالأرقام فقط.');
+  need(!email || EMAIL_RE.test(email), 'INVALID', 'البريد الإلكتروني غير صحيح.');
   need(Object.hasOwn(ACCOUNT_TYPES, d.account_type), 'INVALID', 'اختر نوع الحساب.');
   return tx(db, () => {
-    need(!one(db, 'SELECT id FROM users WHERE phone=?', phone), 'PHONE_TAKEN', 'هذا الرقم مسجّل. ادخل به بدل إنشاء حساب جديد.', 409);
-    const r = run(db, "INSERT INTO users (name,phone,role,kind,account_type,created_at) VALUES (?,?, 'user', ?,?,?)", name, phone, ACCOUNT_TYPES[d.account_type], d.account_type, now);
+    need(!phone || !one(db, 'SELECT id FROM users WHERE phone=?', phone), 'PHONE_TAKEN', 'هذا الرقم مسجّل. ادخل به بدل إنشاء حساب جديد.', 409);
+    need(!email || !one(db, 'SELECT id FROM users WHERE email=?', email), 'EMAIL_TAKEN', 'هذا البريد مسجّل. ادخل به بدل إنشاء حساب جديد.', 409);
+    const r = run(db, "INSERT INTO users (name,phone,email,role,kind,account_type,created_at) VALUES (?,?,?, 'user', ?,?,?)", name, phone, email, ACCOUNT_TYPES[d.account_type], d.account_type, now);
     const id = Number(r.lastInsertRowid);
     if (demo) move(db, { userId: id, currency: 'USD', amount: DEMO_GRANT, kind: 'demo_topup', idem: `topup:${id}:welcome`, now });
     audit(db, { id }, 'user.register', 'user', id, { account_type: d.account_type }, now);
@@ -1720,30 +1727,29 @@ export function verifyStaffCode(db, phone, code, now) {
 // الرمز 6 أرقام، يُحفظ مجزَّأً، صالح 10 دقائق، 5 محاولات، وطلب واحد كل دقيقة لكل رقم
 const hashPhoneCode = (phone, code) => createHash('sha256').update(`u:${phone}:${code}`).digest('hex');
 export function requestUserCode(db, phone, now) {
-  const p = cleanPhone(phone);
-  need(/^\+?\d{9,15}$/.test(p), 'INVALID', 'رقم الجوال غير صحيح. اكتبه بالأرقام فقط.');
+  const id = ident(phone), p = id.key;
   const last = one(db, 'SELECT sent_at FROM user_codes WHERE phone=?', p);
   need(!last || now - last.sent_at >= 60_000, 'TOO_SOON', 'أُرسل رمز قبل قليل. انتظر دقيقة ثم اطلب غيره.', 429);
   const code = String(randomInt(0, 1_000_000)).padStart(6, '0');
   run(db, 'INSERT INTO user_codes (phone,code_hash,expires_at,attempts,sent_at) VALUES (?,?,?,0,?) ON CONFLICT(phone) DO UPDATE SET code_hash=excluded.code_hash, expires_at=excluded.expires_at, attempts=0, sent_at=excluded.sent_at',
     p, hashPhoneCode(p, code), now + 10 * 60_000, now);
-  return { phone: p, code };
+  return { phone: p, kind: id.kind, code };
 }
 // يتحقق من الرمز. رقم مسجَّل: يدخل. رقم جديد بلا بيانات تسجيل: needs_signup والرمز يبقى صالحًا لإرسال النموذج.
 // رقم جديد مع الاسم ونوع الحساب: يُنشأ الحساب. الرمز يُستهلك عند الدخول أو التسجيل فقط
 export function verifyUserCode(db, phone, code, signup, now, { demo = true } = {}) {
-  const p = cleanPhone(phone);
+  const id = ident(phone), p = id.key, col = id.kind === 'email' ? 'email' : 'phone';
   const bad = () => fail('BAD_CODE', 'الرمز غير صحيح.', 401);
   const row = one(db, 'SELECT * FROM user_codes WHERE phone=?', p) ?? fail('CODE_EXPIRED', 'اطلب رمزًا أولًا.', 401);
   need(now < row.expires_at, 'CODE_EXPIRED', 'انتهت مدة الرمز. اطلب رمزًا جديدًا.', 401);
   need(row.attempts < 5, 'LOCKED', 'محاولات كثيرة. اطلب رمزًا جديدًا.', 429);
   if (hashPhoneCode(p, String(code ?? '').trim()) !== row.code_hash) { run(db, 'UPDATE user_codes SET attempts=attempts+1 WHERE phone=?', p); bad(); }
-  const staff = one(db, "SELECT id FROM users WHERE phone=? AND role IN ('warehouse','ops','accountant','admin')", p);
+  const staff = one(db, `SELECT id FROM users WHERE ${col}=? AND role IN ('warehouse','ops','accountant','admin')`, p);
   need(!staff, 'STAFF', 'هذا رقم موظف. ادخل من صفحة الموظفين.', 403);
-  let u = one(db, "SELECT * FROM users WHERE phone=? AND role='user' AND deleted_at IS NULL", p);
+  let u = one(db, `SELECT * FROM users WHERE ${col}=? AND role='user' AND deleted_at IS NULL`, p);
   if (!u) {
     if (!signup?.name && !signup?.account_type) return { needs_signup: true };
-    u = registerUser(db, { ...signup, phone: p }, now, { demo });
+    u = registerUser(db, { ...signup, [col]: p }, now, { demo });
   } else audit(db, { id: u.id }, 'user.login', 'user', u.id, null, now);
   run(db, 'DELETE FROM user_codes WHERE phone=?', p); // الرمز يُستعمل مرة واحدة
   return { user: u };

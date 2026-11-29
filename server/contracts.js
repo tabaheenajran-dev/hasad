@@ -42,7 +42,7 @@ export function contractArticles(db, o, party) {
   return {
     title: 'عقد مشاركة في ملكية أصل وتوكيل بإدارته وبيعه',
     first: `${o.manager}، ممثلًا لمنصة البيزار، ومقره ${o.location || 'مركز حصاد البلد، منبج، ريف حلب'}`,
-    second: party ? `${party.name}، رقم الجوال ${party.phone || '—'}` : 'المشارك الذي يوقّع هذا العقد إلكترونيًا',
+    second: party ? `${party.name}، ${party.phone ? `رقم الجوال ${party.phone}` : party.email ? `البريد الإلكتروني ${party.email}` : ''}` : 'المشارك الذي يوقّع هذا العقد إلكترونيًا',
     articles: A,
   };
 }
@@ -57,7 +57,7 @@ export function template(db, oppId) {
 export function recordSignature(db, userId, oppId, meta, now) {
   const ex = one(db, 'SELECT * FROM opp_contracts WHERE opportunity_id=? AND user_id=?', oppId, userId);
   if (ex) return ex;
-  const o = oppRow(db, oppId), u = one(db, 'SELECT id, name, phone FROM users WHERE id=?', userId);
+  const o = oppRow(db, oppId), u = one(db, 'SELECT id, name, phone, email FROM users WHERE id=?', userId);
   const c = contractArticles(db, o, u), text = textOf(c), seq = one(db, 'SELECT COUNT(*) n FROM opp_contracts WHERE opportunity_id=?', oppId).n + 1;
   let s = one(db, "SELECT value FROM settings WHERE key='cert_secret'")?.value;
   if (!s) { s = randomBytes(24).toString('hex'); run(db, "INSERT OR REPLACE INTO settings (key,value) VALUES ('cert_secret',?)", s); }
@@ -83,14 +83,14 @@ export function requestCode(db, user, oppId, now) {
   const o = oppRow(db, oppId);
   need(!one(db, 'SELECT 1 FROM opp_contracts WHERE opportunity_id=? AND user_id=?', oppId, user.id), 'SIGNED', 'وقّعت هذا العقد من قبل.');
   need(!['cancelled', 'distributed'].includes(o.status), 'BAD_STATE', 'الفرصة مغلقة، فلا يُوقَّع عقدها الآن.');
-  const u = one(db, 'SELECT phone FROM users WHERE id=?', user.id);
-  need(u?.phone, 'NO_PHONE', 'أضف رقم جوالك إلى حسابك أولًا، فالتوقيع برمز يصل إليه.');
+  const u = one(db, 'SELECT phone, email FROM users WHERE id=?', user.id);
+  need(u?.phone || u?.email, 'NO_PHONE', 'أضف رقم واتساب أو بريدًا إلى حسابك أولًا، فالتوقيع برمز يصل إليه.');
   const last = one(db, 'SELECT sent_at FROM contract_codes WHERE user_id=? AND opportunity_id=?', user.id, oppId);
   need(!last || now - last.sent_at >= 60_000, 'TOO_SOON', 'أُرسل رمز قبل قليل. انتظر دقيقة ثم اطلب غيره.', 429);
   const code = String(randomInt(0, 1_000_000)).padStart(6, '0');
   run(db, `INSERT INTO contract_codes (user_id, opportunity_id, code_hash, expires_at, attempts, sent_at) VALUES (?,?,?,?,0,?)
     ON CONFLICT(user_id, opportunity_id) DO UPDATE SET code_hash=excluded.code_hash, expires_at=excluded.expires_at, attempts=0, sent_at=excluded.sent_at`, user.id, oppId, hashCode(user.id, oppId, code), now + 10 * 60_000, now);
-  return { phone: u.phone, masked: maskPhone(u.phone), code };
+  return u.phone ? { phone: u.phone, masked: maskPhone(u.phone), code } : { email: u.email, masked: u.email.replace(/^(.).*(@.*)$/, '$1***$2'), code };
 }
 export function sign(db, user, oppId, code, meta, now) {
   d.requireUser(user);
@@ -116,9 +116,9 @@ export const mine = (db, user, oppId) => (user ? view(db, one(db, 'SELECT * FROM
 // صفحة العقد: النص الموقَّع إن وقّع، وإلا نص العقد ببياناته ليقرأه قبل التوقيع
 export function contractPage(db, user, oppId) {
   const o = oppRow(db, oppId), k = user ? one(db, 'SELECT * FROM opp_contracts WHERE opportunity_id=? AND user_id=?', oppId, user.id) : null;
-  const u = user ? one(db, 'SELECT name, phone FROM users WHERE id=?', user.id) : null;
+  const u = user ? one(db, 'SELECT name, phone, email FROM users WHERE id=?', user.id) : null;
   return { opportunity: { id: o.id, title: o.title, status: o.status, asset_code: o.asset_code, asset_kind: o.asset_kind, manager: o.manager },
-    template: template(db, oppId), body: k ? JSON.parse(k.body) : contractArticles(db, o, u ? { name: u.name, phone: u.phone } : null), signed: view(db, k, false) };
+    template: template(db, oppId), body: k ? JSON.parse(k.body) : contractArticles(db, o, u ? { name: u.name, phone: u.phone, email: u.email } : null), signed: view(db, k, false) };
 }
 
 // ───── خدمة التوثيق لدى الكاتب بالعدل ─────
