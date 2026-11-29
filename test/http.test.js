@@ -16,7 +16,7 @@ const H = 3600 * 1000;
 
 before(async () => {
   db = openDb();
-  seed(db, now);
+  seed(db, now); db.prepare("INSERT OR REPLACE INTO settings (key,value) VALUES ('contract_required','0')").run(); // عقد المشاركة له اختباره الخاص
   server = createApp(db, { clock: () => now, uploads: UP });
   await new Promise((r) => server.listen(0, r));
   base = `http://127.0.0.1:${server.address().port}`;

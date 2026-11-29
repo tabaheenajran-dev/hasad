@@ -6,7 +6,7 @@ import { createApp } from '../server/server.js';
 import { seed } from '../server/seed.js';
 import { opportunityCash } from '../server/domain.js';
 
-const db = openDb(), T = { now: Date.now() }; seed(db, T.now);
+const db = openDb(), T = { now: Date.now() }; seed(db, T.now); db.prepare("INSERT OR REPLACE INTO settings (key,value) VALUES ('contract_required','0')").run(); // عقد المشاركة له اختباره الخاص
 const server = createApp(db, { clock: () => T.now, assistant: { key: '' } });
 await new Promise((r) => server.listen(0, r));
 after(() => server.close());

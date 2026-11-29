@@ -2,6 +2,7 @@
 import * as CR from './credit.js';
 import * as SAL from './salam.js';
 import * as FAT from './fatten.js';
+import * as CT from './contracts.js';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { existsSync, rmSync, mkdirSync, writeFileSync } from 'node:fs';
@@ -404,6 +405,13 @@ export function seed(db, now, opts = {}) {
     proof(herd, 'sale', 'البيع بالمزاد', 'بيع القطيع كاملًا، بانتظار التوزيع.', t2 + 6 * DAY);
     proof(done, 'sale', 'البيع والتسليم', 'بيع بالمزاد بسعر 226 $ للطن.', t + 10 * DAY + 2 * H);
   }
+
+  // عقود المشاركة: كل مشارك وقّع عقد فرصته إلكترونيًا قبل حجزه، وأحدها موثّق لدى الكاتب بالعدل وآخر بموعد توثيق
+  for (const r of db.prepare("SELECT opportunity_id o, user_id u, MIN(created_at) at FROM reservations WHERE status IN ('confirmed','held') GROUP BY opportunity_id, user_id ORDER BY MIN(created_at)").all())
+    CT.recordSignature(db, r.u, r.o, { method: 'otp', ip: '0.0.0.0', ua: 'بيانات تجريبية' }, r.at - 60_000);
+  { const k = db.prepare('SELECT id FROM opp_contracts WHERE user_id=24 ORDER BY id LIMIT 2').all();
+    if (k[0]) db.prepare("UPDATE opp_contracts SET notary_status='notarized', notary_requested_at=signed_at+3600000, notary_office='الكاتب بالعدل الأول في منبج', notary_ref='م/1487/2026', notary_done_at=signed_at+2*86400000 WHERE id=?").run(k[0].id);
+    if (k[1]) db.prepare("UPDATE opp_contracts SET notary_status='requested', notary_requested_at=?, notary_office='منبج' WHERE id=?").run(now - 3 * H, k[1].id); }
 
   // أمر تعبئة العلف من النموذج السابق: ١٬٠٠٠ كغ في أكياس ٢٠ كغ، أُنتج منها ٤٠٠ كغ
   db.prepare('INSERT INTO production_orders (id,title,bom,planned_kg,bag_kg,made_kg) VALUES (1,?,?,1000,20,400)').run('أمر تعبئة العلف', '١٬٠٠٠ كغ علف و٥٠ عبوة فارغة');

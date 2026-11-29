@@ -561,6 +561,13 @@ CREATE TABLE IF NOT EXISTS order_files (
     if (!fo.includes('pay_mode')) db.exec("ALTER TABLE feed_orders ADD COLUMN pay_mode TEXT NOT NULL DEFAULT 'cash'");
     if (!fo.includes('credit_total')) db.exec('ALTER TABLE feed_orders ADD COLUMN credit_total INTEGER'); }
   // تمويل المزارعين بالسَّلَم: شروط العقد، وطلبات المزارعين، وتسوية نقص المحصول
+  // عقود المشاركة الموقّعة إلكترونيًا، ورموز توقيعها، وحالة توثيقها لدى الكاتب بالعدل
+  db.exec(`CREATE TABLE IF NOT EXISTS opp_contracts (id INTEGER PRIMARY KEY, contract_no TEXT NOT NULL UNIQUE, code TEXT NOT NULL UNIQUE, opportunity_id INTEGER NOT NULL REFERENCES opportunities(id),
+      user_id INTEGER NOT NULL REFERENCES users(id), version TEXT NOT NULL, body TEXT NOT NULL, body_hash TEXT NOT NULL, phone TEXT, ip TEXT, user_agent TEXT, method TEXT NOT NULL, signed_at INTEGER NOT NULL,
+      notary_status TEXT NOT NULL DEFAULT 'none' CHECK (notary_status IN ('none','requested','scheduled','notarized','cancelled')), notary_requested_at INTEGER, notary_office TEXT, notary_at INTEGER,
+      notary_ref TEXT, notary_done_at INTEGER, notary_note TEXT, UNIQUE (opportunity_id, user_id));
+    CREATE TABLE IF NOT EXISTS contract_codes (user_id INTEGER NOT NULL, opportunity_id INTEGER NOT NULL, code_hash TEXT NOT NULL, expires_at INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, sent_at INTEGER NOT NULL,
+      PRIMARY KEY (user_id, opportunity_id));`);
   db.exec(`CREATE TABLE IF NOT EXISTS salam_terms (opportunity_id INTEGER PRIMARY KEY REFERENCES opportunities(id), farmer_name TEXT NOT NULL, farmer_user_id INTEGER, village TEXT, area_dunum REAL, yield_kg_dunum INTEGER,
       crop TEXT NOT NULL, grade TEXT NOT NULL, unit_price INTEGER NOT NULL, delivery_from INTEGER NOT NULL, delivery_to INTEGER NOT NULL, delivery_place TEXT NOT NULL, uses TEXT NOT NULL DEFAULT '[]',
       guarantee_kind TEXT NOT NULL CHECK (guarantee_kind IN ('guarantor','pledge','insurance')), guarantee_note TEXT, request_id INTEGER,

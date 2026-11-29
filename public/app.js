@@ -126,7 +126,7 @@ phone.addEventListener('change', () => { if ((location.hash || '') === '#/admin'
 const NAV = PANEL ? [
   ['التشغيل', [['#/admin', 'الإدارة والتسويات', 'shield'], ['#/ops', 'أكمل الشحنة', 'board'], ['#/supply', 'توريد المنصة', 'truck'], ['#/make', 'التصنيع والتعبئة', 'factory'], ['#/support', 'خدمة العملاء', 'slip']]],
   ['السوق والتمويل', [['#/auctions', 'العروض والاعتماد', 'gavel'], ['#/livestock', 'المواشي', 'sheep'], ['#/opps', 'فرص الحصص', 'shares'], ['#/farm', 'تمويل المزارعين', 'leaf'], ['#/credit', 'الشراء بالأجل', 'slip'], ['#/feed', 'مراكز العلف والحبوب', 'feed'], ['#/requests', 'طلبات الشراء', 'slip'], ['#/prices', 'نشرة الأسعار', 'chart']]],
-  ['النماذج', [['#/print/vet', 'نموذج الشهادة البيطرية', 'slip'], ['#/verify', 'التحقق من شهادة', 'shield']]],
+  ['النماذج', [['#/notary', 'توثيق العقود لدى الكاتب بالعدل', 'slip'], ['#/print/vet', 'نموذج الشهادة البيطرية', 'slip'], ['#/verify', 'التحقق من شهادة أو عقد', 'shield']]],
 ] : [
   ['السوق', [['#/', 'الرئيسية', 'home'], ['#/auctions', 'السوق والمزادات', 'gavel'], ['#/livestock', 'المواشي', 'sheep'], ['#/oil', 'زيت الزيتون', 'oil'], ['#/opps', 'فرص الحصص', 'shares'], ['#/farm', 'تمويل المزارعين', 'leaf'], ['#/record', 'سجل الأداء', 'chart'], ['#/mine', 'حصصي', 'slip'], ['#/requests', 'طلبات الشراء', 'slip'], ['#/urgent', 'بيع مستعجل', 'truck'], ['#/feed', 'مراكز العلف والحبوب', 'feed'], ['#/feed/mix', 'حاسبة خلطة العلف', 'feed'], ['#/credit', 'الشراء بالأجل', 'slip'], ['#/prices', 'نشرة الأسعار', 'chart']]],
   ['قريبًا', [['#/veg', 'سوق الخضار', 'leaf'], ['#/fruits', 'سوق الفواكه والثمار', 'fruit'], ['#/export', 'التصدير', 'ship']]],
@@ -959,6 +959,7 @@ V.opp = async (id) => {
     <div class="row" style="gap:8px;flex-wrap:wrap"><label style="flex:1">المدة بالأيام<input name="hold_days" type="number" min="1" max="999"></label><label style="flex:1">سعر البيع المقدّر ($)<input name="est_sale" type="number" step="0.01" min="0" required></label><label style="flex:1">المصاريف المقدّرة ($)<input name="est_expenses" type="number" step="0.01" min="0" required></label></div>
     <label class="row" style="gap:6px"><input type="checkbox" name="is_default"> اجعلها الخطة المعتمدة</label><button class="btn sm">أضف الخطة</button></form></details>` : '';
   const docs = `<section class="card" id="o-docs"><h2>المستندات</h2><div class="odocs">
+    <a class="odoc" href="#/print/contract/${o.id}"><b>عقد المشاركة</b><span>${o.contract ? `موقَّع إلكترونيًا برقم <span class="num" dir="ltr">${esc(o.contract.no)}</span>${o.contract.notary.status === 'notarized' ? '، وموثّق لدى الكاتب بالعدل' : ''}` : 'اقرأه قبل الاشتراك، وتوقّعه برمز يصل إلى جوالك'}</span></a>
     ${o.my_shares ? `<a class="odoc" href="#/print/cert/${o.id}"><b>شهادة ملكية حصصك</b><span>برقم تسلسلي ورمز تحقق، <span class="num">${o.my_shares}</span> حصة</span></a>` : ''}
     <a class="odoc" href="#/print/asset/${o.id}"><b>سند ملكية الأصل</b><span>الفاتورة والوزن والشهادة البيطرية ومكان الحفظ</span></a>
     <a class="odoc" href="#/print/brochure/${o.id}"><b>نشرة الفرصة</b><span>ملخص من صفحة واحدة، للطباعة أو الحفظ PDF</span></a>
@@ -1005,7 +1006,7 @@ V.opp = async (id) => {
   const log = `<section class="card"><h2 style="margin-bottom:6px">سجل العمليات</h2><div class="scroll"><table>${o.events.map((e) => `<tr><td class="small">${dt(e.at)}</td><td>${tag(O_ST[e.status])}</td><td>${esc(e.note || '')}</td></tr>`).join('')}</table></div></section>`;
 
   // ⑥ لوحة التداول: اشترك، اشترِ من مشارك، بِع
-  const join = canJoin ? (S.me ? `<form data-form="reserve" data-id="${o.id}" data-price="${o.share_price}" data-total="${o.shares_total}" data-cur="${esc(c)}">
+  const join = canJoin ? (S.me && !o.contract ? `<div class="ksign"><b>قبل أن تحجز: وقّع عقد المشاركة</b><p>عقد مكتوب يحدد ما تملكه، وتوكيلك للمنصة بالشراء والحفظ والبيع، والرسوم والمخاطر. تقرؤه ثم توقّعه برمز يصل إلى جوالك.</p><a class="btn wide" href="#/print/contract/${o.id}">اقرأ العقد ووقّعه</a></div>` : S.me ? `<form data-form="reserve" data-id="${o.id}" data-price="${o.share_price}" data-total="${o.shares_total}" data-cur="${esc(c)}">
       <div class="tk"><span>سعر الحصة</span><b>${money(o.share_price, c)}</b></div>
       <label style="margin-top:8px">عدد الحصص</label><div class="stepper"><button type="button" data-act="stepShares" data-id="-1" aria-label="أنقص حصة">−</button><input name="shares" type="number" min="1" max="${o.available_shares}" value="1" required aria-label="عدد الحصص"><button type="button" data-act="stepShares" data-id="1" aria-label="زد حصة">+</button></div>
       <div class="tk"><span>نسبة مشاركتك في صافي البيع</span><b class="num" id="tkPct"></b></div>
@@ -1513,7 +1514,7 @@ const waveFrame = (() => { let p = ''; for (let i = 0; i < 5; i++) { let d = '';
 // مستندات الفرصة؛ فرص المواشي تضيف نموذج الشهادة البيطرية
 const liveOpp = (o) => o?.asset?.kind === 'sheep';
 const docNav = (id, cur, { cert = false, extra = '', live = false } = {}) => {
-  const L = [cert && ['cert', `#/print/cert/${id}`, 'شهادة الحصص'], ['asset', `#/print/asset/${id}`, 'سند ملكية الأصل'], ['brochure', `#/print/brochure/${id}`, 'نشرة الفرصة'], ['proj', `#/print/proj/${id}`, 'ملف التوقعات'], live && ['vet', `#/print/vet/opp/${id}`, 'الشهادة البيطرية']].filter(Boolean);
+  const L = [cert && ['cert', `#/print/cert/${id}`, 'شهادة الحصص'], ['contract', `#/print/contract/${id}`, 'عقد المشاركة'], ['asset', `#/print/asset/${id}`, 'سند ملكية الأصل'], ['brochure', `#/print/brochure/${id}`, 'نشرة الفرصة'], ['proj', `#/print/proj/${id}`, 'ملف التوقعات'], live && ['vet', `#/print/vet/opp/${id}`, 'الشهادة البيطرية']].filter(Boolean);
   return `<div class="docnav noprint"><a href="#/opps/${id}">رجوع إلى الفرصة</a><nav aria-label="مستندات الفرصة">${L.map(([k, h, t]) => `<a href="${h}" class="${k === cur ? 'on' : ''}" ${k === cur ? 'aria-current="page"' : ''}>${t}</a>`).join('')}</nav><span class="row">${extra}<button class="btn" type="button" data-act="print">اطبع أو احفظ PDF</button></span></div>`;
 };
 const brandBlock = (sub = 'مركز حصاد البلد، منبج، ريف حلب') => `<div class="doc-brand"><span class="doc-mark" aria-hidden="true">${ic('grain')}</span><span><b>البيزار</b><small>${sub}</small></span></div>`;
@@ -1542,7 +1543,7 @@ V.printCert = async (id) => {
     .cert2-in{flex:1 1 0;min-width:0!important;width:100%!important;box-sizing:border-box!important;display:flex!important;flex-direction:column;justify-content:space-between}.cert2-in>*,.cert2-body>*{min-width:0!important;max-width:100%!important}.cert2-txt{width:auto!important}.cert2-micro{overflow:hidden!important;white-space:nowrap}}</style>${docNav(o.id, 'cert', { cert: true, live: liveOpp(o) })}
   <article class="cert2" style="background-image:${waveFrame}">
     <div class="cert2-in">${micro}
-      <header class="cert2-head">${brandBlock()}<div class="cert2-no"><span>رقم الشهادة</span><b class="num" dir="ltr">${esc(c.serial)}</b><small>صدرت في ${longDate(c.issued_at)}</small></div></header>
+      <header class="cert2-head">${brandBlock()}<div class="cert2-no"><span>رقم الشهادة</span><b class="num" dir="ltr">${esc(c.serial)}</b><small>صدرت في ${longDate(c.issued_at)}</small>${c.contract ? `<small>بموجب عقد المشاركة <span class="num" dir="ltr">${esc(c.contract.no)}</span>${c.contract.notary.status === 'notarized' ? '، موثّق' : ''}</small>` : ''}</div></header>
       <h1 class="cert2-t">شهادة ملكية حصص</h1>
       <div class="cert2-body">
         <div class="cert2-txt"><p class="cert2-lead">تشهد منصة البيزار بأن</p><p class="cert2-name">${esc(c.holder)}</p>
@@ -1578,7 +1579,8 @@ V.printAsset = async (id) => {
   return `${docNav(o.id, 'asset', { cert: !!(o.my_shares ?? r.my_shares), live: a?.kind === 'sheep' })}
   <article class="doc deed">
     <header class="deed-head">${brandBlock()}<div class="deed-t"><span>سند ملكية الأصل</span><b class="num" dir="ltr">${esc(a.code)}</b><small>${longDate(Date.now())} · ${O_ST[o.status]?.[0] || ''}</small></div>${qrSvg(url, 84)}</header>
-    <p class="deed-lead">تشهد منصة البيزار بأن الأصل الموصوف في هذا السند اشتُري لحساب فرصة «<b>${esc(o.title)}</b>»، وأنه مملوك لمشاركيها بنسبة حصصهم، ويديره ${esc(o.manager || 'مركز حصاد البلد')} نيابة عنهم حتى بيعه وتوزيع صافيه.</p>
+    <p class="deed-lead">تشهد منصة البيزار بأن الأصل الموصوف في هذا السند اشتُري لحساب فرصة «<b>${esc(o.title)}</b>»، وأنه مملوك لمشاركيها بنسبة حصصهم، ويديره ${esc(o.manager || 'مركز حصاد البلد')} نيابة عنهم حتى بيعه وتوزيع صافيه، بموجب عقد المشاركة والتوكيل رقم <b class="num" dir="ltr">${esc(r.contract_template.no)}</b> الذي وقّعه <b class="num">${r.contract_template.signed}</b> من المشاركين إلكترونيًا.${r.my_contract ? ` عقدك: <b class="num" dir="ltr">${esc(r.my_contract.no)}</b>${r.my_contract.notary.status === 'notarized' ? `، موثّق لدى الكاتب بالعدل برقم <span dir="ltr">${esc(r.my_contract.notary.ref)}</span>` : ''}.` : ''}</p>
+    <p class="deed-k small">بصمة نموذج العقد (SHA-256): <span dir="ltr" class="khash">${esc(r.contract_template.hash)}</span></p>
     <section class="deed-sec"><h3>سلسلة الحيازة</h3><ol class="deed-chain">${steps.map(([t, at]) => `<li class="${at ? 'ok' : ''}"><i aria-hidden="true">${at ? '✓' : ''}</i><b>${t}</b><span>${at ? longDate(at) : 'بانتظار'}</span></li>`).join('')}</ol></section>
     <div class="deed-cols">
       <section class="deed-card"><h3>الأصل</h3><dl>
@@ -1662,7 +1664,13 @@ V.printProj = async (id) => {
 // ⑤ صفحة التحقق من الشهادات
 V.verify = async (code) => {
   const r = code ? await api('GET', `/api/verify/${encodeURIComponent(code)}`).catch(() => ({ valid: false })) : null;
-  const res = !r ? '' : r.valid || r.serial ? `<section class="vcard ${r.valid ? 'ok' : 'bad'}" aria-live="polite"><span class="vstamp">${r.valid ? 'سارية' : 'ملغاة'}</span>
+  const res = !r ? '' : r.kind === 'contract' ? `<section class="vcard ok" aria-live="polite"><span class="vstamp">موقَّع</span>
+      <div class="vcard-h">${brandBlock('عقد مشاركة')}<div class="cert2-no"><span>رقم العقد</span><b class="num" dir="ltr">${esc(r.no)}</b></div></div>
+      <p class="vcard-name">${esc(r.holder)}</p><p class="vcard-l">وقّع إلكترونيًا عقد المشاركة في «${esc(r.title)}»</p>
+      <dl class="vcard-g"><div><dt>وقت التوقيع</dt><dd>${longDate(r.signed_at)}</dd></div><div><dt>التوثيق</dt><dd>${esc(r.notary.label)}${r.notary.ref ? ` <span dir="ltr">${esc(r.notary.ref)}</span>` : ''}</dd></div></dl>
+      <p class="vcard-x">بصمة النص المحفوظ: <span dir="ltr" class="khash">${esc(r.hash)}</span>. إن اختلفت عن البصمة المطبوعة على نسختك فالنسخة معدّلة.</p>
+      <a class="btn ghost sm" href="#/opps/${r.opportunity_id}">اعرض الفرصة</a></section>`
+    : r.valid || r.serial ? `<section class="vcard ${r.valid ? 'ok' : 'bad'}" aria-live="polite"><span class="vstamp">${r.valid ? 'سارية' : 'ملغاة'}</span>
       <div class="vcard-h">${brandBlock('شهادة ملكية حصص')}<div class="cert2-no"><span>رقم الشهادة</span><b class="num" dir="ltr">${esc(r.serial)}</b></div></div>
       <p class="vcard-name">${esc(r.holder)}</p><p class="vcard-l">يملك <b class="num">${r.shares}</b> من <b class="num">${r.shares_total}</b> حصة في «${esc(r.title)}»</p>
       <dl class="vcard-g"><div><dt>رمز الأصل</dt><dd class="num" dir="ltr">${esc(r.asset_code)}</dd></div><div><dt>صدرت في</dt><dd>${longDate(r.issued_at)}</dd></div>${r.valid ? '' : `<div><dt>أُلغيت في</dt><dd>${longDate(r.revoked_at)}</dd></div>`}</dl>
@@ -1675,6 +1683,54 @@ V.verify = async (code) => {
   <section class="vhow"><div><b>ما الذي نتحقق منه</b><ul><li>أن الشهادة صدرت من المنصة فعلًا.</li><li>أن عدد الحصص فيها هو ما يملكه صاحبها اليوم.</li><li>أنها لم تُلغَ بعد بيع أو شراء حصص.</li></ul></div>
     <div><b>أين أجد الرمز</b><div class="vmini" aria-hidden="true"><i></i><i></i><i class="w"></i><span class="vmini-c">XXXX XXXX XXXX</span><span class="vmini-q"></span></div><p>أسفل الشهادة، بجانب رمز QR.</p></div>
     <div><b>خصوصية صاحب الشهادة</b><p>لا نعرض إلا الاسم الأول والحرف الأول من اسم العائلة وعدد الحصص. لا رقم هاتف ولا مبالغ.</p></div></section>`;
+};
+
+// عقد المشاركة: نص الفرصة، والتوقيع الإلكتروني برمز إلى الجوال، وخدمة التوثيق لدى الكاتب بالعدل
+V.printContract = async (id) => {
+  const r = await api('GET', `/api/opportunities/${id}/contract`), o = r.opportunity, k = r.signed, b = r.body, t = r.template;
+  const signBox = !S.me ? '' : k ? '' : `<section class="ksignbox noprint" aria-live="polite"><h3>وقّع العقد إلكترونيًا</h3>
+      <p>نرسل رمزًا من 6 أرقام إلى جوالك المسجّل. إدخاله توقيع منك على هذا النص كما هو، ويُحفظ معه وقت التوقيع وبصمة النص.</p>
+      ${S.ksent === +id ? `<form class="row" data-form="contractSign" data-id="${id}" style="gap:8px;flex-wrap:wrap"><input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" required placeholder="الرمز" dir="ltr" aria-label="رمز التوقيع" style="width:140px;text-align:center;letter-spacing:4px">
+        <button class="btn">وقّع العقد</button><button type="button" class="btn ghost" data-act="contractCode" data-id="${id}">أعد إرسال الرمز</button></form>${S.kdemo ? `<p class="small">وضع تجريبي: الرمز <b class="num" dir="ltr">${S.kdemo}</b></p>` : ''}`
+        : `<label class="row" style="gap:8px;align-items:flex-start"><input type="checkbox" id="kAgree"> <span>قرأت العقد كاملًا وأوافق على بنوده.</span></label><button type="button" class="btn" data-act="contractCode" data-id="${id}">أرسل رمز التوقيع إلى جوالي</button>`}</section>`;
+  const nt = k?.notary, notary = !k ? '' : `<section class="kblock"><h3>التوثيق لدى الكاتب بالعدل</h3>
+      ${nt.status === 'notarized' ? `<p class="kok">موثّق لدى ${esc(nt.office)}، برقم التوثيق <b class="num" dir="ltr">${esc(nt.ref)}</b>، في ${longDate(nt.done_at)}.</p>`
+        : nt.status === 'scheduled' ? `<p>موعدك لدى <b>${esc(nt.office)}</b> في <b>${new Date(nt.appointment_at).toLocaleString('ar', { numberingSystem: 'latn', dateStyle: 'long', timeStyle: 'short' })}</b>. أحضر هويتك الشخصية، ونحضر نحن نسخة العقد مطبوعة وموقّعة من المنصة.</p>`
+        : nt.status === 'requested' ? `<p>طلبك قيد المراجعة (${esc(nt.office || '')}). نتصل بك لتحديد موعد لدى الكاتب بالعدل.</p>`
+        : `<p class="small">التوقيع الإلكتروني ملزم وحده. إن أردت قوة إضافية للعقد، نرتّب لك موعدًا لدى الكاتب بالعدل ليوثّقه رسميًا. رسوم الكاتب بالعدل تُدفع له مباشرة حسب تعرفته.</p>
+          ${nt.status === 'cancelled' && nt.note ? `<p class="small">أُلغي الطلب السابق: ${esc(nt.note)}</p>` : ''}
+          <form class="row noprint" data-form="notaryReq" data-id="${k.id}" style="gap:8px;flex-wrap:wrap"><input name="city" required placeholder="المدينة" value="منبج" aria-label="المدينة" style="width:140px"><input name="note" placeholder="ملاحظة، مثل الوقت المناسب لك" aria-label="ملاحظة" style="flex:1;min-width:200px"><button class="btn ghost">اطلب التوثيق</button></form>`}</section>`;
+  const sig = k ? `<section class="kblock ksig"><h3>التوقيع الإلكتروني</h3>
+      <div class="ksig-g"><dl>
+        <div><dt>الموقِّع</dt><dd>${esc(k.signer)}</dd></div><div><dt>الجوال</dt><dd class="num" dir="ltr">${esc(k.phone_masked)}</dd></div>
+        <div><dt>وقت التوقيع</dt><dd>${new Date(k.signed_at).toLocaleString('ar', { numberingSystem: 'latn', dateStyle: 'long', timeStyle: 'short' })}</dd></div>
+        <div><dt>طريقة التوقيع</dt><dd>رمز تحقق لمرة واحدة إلى الجوال</dd></div>
+        <div class="wide"><dt>بصمة نص العقد (SHA-256)</dt><dd class="khash" dir="ltr">${esc(k.hash)}</dd></div>
+        <div><dt>رمز التحقق</dt><dd class="num" dir="ltr">${esc(k.code.replace(/(.{4})/g, '$1 ').trim())}</dd></div></dl>
+        <div class="ksig-q">${qrSvg(`${location.origin}/#/verify/${k.code}`, 104)}<small>امسح للتحقق</small></div>
+        <span class="seal-slot">${sealSvg({ code: k.no, date: isoDay(k.signed_at), size: 112 })}</span></div></section>` : '';
+  return `${docNav(id, 'contract', { cert: false, live: o.asset_kind === 'sheep' })}
+  <article class="doc kdoc">
+    <header class="doc-head">${brandBlock()}<div class="doc-id"><span class="doc-kind">${esc(b.title)}</span><span>${k ? `رقم العقد <b class="num" dir="ltr">${esc(k.no)}</b>` : `نموذج العقد <b class="num" dir="ltr">${esc(t.no)}</b>`}</span><span>الفرصة: ${esc(o.title)}</span></div></header>
+    ${k ? '' : `<p class="kdraft">${S.me ? 'لم توقّع هذا العقد بعد. اقرأه، ثم وقّعه في أسفل الصفحة.' : 'نموذج العقد. ادخل إلى حسابك لتوقيعه.'}</p>`}
+    <section class="kparties"><p><b>الطرف الأول:</b> ${esc(b.first)}.</p><p><b>الطرف الثاني:</b> ${esc(b.second)}.</p></section>
+    <ol class="karts">${b.articles.map(([h, x]) => `<li><b>${esc(h)}.</b> ${esc(x)}</li>`).join('')}</ol>
+    ${sig}${signBox}${notary}
+    <footer class="doc-foot"><p>نسخة العقد هذه مطابقة للنص المحفوظ في المنصة${k ? '، وأي تعديل عليها يغيّر بصمتها فيظهر عند التحقق' : ''}. ${S.users?.length ? 'وضع تجريبي: هذا العقد ليس مستندًا قانونيًا.' : ''}</p></footer>
+  </article>`;
+};
+// لوحة التحكم: طلبات التوثيق لدى الكاتب بالعدل
+V.notary = async () => {
+  const L = await api('GET', '/api/notary');
+  const row = (k) => `<article class="card nrow"><div class="row between"><div><b>${esc(k.user_name)}</b> · <span class="num" dir="ltr">${esc(k.no)}</span><br><span class="small muted">${esc(k.title)}</span></div><span class="tag ${k.notary.status === 'notarized' ? 'ok' : k.notary.status === 'cancelled' ? '' : 'info'}">${esc(k.notary.label)}</span></div>
+    <p class="small">${k.notary.office ? `المكان: ${esc(k.notary.office)}. ` : ''}${k.notary.appointment_at ? `الموعد: ${new Date(k.notary.appointment_at).toLocaleString('ar', { numberingSystem: 'latn', dateStyle: 'medium', timeStyle: 'short' })}. ` : ''}${k.notary.ref ? `رقم التوثيق: <b dir="ltr">${esc(k.notary.ref)}</b>. ` : ''}${k.notary.note ? `ملاحظة: ${esc(k.notary.note)}` : ''}</p>
+    ${['requested', 'scheduled'].includes(k.notary.status) ? `<div class="grid" style="gap:8px">
+      <form class="row" data-form="notarySet" data-id="${k.id}" data-st="scheduled" style="gap:6px;flex-wrap:wrap"><input name="office" required placeholder="مكتب الكاتب بالعدل" value="${esc(k.notary.status === 'scheduled' ? k.notary.office : '')}" style="flex:1;min-width:180px"><input name="appointment_at" type="datetime-local" required><button class="btn sm ghost">حدّد الموعد</button></form>
+      <form class="row" data-form="notarySet" data-id="${k.id}" data-st="notarized" style="gap:6px;flex-wrap:wrap"><input name="office" required placeholder="مكتب الكاتب بالعدل" value="${esc(k.notary.office || '')}" style="flex:1;min-width:180px"><input name="ref" required placeholder="رقم التوثيق" dir="ltr" style="width:150px"><button class="btn sm">سجّل التوثيق</button></form>
+      <form class="row" data-form="notarySet" data-id="${k.id}" data-st="cancelled" style="gap:6px"><input name="note" placeholder="سبب الإلغاء" style="flex:1"><button class="btn sm ghost">ألغِ الطلب</button></form></div>` : ''}
+    <a class="small" href="#/print/contract/${k.opportunity_id}">العقد</a></article>`;
+  return `<div class="head"><div><h1>توثيق العقود لدى الكاتب بالعدل</h1><p class="lead">طلبات المشاركين لتوثيق عقود المشاركة رسميًا. حدّد الموعد، ثم سجّل رقم التوثيق بعد الحضور.</p></div></div>
+    <div class="grid" style="gap:12px">${L.length ? L.map(row).join('') : '<div class="card empty">لا طلبات توثيق.</div>'}</div>`;
 };
 
 // ② إيصال المشاركة أو التوزيع
@@ -2394,6 +2450,8 @@ async function route() {
   else if ((x = m(/^\/print\/payout\/(\d+)$/))) view = V.printPayout(x[1]);
   else if ((x = m(/^\/print\/share\/(\d+)$/))) view = V.printShare(x[1]);
   else if ((x = m(/^\/print\/vet\/opp\/(\d+)$/))) view = V.printVet(null, x[1]);
+  else if ((x = m(/^\/print\/contract\/(\d+)$/))) view = V.printContract(x[1]);
+  else if (h === '/notary') view = V.notary();
   else if ((x = m(/^\/print\/vet(?:\/(\d+))?$/))) view = V.printVet(x[1]);
   else if ((x = m(/^\/print\/cert\/(\d+)$/))) view = V.printCert(x[1]);
   else if ((x = m(/^\/print\/asset\/(\d+)$/))) view = V.printAsset(x[1]);
@@ -2571,7 +2629,12 @@ const FORMS = {
     return run(() => api('POST', `/api/auctions/${f.dataset.id}/bid`, { amount, idem: f.dataset.idem }), 'سُجّلت مزايدتك');
   },
   relist: (f) => run(() => api('POST', `/api/auctions/${f.dataset.id}/relist`, { duration_ms: hours(f) }), 'أُعيد الطرح وأُرسل للاعتماد', () => (location.hash = '#/auctions')),
-  reserve: (f) => { f.dataset.idem ||= uuid(); return run(() => api('POST', `/api/opportunities/${f.dataset.id}/reserve`, { shares: +f.shares.value, idem: f.dataset.idem }), 'حُجزت الحصص مؤقتًا. راجع التفاصيل ثم أكّد.', (r) => (location.hash = `#/review/${r.id}`)); },
+  contractSign: async (f) => { try { await api('POST', `/api/opportunities/${f.dataset.id}/contract/sign`, { code: f.code.value }); S.ksent = null; S.kdemo = null; toast('وقّعت العقد. يمكنك الآن حجز حصصك.'); route(); } catch (e) { toast(e.message, true); } },
+  notaryReq: (f) => run(() => api('POST', `/api/contracts/${f.dataset.id}/notary`, { city: f.city.value, note: f.note.value }), 'أُرسل طلب التوثيق. نتصل بك لتحديد الموعد.'),
+  notarySet: (f) => run(() => api('POST', `/api/notary/${f.dataset.id}`, { status: f.dataset.st, office: f.office?.value, appointment_at: f.appointment_at?.value ? new Date(f.appointment_at.value).toISOString() : undefined, ref: f.ref?.value, note: f.note?.value }), 'حُدّث طلب التوثيق.'),
+  reserve: async (f) => { f.dataset.idem ||= uuid();
+    try { const r = await api('POST', `/api/opportunities/${f.dataset.id}/reserve`, { shares: +f.shares.value, idem: f.dataset.idem }); toast('حُجزت الحصص مؤقتًا. راجع التفاصيل ثم أكّد.'); location.hash = `#/review/${r.id}`; }
+    catch (e) { toast(e.message, true); if (e.code === 'CONTRACT_REQUIRED') location.hash = `#/print/contract/${f.dataset.id}`; } },
   shipNew: (f) => run(() => api('POST', '/api/shipments', { category: f.category.value, goal_milli: milli(f.qty.value), title: f.title.value.trim(), party: f.party.value.trim(), delivery_at: f.delivery_at.value.trim() || null, recurring: f.recurring.checked }), 'أضيف الطلب إلى قائمة العمليات.'),
   shipReserve: (f) => run(() => api('POST', `/api/shipments/${f.dataset.id}/reserve`, { qty_milli: milli(f.qty.value), source: f.source.value }), 'تم تحديث العملية.'),
   shipReceive: (f) => run(() => api('POST', `/api/shipments/${f.dataset.id}/receive`, { name: f.name.value.trim(), qty_milli: milli(f.qty.value), rejected_milli: f.rejected ? milli(f.rejected.value || '0') : 0 }), 'سُجّل الاستلام.'),
@@ -2614,6 +2677,8 @@ document.addEventListener('submit', (e) => { const f = e.target.closest('form[da
 document.addEventListener('click', (e) => { document.querySelectorAll('details.smore[open]').forEach((d) => { if (!d.contains(e.target) || e.target.closest('.smenu a')) d.open = false; }); });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') document.querySelectorAll('details.smore[open]').forEach((d) => { d.open = false; d.querySelector('summary').focus(); }); });
 const ACTS = {
+  contractCode: async (id) => { const ag = $('#kAgree'); if (ag && !ag.checked) { toast('أكّد أنك قرأت العقد ووافقت عليه أولًا.', true); return; }
+    try { const r = await api('POST', `/api/opportunities/${id}/contract/code`); S.ksent = +id; S.kdemo = r.demo_code || null; toast(`أرسلنا رمز التوقيع إلى ${r.masked}.`); route(); } catch (e) { toast(e.message, true); } },
   salamPay: (id) => confirm('دفع ثمن السلم كاملًا للمزارع من حساب الفرصة؟') && run(() => api('POST', `/api/opportunities/${id}/salam/pay`), 'دُفع ثمن السلم للمزارع.'),
   salamReview: (id) => { const [rid, st] = id.split(':'); const note = st === 'rejected' ? prompt('سبب الرفض (يصل للمزارع):') : ''; if (st === 'rejected' && !note) return; return run(() => api('POST', `/api/salam/requests/${rid}/review`, { status: st, note }), st === 'approved' ? 'قُبل الطلب وأُبلغ المزارع.' : 'رُفض الطلب وأُبلغ المزارع بالسبب.'); },
   salamDraft: async (id) => { S.salamDraft = +id ? (await api('GET', '/api/salam/requests')).find((r) => r.id === +id) : { id: 0 }; route(); },

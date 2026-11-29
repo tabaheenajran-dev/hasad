@@ -18,6 +18,7 @@ import * as SL from './salam.js';
 import * as CR from './credit.js';
 import { OPPX_SCHEMA, listExtras, pageExtras, addStrategy, removeStrategy } from './oppx.js';
 import { CERT_SCHEMA, shareCertificate, verifyCertificate, assetDocument } from './certs.js';
+import * as CT from './contracts.js';
 import { PROOF_SCHEMA, addProof, proofSlot, proofSlotFor, proofMagicOk, addProofFile, proofByFile, removeProof, listProofs, trackRecord } from './proof.js';
 import { ASSISTANT_SCHEMA, assistantConfig, assistantReply, requestHuman, supportTickets, closeTicket } from './assistant.js';
 import { spawn, spawnSync } from 'node:child_process';
@@ -245,16 +246,25 @@ export function createApp(db, { clock = () => Date.now(), uploads = process.env.
     ['GET', /^\/api\/opportunities\/(\d+)$/, ({ user, m, now }) => {
       const o = d.viewOpportunity(db, +m[1], now);
       if (o.status === 'draft' && !(user && ['admin', 'ops', 'accountant'].includes(user.role))) throw new d.AppError('NOT_FOUND', 'الفرصة غير موجودة', 404);
-      return { ...withValue(db, o, now), ...pageExtras(db, o), fatten: FAT.fattening(db, o.id, now), salam: SL.salamInfo(db, o.id), watching: isWatching(db, user, o.id), my_shares: user ? db.prepare("SELECT COALESCE(SUM(shares),0) n FROM reservations WHERE opportunity_id=? AND user_id=? AND status='confirmed'").get(o.id, user.id).n : 0 };
+      return { ...withValue(db, o, now), ...pageExtras(db, o), fatten: FAT.fattening(db, o.id, now), salam: SL.salamInfo(db, o.id), watching: isWatching(db, user, o.id), contract: CT.mine(db, user, o.id), my_shares: user ? db.prepare("SELECT COALESCE(SUM(shares),0) n FROM reservations WHERE opportunity_id=? AND user_id=? AND status='confirmed'").get(o.id, user.id).n : 0 };
     }],
     ['POST', /^\/api\/opportunities$/, ({ user, b, now }) => ({ id: d.createOpportunity(db, user, b, now) })],
     ['POST', /^\/api\/opportunities\/(\d+)\/publish$/, ({ user, m, now }) => d.publishOpportunity(db, user, +m[1], now)],
     ['POST', /^\/api\/opportunities\/(\d+)\/cancel$/, ({ user, m, now }) => { d.requireRole(user, 'manage'); return d.cancelOpportunity(db, user, +m[1], now); }],
-    ['POST', /^\/api\/opportunities\/(\d+)\/reserve$/, ({ user, m, b, now }) => d.reserveShares(db, user, +m[1], b.shares, b.idem, now)],
+    ['POST', /^\/api\/opportunities\/(\d+)\/reserve$/, ({ user, m, b, now }) => { CT.requireSigned(db, user, +m[1]); return d.reserveShares(db, user, +m[1], b.shares, b.idem, now); }],
     // سوق الحصص بين المشاركين
     ['GET', /^\/api\/opportunities\/(\d+)\/listings$/, ({ user, m }) => ({ listings: d.shareListings(db, user, +m[1]), fee_bps: d.shareTradeFee(db), tradable: d.TRADABLE.includes(db.prepare('SELECT status FROM opportunities WHERE id=?').get(+m[1])?.status), owned: user ? db.prepare("SELECT COALESCE(SUM(shares),0) n FROM reservations WHERE opportunity_id=? AND user_id=? AND status='confirmed'").get(+m[1], user.id).n : 0 })],
     ['POST', /^\/api\/opportunities\/(\d+)\/listings$/, ({ user, m, b, now }) => d.listShares(db, user, +m[1], b, now)],
-    ['POST', /^\/api\/share-listings\/(\d+)\/buy$/, ({ user, m, b, now }) => d.buyListing(db, user, +m[1], b.shares, b.idem, now)],
+    ['POST', /^\/api\/share-listings\/(\d+)\/buy$/, ({ user, m, b, now }) => { const l = g('SELECT opportunity_id FROM share_listings WHERE id=?', +m[1]); if (l) CT.requireSigned(db, user, l.opportunity_id); return d.buyListing(db, user, +m[1], b.shares, b.idem, now); }],
+    // عقد المشاركة والتوقيع الإلكتروني وخدمة الكاتب بالعدل
+    ['GET', /^\/api\/opportunities\/(\d+)\/contract$/, ({ user, m }) => CT.contractPage(db, user, +m[1])],
+    ['POST', /^\/api\/opportunities\/(\d+)\/contract\/code$/, async ({ user, m, now }) => { const r = CT.requestCode(db, user, +m[1], now);
+      if (DEMO) return { sent: true, masked: r.masked, demo_code: r.code };
+      await codes.send(r.phone, r.code); return { sent: true, masked: r.masked }; }],
+    ['POST', /^\/api\/opportunities\/(\d+)\/contract\/sign$/, ({ req, user, m, b, now }) => CT.sign(db, user, +m[1], b.code, { ip: req.socket.remoteAddress, ua: req.headers['user-agent'] }, now)],
+    ['POST', /^\/api\/contracts\/(\d+)\/notary$/, ({ user, m, b, now }) => CT.requestNotary(db, user, +m[1], b, now)],
+    ['GET', /^\/api\/notary$/, ({ user }) => CT.listNotary(db, user)],
+    ['POST', /^\/api\/notary\/(\d+)$/, ({ user, m, b, now }) => CT.updateNotary(db, user, +m[1], b, now)],
     ['POST', /^\/api\/share-listings\/(\d+)\/cancel$/, ({ user, m, now }) => d.cancelListing(db, user, +m[1], now)],
     // الاستثمار الشهري
     ['GET', /^\/api\/invest-plans$/, ({ user }) => d.listPlans(db, user)],
@@ -402,9 +412,9 @@ export function createApp(db, { clock = () => Date.now(), uploads = process.env.
     ['GET', /^\/api\/opportunities\/(\d+)\/proofs$/, ({ m }) => listProofs(db, +m[1])],
     ['POST', /^\/api\/opportunities\/(\d+)\/proofs$/, ({ user, m, b, now }) => addProof(db, user, +m[1], b, now)],
     ['POST', /^\/api\/proofs\/(\d+)\/delete$/, ({ user, m, now }) => { const r = removeProof(db, user, +m[1], now); for (const f of r.files) { try { unlinkSync(path.join(uploads, f)); } catch {} } return { ok: true }; }],
-    ['GET', /^\/api\/opportunities\/(\d+)\/certificate$/, ({ user, m, now }) => shareCertificate(db, user, +m[1], now)],
-    ['GET', /^\/api\/opportunities\/(\d+)\/asset-document$/, ({ m }) => assetDocument(db, +m[1])],
-    ['GET', /^\/api\/verify\/([A-Za-z0-9]{6,20})$/, ({ m }) => verifyCertificate(db, m[1])],
+    ['GET', /^\/api\/opportunities\/(\d+)\/certificate$/, ({ user, m, now }) => ({ ...shareCertificate(db, user, +m[1], now), contract: CT.mine(db, user, +m[1]) })],
+    ['GET', /^\/api\/opportunities\/(\d+)\/asset-document$/, ({ user, m }) => ({ ...assetDocument(db, +m[1]), contract_template: CT.template(db, +m[1]), my_contract: CT.mine(db, user, +m[1]) })],
+    ['GET', /^\/api\/verify\/([A-Za-z0-9]{6,20})$/, ({ m }) => { const c = verifyCertificate(db, m[1]); return c.valid || c.serial ? c : CT.verifyContract(db, m[1]) ?? c; }],
     ['POST', /^\/api\/opportunities\/(\d+)\/fatten$/, ({ user, m, b, now }) => FAT.setFatten(db, user, +m[1], b, now)],
     ['POST', /^\/api\/opportunities\/(\d+)\/feed$/, ({ user, m, b, now }) => FAT.addFeed(db, user, +m[1], b, now)],
     ['POST', /^\/api\/opportunities\/(\d+)\/deaths$/, ({ user, m, b, now }) => FAT.addDeath(db, user, +m[1], b, now)],
