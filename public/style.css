@@ -1098,3 +1098,7 @@ body.auth .wrap{min-height:0;background:none}
 .auth2-pitch{margin-top:0}
 @media screen and (max-height:760px){.auth2-gal{max-height:260px}}
 @media screen and (max-width:900px){.auth2-gal{display:none}}
+/* الدلال يتكلم: نبضة خفيفة على زر الصوت */
+.bzc.speaking #bzc-spk{animation:bzSpeak 1.1s ease-in-out infinite}
+@keyframes bzSpeak{50%{box-shadow:0 0 0 6px #c9e26533}}
+@media (prefers-reduced-motion:reduce){.bzc.speaking #bzc-spk{animation:none;outline:2px solid #c9e265}}

@@ -27,11 +27,11 @@ const say = (text) => ({ content: [{ type: 'text', text }], stop_reason: 'end_tu
 const toolResult = (call) => JSON.parse(call.body.messages.at(-1).content[0].content);
 
 test('المساعد: غير مفعّل بلا مفتاح، والمفتاح لا يصل للمتصفح', async () => {
-  assert.deepEqual((await api(null, 'GET', '/api/assistant', null, baseOff)).data, { enabled: false });
+  assert.deepEqual((await api(null, 'GET', '/api/assistant', null, baseOff)).data, { enabled: false, voice: null });
   const r = await api(null, 'POST', '/api/assistant', { conv: 'conv-off-0001', text: 'مرحبا' }, baseOff);
   assert.equal(r.status, 503);
   const on = await api(null, 'GET', '/api/assistant');
-  assert.deepEqual(on.data, { enabled: true });
+  assert.deepEqual(on.data, { enabled: true, voice: null });
   assert.ok(!JSON.stringify(on).includes('test-key'));
 });
 

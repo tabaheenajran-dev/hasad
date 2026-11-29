@@ -21,6 +21,7 @@ import { CERT_SCHEMA, shareCertificate, verifyCertificate, assetDocument } from 
 import * as CT from './contracts.js';
 import * as PW from './passwords.js';
 import { makeMailer } from './mail.js';
+import { makeTTS } from './tts.js';
 import { PROOF_SCHEMA, addProof, proofSlot, proofSlotFor, proofMagicOk, addProofFile, proofByFile, removeProof, listProofs, trackRecord } from './proof.js';
 import { ASSISTANT_SCHEMA, assistantConfig, assistantReply, requestHuman, supportTickets, closeTicket } from './assistant.js';
 import { spawn, spawnSync } from 'node:child_process';
@@ -39,7 +40,7 @@ const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(ROOT, '..', 'public');
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.json': 'application/json', '.ttf': 'font/ttf', '.woff2': 'font/woff2', '.webp': 'image/webp', '.png': 'image/png', '.webmanifest': 'application/manifest+json; charset=utf-8' };
 
-export function createApp(db, { clock = () => Date.now(), uploads = process.env.HASAD_UPLOADS || path.join(ROOT, '..', 'uploads'), codes = makeCodeSender(), mailer = makeMailer(), assistant = assistantConfig(), aiFetch = (...a) => fetch(...a) } = {}) {
+export function createApp(db, { clock = () => Date.now(), uploads = process.env.HASAD_UPLOADS || path.join(ROOT, '..', 'uploads'), codes = makeCodeSender(), mailer = makeMailer(), assistant = assistantConfig(), aiFetch = (...a) => fetch(...a), tts = makeTTS() } = {}) {
   db.exec(ASSISTANT_SCHEMA); db.exec(SOON_SCHEMA); db.exec(PROOF_SCHEMA); db.exec(CERT_SCHEMA); db.exec(OPPX_SCHEMA);
   // عنوان الزائر: من Caddy أمام التطبيق، وإلا من الاتصال نفسه
   const clientIp = (req) => String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket.remoteAddress || '';
@@ -333,7 +334,7 @@ export function createApp(db, { clock = () => Date.now(), uploads = process.env.
     ['POST', /^\/api\/waitlist$/, ({ user, b, now }) => joinWaitlist(db, user, b, now)],
     ['GET', /^\/api\/waitlist$/, ({ user }) => waitlist(db, user)],
     // مساعد خدمة العملاء (Claude): يجيب ويدلّ، ويحوّل للموظفين
-    ['GET', /^\/api\/assistant$/, () => ({ enabled: !!assistant.key })],
+    ['GET', /^\/api\/assistant$/, () => ({ enabled: !!assistant.key, voice: tts.enabled ? { provider: tts.provider } : null })],
     ['POST', /^\/api\/assistant$/, ({ req, user, b, now }) => assistantReply(db, { user, conv: b.conv, text: b.text, ip: clientIp(req), now, demo: DEMO, cfg: assistant, fetchImpl: aiFetch })],
     ['POST', /^\/api\/assistant\/human$/, ({ user, b, now }) => requestHuman(db, { user, conv: b.conv, contact: b.contact, now })],
     ['GET', /^\/api\/support$/, ({ user }) => supportTickets(db, user)],
@@ -463,6 +464,16 @@ export function createApp(db, { clock = () => Date.now(), uploads = process.env.
     const now = clock();
     try {
       if (req.method === 'GET' && url.pathname.startsWith('/media/')) return serveMedia(req, res, url.pathname.slice(7));
+      // صوت الدلال الطبيعي: نص الرد ← mp3 من مزوّد الصوت (إن ضُبط مفتاحه)
+      if (req.method === 'POST' && url.pathname === '/api/assistant/speak') {
+        if (!tts.enabled) throw new d.AppError('TTS_OFF', 'الصوت الطبيعي غير مفعّل على الخادم', 404);
+        const b = await body(req), who = currentUser(req)?.id ? `u${currentUser(req).id}` : `ip${clientIp(req)}`;
+        let audio;
+        try { audio = await tts.speak(b.text, who, now); }
+        catch (e) { throw new d.AppError(e.code === 'RATE' ? 'RATE' : e.code === 'INVALID' ? 'INVALID' : 'TTS_FAIL', e.code === 'RATE' ? 'طلبات صوت كثيرة. انتظر قليلًا.' : e.code === 'INVALID' ? 'لا نص للقراءة' : 'تعذّر توليد الصوت الآن', e.code === 'RATE' ? 429 : e.code === 'INVALID' ? 400 : 502); }
+        res.writeHead(200, { 'Content-Type': 'audio/mpeg', 'Content-Length': audio.length, 'Cache-Control': 'private, max-age=86400', 'X-Content-Type-Options': 'nosniff' });
+        return res.end(audio);
+      }
       if (req.method === 'GET' && url.pathname.startsWith('/proof/')) return serveProof(req, res, url.pathname.slice(7));
       if (req.method === 'GET' && url.pathname.startsWith('/ofile/')) {
         const name = url.pathname.slice(7), f = /^[a-f0-9-]{36}\.(jpg|png|webp|mp4|mov|webm|pdf)$/.test(name) ? d.orderFileAccess(db, currentUser(req), name) : null;

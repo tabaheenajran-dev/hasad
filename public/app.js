@@ -2852,17 +2852,31 @@ function pickVoice() { const vs = TTS?.getVoices() || []; VOICE.ar = vs.find((v)
 if (TTS) { pickVoice(); TTS.addEventListener?.('voiceschanged', pickVoice); }
 // ما يُقرأ: بلا روابط ولا رموز، والعملة بالكلمات
 const spoken = (t) => t.replace(/#\/[a-z0-9/-]+/gi, '').replace(/\*\*/g, '').replace(/ل\.س/g, ' ليرة سورية').replace(/\$/g, ' دولار').replace(/[()]/g, '، ').replace(/\s+/g, ' ').trim();
-function speak(text) {
+// الصوت الطبيعي من الخادم إن فُعّل (Azure أو OpenAI أو ElevenLabs)، وإلا صوت المتصفح
+function hush() { TTS?.cancel(); if (VOICE.audio) { VOICE.audio.pause(); URL.revokeObjectURL(VOICE.audio.src); VOICE.audio = null; } $('#bzc')?.classList.remove('speaking'); }
+function speakBrowser(text) {
   if (!TTS) return;
-  TTS.cancel();
   const u = new SpeechSynthesisUtterance(spoken(text));
   u.lang = VOICE.ar?.lang || 'ar-SA'; if (VOICE.ar) u.voice = VOICE.ar; u.rate = 0.95;
   TTS.speak(u);
 }
+async function speak(text) {
+  hush();
+  if (!CHAT.natural) return speakBrowser(text);
+  const seq = (VOICE.seq = (VOICE.seq || 0) + 1);
+  try {
+    const r = await fetch('/api/assistant/speak', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text }) });
+    if (!r.ok) throw new Error('tts');
+    const blob = await r.blob(); if (seq !== VOICE.seq) return; // جاء رد أحدث أثناء التحميل
+    const a = VOICE.audio = new Audio(URL.createObjectURL(blob));
+    a.onplay = () => $('#bzc')?.classList.add('speaking'); a.onended = a.onpause = () => $('#bzc')?.classList.remove('speaking');
+    await a.play();
+  } catch { if (seq === VOICE.seq) speakBrowser(text); }
+}
 function listen() {
   if (!SR) return;
   if (VOICE.listening) { VOICE.rec?.stop(); return; }
-  TTS?.cancel();
+  hush();
   const r = VOICE.rec = new SR(); r.lang = 'ar-SY'; r.interimResults = true; r.maxAlternatives = 1;
   const q = $('#bzc-q'), mic = $('#bzc-mic'); let final = '';
   r.onstart = () => { VOICE.listening = true; mic.classList.add('on'); mic.setAttribute('aria-pressed', 'true'); q.placeholder = 'تكلّم الآن…'; };
@@ -2871,7 +2885,7 @@ function listen() {
   r.onend = () => { VOICE.listening = false; mic.classList.remove('on'); mic.setAttribute('aria-pressed', 'false'); q.placeholder = 'اكتب سؤالك هنا'; const t = (final || q.value).trim(); if (t) { q.value = ''; chatSend(t, true); } };
   try { r.start(); } catch { VOICE.listening = false; }
 }
-function setVoice(on) { VOICE.on = on; store.set('bz-voice', on ? '1' : '0'); const b = $('#bzc-spk'); if (b) { b.setAttribute('aria-pressed', on); b.title = on ? 'إيقاف الرد بالصوت' : 'الرد بالصوت'; b.classList.toggle('on', on); } if (!on) TTS?.cancel(); }
+function setVoice(on) { VOICE.on = on; store.set('bz-voice', on ? '1' : '0'); const b = $('#bzc-spk'); if (b) { b.setAttribute('aria-pressed', on); b.title = on ? 'إيقاف الرد بالصوت' : 'الرد بالصوت'; b.classList.toggle('on', on); } if (!on) hush(); }
 const IC_MIC = '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7"/></svg>';
 const IC_SPK = '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/></svg>';
 const CHAT_SUG = ['كم سعر الخروف اليوم؟', 'كيف أبيع زيت الزيتون؟', 'وين وصل طلبي؟', 'كيف يصير الاستلام من المركز؟'];
@@ -2898,13 +2912,13 @@ function chatOpen(on) {
   if (on) { chatRender(); setTimeout(() => $('#bzc-q')?.focus(), 50); }
 }
 async function chatInit() {
-  try { CHAT.on = (await api('GET', '/api/assistant')).enabled; } catch { CHAT.on = false; }
+  try { const st = await api('GET', '/api/assistant'); CHAT.on = st.enabled; CHAT.natural = !!st.voice; } catch { CHAT.on = false; }
   if (!CHAT.on || $('#bzc-fab')) return;
   try { CHAT.msgs = JSON.parse(store.get('bz-msgs') || '[]'); } catch { CHAT.msgs = []; }
   document.body.insertAdjacentHTML('beforeend', `<button type="button" id="bzc-fab" class="bzc-fab" aria-controls="bzc" aria-expanded="false"><img class="bzc-av" src="/assets/assistant.webp" alt="" width="36" height="36"><span>اسأل الدلال</span></button>
   <section id="bzc" class="bzc" role="dialog" aria-label="الدلال" hidden>
     <header class="bzc-h"><img class="bzc-av lg" src="/assets/assistant.webp" alt="" width="42" height="42"><div><b>الدلال</b><small>يرد فورًا، ويحوّلك لموظف عند الحاجة</small></div>
-      ${TTS ? `<button type="button" id="bzc-spk" class="bzc-x ${VOICE.on ? 'on' : ''}" data-chat="voice" aria-pressed="${VOICE.on}" title="${VOICE.on ? 'إيقاف الرد بالصوت' : 'الرد بالصوت'}" aria-label="الرد بالصوت">${IC_SPK}</button>` : ''}<button type="button" class="bzc-x" data-chat="new" title="محادثة جديدة" aria-label="محادثة جديدة">+</button><button type="button" class="bzc-x" data-chat="close" aria-label="إغلاق">×</button></header>
+      ${TTS || CHAT.natural ? `<button type="button" id="bzc-spk" class="bzc-x ${VOICE.on ? 'on' : ''}" data-chat="voice" aria-pressed="${VOICE.on}" title="${VOICE.on ? 'إيقاف الرد بالصوت' : 'الرد بالصوت'}" aria-label="الرد بالصوت">${IC_SPK}</button>` : ''}<button type="button" class="bzc-x" data-chat="new" title="محادثة جديدة" aria-label="محادثة جديدة">+</button><button type="button" class="bzc-x" data-chat="close" aria-label="إغلاق">×</button></header>
     <div class="bzc-log" id="bzc-log" aria-live="polite"></div>
     <div class="bzc-sug" id="bzc-sug">${CHAT_SUG.map((q) => `<button type="button" class="chip" data-chat="ask">${esc(q)}</button>`).join('')}</div>
     <form class="bzc-f" id="bzc-f">${SR ? `<button type="button" id="bzc-mic" class="bzc-mic" data-chat="mic" aria-pressed="false" aria-label="اسأل بصوتك" title="اسأل بصوتك">${IC_MIC}</button>` : ''}<input id="bzc-q" name="q" maxlength="1000" autocomplete="off" placeholder="اكتب سؤالك هنا" aria-label="سؤالك"><button class="btn" type="submit">أرسل</button></form>

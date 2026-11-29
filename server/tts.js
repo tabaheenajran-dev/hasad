@@ -1,0 +1,63 @@
+// صوت «الدلال» الطبيعي: تحويل الرد إلى كلام بصوت بشري من مزوّد خارجي، بدل صوت المتصفح الآلي.
+// يُختار المزوّد من متغيرات البيئة (المفاتيح يكتبها المسؤول على الخادم فقط):
+//   Azure:      AZURE_SPEECH_KEY + AZURE_SPEECH_REGION [+ TTS_VOICE، الافتراضي ar-SY-LaithNeural: صوت رجل بلهجة سورية]
+//   OpenAI:     OPENAI_API_KEY [+ TTS_VOICE، الافتراضي ash]
+//   ElevenLabs: ELEVENLABS_API_KEY + ELEVENLABS_VOICE_ID
+//   TTS_PROVIDER=azure|openai|elevenlabs لتحديد واحد إن وُجد أكثر من مفتاح.
+// بلا مفتاح: enabled=false، وتبقى الواجهة على صوت المتصفح.
+import { createHash } from 'node:crypto';
+
+const T = (s) => String(s ?? '').trim();
+const xml = (s) => s.replace(/[<>&'"]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', "'": '&apos;', '"': '&quot;' })[c]);
+
+export function ttsConfig(env = process.env) {
+  const has = { azure: T(env.AZURE_SPEECH_KEY) && T(env.AZURE_SPEECH_REGION), openai: T(env.OPENAI_API_KEY), elevenlabs: T(env.ELEVENLABS_API_KEY) && T(env.ELEVENLABS_VOICE_ID) };
+  const want = T(env.TTS_PROVIDER).toLowerCase();
+  const provider = want && has[want] ? want : ['azure', 'openai', 'elevenlabs'].find((p) => has[p]) || null;
+  const voice = T(env.TTS_VOICE) || (provider === 'azure' ? 'ar-SY-LaithNeural' : provider === 'openai' ? 'ash' : T(env.ELEVENLABS_VOICE_ID));
+  return { provider, voice, env };
+}
+
+// يجهّز النص للقراءة: بلا روابط ولا رموز، والعملات بالكلمات، وبحد أقصى للطول
+export function speakable(text) {
+  return T(text).replace(/https?:\/\/\S+/g, '').replace(/#\/[a-z0-9/?=&-]+/gi, '').replace(/[*_`#>|]/g, '')
+    .replace(/ل\.س/g, ' ليرة سورية').replace(/\$\s?([\d,.]+)/g, '$1 دولار').replace(/\$/g, ' دولار')
+    .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, '').replace(/\s+/g, ' ').trim().slice(0, 700);
+}
+
+export function makeTTS(cfg = ttsConfig(), { fetchImpl = fetch } = {}) {
+  const cache = new Map(), hits = new Map();
+  const key = (t) => createHash('sha256').update(`${cfg.provider}:${cfg.voice}:${t}`).digest('hex');
+  async function synth(text) {
+    const { provider, voice, env } = cfg;
+    let r;
+    if (provider === 'azure') {
+      const ssml = `<speak version="1.0" xml:lang="ar-SY" xmlns="http://www.w3.org/2001/10/synthesis" xmlns:mstts="http://www.w3.org/2001/mstts"><voice name="${xml(voice)}"><prosody rate="-4%">${xml(text)}</prosody></voice></speak>`;
+      r = await fetchImpl(`https://${T(env.AZURE_SPEECH_REGION)}.tts.speech.microsoft.com/cognitiveservices/v1`, { method: 'POST', headers: { 'Ocp-Apim-Subscription-Key': T(env.AZURE_SPEECH_KEY), 'Content-Type': 'application/ssml+xml', 'X-Microsoft-OutputFormat': 'audio-24khz-48kbitrate-mono-mp3', 'User-Agent': 'albizar' }, body: ssml });
+    } else if (provider === 'openai') {
+      r = await fetchImpl('https://api.openai.com/v1/audio/speech', { method: 'POST', headers: { authorization: `Bearer ${T(env.OPENAI_API_KEY)}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ model: T(env.TTS_MODEL) || 'gpt-4o-mini-tts', voice, input: text, response_format: 'mp3', instructions: 'أنت «الدلال»، دلّال سوق ودود من منبج. تكلّم بالعربية بلهجة شامية خفيفة، بنبرة دافئة وواثقة وإيقاع طبيعي غير مستعجل، كأنك تشرح لزبون في السوق.' }) });
+    } else if (provider === 'elevenlabs') {
+      r = await fetchImpl(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voice)}?output_format=mp3_44100_64`, { method: 'POST', headers: { 'xi-api-key': T(env.ELEVENLABS_API_KEY), 'content-type': 'application/json', accept: 'audio/mpeg' },
+        body: JSON.stringify({ text, model_id: T(env.ELEVENLABS_MODEL) || 'eleven_multilingual_v2', voice_settings: { stability: 0.45, similarity_boost: 0.8, style: 0.2 } }) });
+    } else throw Object.assign(new Error('no provider'), { code: 'TTS_OFF' });
+    if (!r.ok) throw Object.assign(new Error(`TTS ${provider} ${r.status}`), { code: 'TTS_FAIL' });
+    return Buffer.from(await r.arrayBuffer());
+  }
+  return {
+    enabled: !!cfg.provider, provider: cfg.provider, voice: cfg.voice,
+    // يعيد الصوت mp3. حد: 40 طلبًا لكل جهة في 10 دقائق، والنتائج المتكررة من الذاكرة بلا تكلفة
+    async speak(text, who, now = Date.now()) {
+      const t = speakable(text);
+      if (!t) throw Object.assign(new Error('empty'), { code: 'INVALID' });
+      const h = (hits.get(who) || []).filter((x) => now - x < 600_000);
+      if (h.length >= 40) throw Object.assign(new Error('rate'), { code: 'RATE' });
+      hits.set(who, [...h, now]);
+      const k = key(t);
+      if (cache.has(k)) { const v = cache.get(k); cache.delete(k); cache.set(k, v); return v; }
+      const audio = await synth(t);
+      cache.set(k, audio); if (cache.size > 300) cache.delete(cache.keys().next().value);
+      return audio;
+    },
+  };
+}
