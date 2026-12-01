@@ -1,0 +1,104 @@
+// البث المباشر من المنصة إلى فيسبوك: موظف السوق يفتح صفحة العرض على هاتفه ويبدأ البث من كاميرته،
+// فيرسل التطبيق مقاطع قصيرة إلى الخادم، ويحوّلها ffmpeg إلى بث RTMPS على صفحة البيزار في فيسبوك.
+// طريقتان للربط تضبطهما الإدارة:
+//  • تلقائي: رقم صفحة فيسبوك ورمز وصول الصفحة؛ يُنشئ الخادم البث على الصفحة ويأخذ رابطه ليُعرض داخل التطبيق.
+//  • يدوي: مفتاح البث من Live Producer؛ ويلصق الموظف رابط البث في العرض ليُعرض داخل التطبيق.
+import { spawn as nodeSpawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import * as d from './domain.js';
+import { one, run, fail, need, txt } from './xcommon.js';
+
+const KEYS = ['live_fb_mode', 'live_fb_page_id', 'live_fb_token', 'live_fb_rtmp', 'live_fb_key', 'live_fb_page_url', 'live_fb_api'];
+const get = (db, k) => one(db, 'SELECT value FROM settings WHERE key=?', k)?.value || null;
+const put = (db, k, v) => run(db, "INSERT INTO settings (key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", k, v ?? '');
+export const DEFAULT_RTMP = 'rtmps://live-api-s.facebook.com:443/rtmp/';
+
+// الإعدادات: الأسرار (الرمز والمفتاح) لا تُرسل للمتصفح أبدًا، ويُرسل فقط أنها محفوظة
+export function settings(db, actor) {
+  d.requireRole(actor, 'manage');
+  return { mode: get(db, 'live_fb_mode') || 'off', page_id: get(db, 'live_fb_page_id'), page_url: get(db, 'live_fb_page_url'), rtmp: get(db, 'live_fb_rtmp') || DEFAULT_RTMP,
+    api: get(db, 'live_fb_api') || 'v21.0', has_token: !!get(db, 'live_fb_token'), has_key: !!get(db, 'live_fb_key') };
+}
+export function saveSettings(db, actor, b, now) {
+  d.requireRole(actor, 'admin');
+  need(['off', 'auto', 'manual'].includes(b.mode), 'INVALID', 'اختر طريقة الربط.');
+  if (b.page_id !== undefined) put(db, 'live_fb_page_id', txt(b.page_id, 40));
+  if (b.page_url !== undefined) { const u = txt(b.page_url, 200); need(!u || /^https:\/\/(www\.|m\.)?facebook\.com\//.test(u), 'INVALID', 'رابط صفحة فيسبوك يبدأ بـ https://www.facebook.com/'); put(db, 'live_fb_page_url', u); }
+  if (b.rtmp !== undefined) { const u = txt(b.rtmp, 200); need(!u || /^rtmps?:\/\//.test(u), 'INVALID', 'رابط الخادم يبدأ بـ rtmps://'); put(db, 'live_fb_rtmp', u); }
+  if (b.api !== undefined) put(db, 'live_fb_api', /^v\d+\.\d+$/.test(b.api || '') ? b.api : '');
+  if (b.token) put(db, 'live_fb_token', String(b.token).trim());
+  if (b.key) put(db, 'live_fb_key', String(b.key).trim());
+  if (b.clear_secrets) { put(db, 'live_fb_token', ''); put(db, 'live_fb_key', ''); }
+  put(db, 'live_fb_mode', b.mode);
+  d.audit(db, actor, 'live.settings', 'settings', null, { mode: b.mode, page_id: b.page_id ?? null }, now); // الأسرار لا تُكتب في السجل
+  return settings(db, actor);
+}
+
+export function createLiveHub(db, { ffmpeg, spawn = nodeSpawn, fetchFn = (...a) => fetch(...a), clock = () => Date.now() } = {}) {
+  const sessions = new Map(); // auctionId → { token, proc, lastAt, fbId, by, bytes }
+  const graph = (path, params) => {
+    const u = new URL(`https://graph.facebook.com/${get(db, 'live_fb_api') || 'v21.0'}/${path}`);
+    for (const [k, v] of Object.entries(params)) u.searchParams.set(k, v);
+    return fetchFn(u, { method: 'POST' }).then(async (r) => { const j = await r.json().catch(() => ({})); if (!r.ok || j.error) throw new d.AppError('FACEBOOK', `فيسبوك رفض الطلب: ${j.error?.message || r.status}`, 502); return j; });
+  };
+  async function start(user, auctionId) {
+    d.requireRole(user, 'manage');
+    need(ffmpeg, 'UNAVAILABLE', 'البث يحتاج برنامج ffmpeg على الخادم.');
+    const a = d.getAuction(db, auctionId), mode = get(db, 'live_fb_mode') || 'off';
+    need(a.category === 'livestock' && ['pending', 'open'].includes(a.status), 'BAD_STATE', 'البث لعروض المواشي المفتوحة.');
+    need(mode !== 'off', 'UNAVAILABLE', 'الربط بفيسبوك غير مضبوط. يضبطه المدير من الإعدادات.');
+    const old = sessions.get(auctionId);
+    if (old) { need(clock() - old.lastAt > 20_000, 'BUSY', 'بث آخر يعمل على هذا العرض.'); stopSession(auctionId); }
+    let target, fbId = null, permalink = null;
+    if (mode === 'auto') {
+      const page = get(db, 'live_fb_page_id'), token = get(db, 'live_fb_token');
+      need(page && token, 'UNAVAILABLE', 'أكمل رقم الصفحة ورمز الوصول في إعدادات البث.');
+      const lv = await graph(`${page}/live_videos`, { status: 'LIVE_NOW', title: `مزاد البيزار: ${a.title}`.slice(0, 250), description: `زايد من تطبيق البيزار: https://albizar.com/#/auctions/${a.id}`, access_token: token });
+      target = lv.secure_stream_url || lv.stream_url; fbId = lv.id;
+      need(target, 'FACEBOOK', 'لم يُرجع فيسبوك رابط البث.');
+      permalink = `https://www.facebook.com/${page}/videos/${lv.id}/`;
+    } else {
+      const key = get(db, 'live_fb_key');
+      need(key, 'UNAVAILABLE', 'أضف مفتاح البث من Facebook Live Producer في إعدادات البث.');
+      target = (get(db, 'live_fb_rtmp') || DEFAULT_RTMP) + key;
+    }
+    const proc = spawn(ffmpeg, ['-loglevel', 'error', '-fflags', '+genpts', '-i', 'pipe:0', '-c:v', 'libx264', '-preset', 'veryfast', '-tune', 'zerolatency', '-pix_fmt', 'yuv420p',
+      '-vf', "scale='min(1280,iw)':-2", '-r', '30', '-g', '60', '-b:v', '2500k', '-maxrate', '2500k', '-bufsize', '5000k', '-c:a', 'aac', '-ar', '44100', '-b:a', '128k', '-f', 'flv', target], { stdio: ['pipe', 'ignore', 'pipe'] });
+    const s = { token: randomUUID(), proc, lastAt: clock(), fbId, by: user.id, bytes: 0, err: '' };
+    proc.stderr?.on('data', (c) => { s.err = (s.err + c).slice(-500); });
+    proc.on('exit', () => { if (sessions.get(auctionId) === s) { sessions.delete(auctionId); run(db, 'UPDATE auctions SET live_push=NULL WHERE id=?', auctionId); } });
+    proc.stdin.on('error', () => {});
+    sessions.set(auctionId, s);
+    run(db, 'UPDATE auctions SET live_push=?, live_url=COALESCE(?, live_url) WHERE id=?', clock(), permalink, auctionId);
+    d.audit(db, user, 'live.start', 'auction', auctionId, { mode, fb: fbId }, clock());
+    return { token: s.token, mode, permalink };
+  }
+  // مقطع من كاميرا الهاتف: يُكتب كما هو إلى ffmpeg بالترتيب
+  async function chunk(user, auctionId, token, req) {
+    const s = sessions.get(auctionId);
+    need(s && s.token === token && user?.id === s.by, 'NOT_LIVE', 'انتهى البث. ابدأه من جديد.', 409);
+    let n = 0;
+    for await (const c of req) { n += c.length; if (n > 8 << 20) fail('TOO_LARGE', 'المقطع كبير.', 413); if (!s.proc.stdin.write(c)) await new Promise((r) => s.proc.stdin.once('drain', r)); }
+    s.lastAt = clock(); s.bytes += n;
+    return { ok: true, bytes: s.bytes };
+  }
+  function stopSession(auctionId) {
+    const s = sessions.get(auctionId);
+    if (!s) return;
+    sessions.delete(auctionId);
+    try { s.proc.stdin.end(); } catch {}
+    setTimeout(() => { try { s.proc.kill('SIGKILL'); } catch {} }, 5000).unref?.();
+    if (s.fbId && get(db, 'live_fb_token')) graph(s.fbId, { end_live_video: 'true', access_token: get(db, 'live_fb_token') }).catch(() => {});
+    run(db, 'UPDATE auctions SET live_push=NULL WHERE id=?', auctionId);
+  }
+  function stop(user, auctionId) {
+    d.requireRole(user, 'manage');
+    stopSession(auctionId);
+    d.audit(db, user, 'live.stop', 'auction', auctionId, null, clock());
+    return { ok: true };
+  }
+  // بث انقطعت مقاطعه أكثر من 20 ثانية يُغلق
+  function sweep() { for (const [id, s] of sessions) if (clock() - s.lastAt > 20_000) stopSession(id); }
+  const status = (auctionId) => { const s = sessions.get(auctionId); return s ? { live: true, since: s.lastAt, bytes: s.bytes } : { live: false }; };
+  return { start, chunk, stop, sweep, status, sessions };
+}

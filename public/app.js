@@ -1092,6 +1092,48 @@ V.pharmacy = async () => {
   ${can('admin', 'accountant') ? `<form data-form="phFee" class="row card"><label style="margin:0">نسبة المنصة من طلبات الصيدليات % (فارغ = صفر)<input name="pct" type="number" min="0" max="30" step="0.01" value="${R.fee_bps ? R.fee_bps / 100 : ''}" style="width:100px"></label><button class="btn sm">احفظ</button></form>` : ''}`;
 };
 
+// ───────── البث من كاميرا الهاتف إلى فيسبوك ─────────
+const LV = { on: false };
+const lvMime = () => ['video/webm;codecs=vp8,opus', 'video/webm', 'video/mp4;codecs=avc1,mp4a', 'video/mp4'].find((m) => window.MediaRecorder?.isTypeSupported?.(m)) || '';
+const lvCard = (a) => (can('admin', 'ops') && a.category === 'livestock' && ['pending', 'open'].includes(a.status) ? `<div class="card" id="lvCard"><h2 style="margin-bottom:6px">البث المباشر إلى فيسبوك</h2>
+  <p class="small muted">من هاتفك في السوق: يُبث الفيديو على صفحة البيزار في فيسبوك، ويظهر هنا وفي «مزاد مباشر» ليزايد الناس من التطبيق. أبقِ الصفحة مفتوحة والهاتف موصولًا بالشحن والإنترنت.</p>
+  <video id="lvPrev" muted playsinline autoplay style="width:100%;max-height:320px;border-radius:12px;background:#000;${LV.on && LV.id === a.id ? '' : 'display:none'}"></video>
+  <div class="row" style="margin-top:8px">${LV.on && LV.id === a.id ? `<span class="tag bad" id="lvState">● مباشر</span><button type="button" class="btn sm danger" data-act="lvStop" data-id="${a.id}">أوقف البث</button>` : `<button type="button" class="btn sm" data-act="lvStart" data-id="${a.id}">ابدأ البث من هذا الهاتف</button>`}${a.live_push && !(LV.on && LV.id === a.id) ? '<span class="tag warn">يُبث الآن من جهاز آخر</span>' : ''}</div></div>` : '');
+async function lvStart(id) {
+  if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) return toast('هذا المتصفح لا يدعم البث من الكاميرا. استخدم Chrome على أندرويد أو Safari على آيفون.', true);
+  let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 } }, audio: true }); }
+  catch { return toast('اسمح للتطبيق باستخدام الكاميرا والميكروفون.', true); }
+  let r;
+  try { r = await api('POST', `/api/live/${id}/start`); } catch (e) { stream.getTracks().forEach((t) => t.stop()); return toast(e.message, true); }
+  Object.assign(LV, { on: true, id, stream, token: r.token, queue: [], sending: false });
+  const v = $('#lvPrev'); if (v) { v.srcObject = stream; v.style.display = ''; }
+  const rec = new MediaRecorder(stream, { mimeType: lvMime() || undefined, videoBitsPerSecond: 2_500_000, audioBitsPerSecond: 128_000 });
+  LV.rec = rec;
+  rec.ondataavailable = (e) => { if (e.data?.size) { LV.queue.push(e.data); lvSend(); } };
+  rec.start(1000);
+  toast(r.permalink ? 'بدأ البث على صفحة فيسبوك.' : 'بدأ البث. الصق رابط البث من فيسبوك في العرض ليظهر هنا.');
+  const c = $('#lvCard'); if (c) c.querySelector('.row').innerHTML = `<span class="tag bad" id="lvState">● مباشر</span><button type="button" class="btn sm danger" data-act="lvStop" data-id="${id}">أوقف البث</button>`;
+}
+async function lvSend() {
+  if (LV.sending) return; LV.sending = true;
+  while (LV.on && LV.queue.length) {
+    const v = $('#lvPrev'); if (v && v.srcObject !== LV.stream) { v.srcObject = LV.stream; v.style.display = ''; } // بعد إعادة رسم الصفحة
+    const blob = LV.queue.shift();
+    try { const res = await fetch(`/api/live/${LV.id}/chunk?s=${LV.token}`, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: blob }); const j = await res.json(); if (!j.ok) { toast(j.message, true); lvEnd(false); break; } }
+    catch { const s = $('#lvState'); if (s) s.textContent = '● الاتصال ضعيف…'; await new Promise((r) => setTimeout(r, 1000)); LV.queue.unshift(blob); }
+  }
+  LV.sending = false;
+}
+function lvEnd(callServer = true) {
+  const id = LV.id;
+  try { LV.rec?.state !== 'inactive' && LV.rec?.stop(); } catch {}
+  LV.stream?.getTracks().forEach((t) => t.stop());
+  Object.assign(LV, { on: false, stream: null, rec: null, queue: [] });
+  if (callServer && id) api('POST', `/api/live/${id}/stop`).catch(() => {});
+  route();
+}
+
 // ───────── «احجز بيعك» ─────────
 const STG_TONE = { new: 'warn', contacted: 'info', assessing: 'info', assessed: 'info', listed: 'ok', sold: 'ok', unsold: '', cancelled: 'bad' };
 const opts = (o, sel) => Object.entries(o).map(([k, v]) => `<option value="${k}" ${k === sel ? 'selected' : ''}>${v}</option>`).join('');
@@ -1252,7 +1294,7 @@ V.auction = async (id) => {
       ${a.species ? `<dt>النوع</dt><dd>${SPECIES[a.species]}${a.breed ? `، ${esc(a.breed)}` : ''}</dd><dt>الجنس</dt><dd>${SEX[a.sex]}</dd>${a.age_months ? `<dt>العمر</dt><dd>${ageOf(a.age_months)}</dd>` : ''}${a.avg_weight_kg ? `<dt>متوسط الوزن</dt><dd><span class="num">${a.avg_weight_kg}</span> كغ للرأس</dd>` : ''}${a.health_note ? `<dt>الحالة الصحية</dt><dd>${esc(a.health_note)}</dd>` : ''}` : ''}<dt>أساس السعر</dt><dd>${basisOf(a)}</dd><dt>مكان المعاينة</dt><dd>${esc(a.location || '—')}</dd><dt>التسليم</dt><dd>${a.center_name ? `من ${esc(a.center_name)}${vils.length ? '، أو توصيل إلى قريتك بأجرة' : ''}${far.length ? `. نقل إلى ${far.map((c) => esc(c.governorate)).filter((g, i, l) => l.indexOf(g) === i).join(' و')} بأجرة` : ''}` : 'يُحدَّد مع الإدارة'}</dd><dt>موعد المعاينة</dt><dd>${esc(a.inspection_at || '—')}</dd>
       <dt>البائع</dt><dd>${esc(a.seller_name)} ${starsOf(a.seller_rating)}</dd>${a.opportunity_id ? `<dt>أصل ممول</dt><dd><a href="#/opps/${a.opportunity_id}">الفرصة رقم ${a.opportunity_id}</a></dd>` : ''}
       ${a.reserve_price != null ? `<dt>الحد الأدنى للبيع</dt><dd>${money(a.reserve_price, a.currency)} <span class="muted small">يظهر لك فقط</span></dd>` : a.has_reserve ? '<dt>الحد الأدنى</dt><dd>محدد من البائع</dd>' : ''}</dl></div>
-    ${a.live_url && a.status === 'open' ? `<div class="card"><h2 style="margin-bottom:8px">بث مباشر من السوق</h2>${liveFrame(a)}</div>` : ''}
+    ${a.live_url && a.status === 'open' ? `<div class="card"><h2 style="margin-bottom:8px">بث مباشر من السوق</h2>${liveFrame(a)}</div>` : ''}${lvCard(a)}
     ${nearCard}${feeCard}${can('admin', 'ops') && a.category === 'livestock' && ['pending', 'open'].includes(a.status) ? `<form data-form="liveSet" data-id="${a.id}" class="card row"><label style="margin:0;flex:1">البث المباشر من السوق<input name="url" value="${esc(a.live_url || '')}" placeholder="https://www.youtube.com/watch?v=…" dir="ltr"></label><button class="btn sm">احفظ</button><span class="small muted">فارغ يزيل البث. يظهر العرض في «مزاد مباشر».</span></form>` : ''}
     ${docsCard}${gallery}
     ${fixed ? '' : `<div class="card"><h2 style="margin-bottom:8px">سجل العروض</h2>
@@ -2804,6 +2846,15 @@ V.admin = async () => {
     <h2>سعر الصرف</h2>${can('admin', 'accountant') ? `<form data-form="fxRate" class="card row"><label style="margin:0">سعر الدولار بالليرة السورية</label><input name="rate" type="number" step="0.01" min="0.01" value="${fx.rate ? fx.rate / 100 : ''}" placeholder="لم يُدخل بعد" style="width:150px" required aria-label="سعر الدولار بالليرة السورية"><label class="row" style="margin:0;gap:6px"><input type="checkbox" name="visible" ${fx.visible ? 'checked' : ''} style="width:20px;height:20px"> أظهر السعر والمقابل بالليرة للمستخدمين</label><button class="btn sm">احفظ</button><span class="small muted">${fx.rate ? `آخر تحديث ${dt(fx.at)}.` : 'لم يُدخل سعر بعد، فلا يظهر مقابل بالليرة.'} يظهر السعر أعلى التطبيق، ومعه المقابل بالليرة بجانب أسعار الدولار. المقابل للعرض فقط، والدفع والتسوية بعملة العرض.</span></form>` : `<div class="card">${fx.rate ? `الدولار <b class="num">${nf.format(fx.rate / 100)}</b> ل.س` : 'لم يُدخل سعر بعد.'} <span class="small muted">يغيّره المدير أو المحاسب.</span></div>`}
     ${fxh.length ? `<details class="card small"><summary>سجل تغييرات السعر</summary>${fxh.map((x) => `<div class="tk small"><span>${dt(x.at)}، ${esc(x.by_name || '')}</span><b class="num">${nf.format(x.rate / 100)} ل.س</b></div>`).join('')}</details>` : ''}
     <h2>السوق والمزادات والمواشي</h2>${can('admin', 'accountant') ? `<form data-form="marketFee" class="card row"><label style="margin:0">نسبة المنصة على السوق والمزادات والمواشي (%)</label><input name="pct" type="number" step="0.01" min="0" max="30" value="${mfee / 100}" style="width:100px" required aria-label="نسبة المنصة على السوق"><label class="row" style="margin:0;gap:6px"><input type="checkbox" name="visible" ${mvis ? 'checked' : ''} style="width:20px;height:20px"> أظهر النسبة للبائع قبل نشر عرضه</label><button class="btn sm">احفظ</button><span class="small muted">تُخصم من البائع عند سداد المشتري، وتسري على الأوامر اللاحقة. عند الإخفاء لا تظهر النسبة في نموذج البيع، لكن المبلغ المخصوم يظهر للبائع في أمر التسوية دائمًا. أصول الحصص مستثناة.</span></form>` : ''}
+    <h2>البث المباشر إلى فيسبوك</h2>${await (async () => { const L = await api('GET', '/api/live/settings').catch(() => null); if (!L) return ''; const ed = can('admin'), dis = ed ? '' : ' disabled';
+      return `<form data-form="lvSettings" class="card f"><p class="full small muted">يبث موظف السوق من كاميرا هاتفه في صفحة عرض المواشي، فيصل البث إلى صفحة البيزار في فيسبوك ويظهر داخل التطبيق. ${L.ffmpeg ? 'ffmpeg يعمل على هذا الخادم.' : '<b>ffmpeg غير موجود على هذا الخادم، فالبث متوقف.</b>'}</p>
+      <label>طريقة الربط<select name="mode"${dis}><option value="off" ${L.mode === 'off' ? 'selected' : ''}>متوقف</option><option value="auto" ${L.mode === 'auto' ? 'selected' : ''}>تلقائي برمز وصول الصفحة (يُنشئ البث ويعرضه في التطبيق)</option><option value="manual" ${L.mode === 'manual' ? 'selected' : ''}>يدوي بمفتاح البث من Live Producer</option></select></label>
+      <label>رقم صفحة فيسبوك (للتلقائي)<input name="page_id" value="${esc(L.page_id || '')}" dir="ltr"${dis}></label>
+      <label>رمز وصول الصفحة (Page Access Token)${L.has_token ? ' <span class="tag ok">محفوظ</span>' : ''}<input name="token" type="password" autocomplete="off" placeholder="${L.has_token ? 'اتركه فارغًا للإبقاء عليه' : ''}" dir="ltr"${dis}></label>
+      <label>مفتاح البث (لليدوي)${L.has_key ? ' <span class="tag ok">محفوظ</span>' : ''}<input name="key" type="password" autocomplete="off" placeholder="${L.has_key ? 'اتركه فارغًا للإبقاء عليه' : ''}" dir="ltr"${dis}></label>
+      <label>خادم البث<input name="rtmp" value="${esc(L.rtmp || '')}" dir="ltr"${dis}></label><label>رابط صفحة البيزار في فيسبوك<input name="page_url" value="${esc(L.page_url || '')}" dir="ltr" placeholder="https://www.facebook.com/…"${dis}></label>
+      <label>إصدار Graph API<input name="api" value="${esc(L.api || '')}" dir="ltr"${dis}></label>
+      ${ed ? `<div class="full row"><button class="btn sm">احفظ</button>${L.has_token || L.has_key ? '<button type="button" class="btn sm danger" data-act="lvClear">امسح الرمز والمفتاح</button>' : ''}<span class="small muted">الرمز والمفتاح لا يظهران بعد الحفظ لأحد.</span></div>` : '<p class="full small muted">التعديل للمدير.</p>'}</form>`; })()}
     <h2>جدول الرسوم</h2>${feeForm}
     <h2>مراكز التجميع</h2>${money$ ? `<form data-form="feedSettings" class="card f"><label>نسبة المنصة للتجار الجدد (%)<input name="pct" type="number" step="0.01" min="0" max="30" value="${cfg.default_bps / 100}" required></label>
       <label>مهلة استلام الحجز (ساعة)<input name="hold" type="number" min="1" max="720" step="1" value="${cfg.hold_hours}" required></label>
@@ -3203,6 +3254,7 @@ const FORMS = {
   phProd: (f) => run(() => api('POST', `/api/pharmacy/products${f.dataset.id ? `/${f.dataset.id}` : ''}`, { store_id: +f.dataset.store, category: f.category.value, name: f.name.value, ingredient: f.ingredient.value, maker: f.maker.value, pack: f.pack.value, price: toMinor(f.price.value), currency: f.currency.value, stock: f.stock.value === '' ? null : +f.stock.value, withdrawal: f.withdrawal.value, usage: f.usage.value, rx: f.rx.checked, ...(f.active ? { active: f.active.checked } : {}) }), 'حُفظ الصنف.'),
   phOrder: (f) => run(() => { const items = [...f.querySelectorAll('input[name^="q_"]')].filter((x) => +x.value > 0).map((x) => ({ product_id: +x.name.slice(2), qty: +x.value })); if (!items.length) throw new Error('اكتب كمية صنف واحد على الأقل.'); return api('POST', '/api/pharmacy/orders', { store_id: +f.dataset.store, items, delivery: !!f.delivery?.checked, address: f.address?.value, note: f.note?.value }); }, 'أُرسل الطلب. ادفع من «الطلبات»، أو ارفع الوصفة إن طُلبت.'),
   phFee: (f) => run(() => api('POST', '/api/pharmacy/fee', { bps: f.pct.value === '' ? null : Math.round(parseFloat(f.pct.value) * 100) }), 'حُفظت النسبة.'),
+  lvSettings: (f) => run(() => api('POST', '/api/live/settings', { mode: f.mode.value, page_id: f.page_id.value, page_url: f.page_url.value, rtmp: f.rtmp.value, api: f.api.value, ...(f.token.value ? { token: f.token.value } : {}), ...(f.key.value ? { key: f.key.value } : {}) }), 'حُفظت إعدادات البث.'),
   bookNew: (f) => run(() => api('POST', '/api/bookings', { ...bookBody(f), seller_name: f.seller_name.value, phone: f.phone.value, ...(f.dataset.staff && f.seller_id.value ? { seller_id: +f.seller_id.value } : {}) }), 'أُرسل الحجز. سيتصل بك فريق البيزار.', () => route()),
   bookEdit: (f) => run(() => api('POST', `/api/bookings/${f.dataset.id}`, { ...bookBody(f), seller_name: f.seller_name.value, phone: f.phone.value, seller_id: f.seller_id.value ? +f.seller_id.value : null,
     status: f.status.value, assessor_id: f.assessor_id.value ? +f.assessor_id.value : null, sale_date: f.sale_date.value, cancel_reason: f.cancel_reason.value, staff_note: f.staff_note.value }), 'حُفظ الحجز.', () => route()),
@@ -3420,6 +3472,9 @@ const ACTS = {
   phReady: (id) => run(() => api('POST', `/api/pharmacy/orders/${id}/ready`), 'أُبلغ الزبون.'),
   phRecv: (id) => confirm('استلمت طلبك كاملًا؟ يُحوَّل المال للصيدلية.') && run(() => api('POST', `/api/pharmacy/orders/${id}/received`), 'شكرًا.'),
   phCancel: (id) => { const r = prompt('سبب الإلغاء'); if (r === null) return; return run(() => api('POST', `/api/pharmacy/orders/${id}/cancel`, { reason: r }), 'أُلغي، ورُدّ المدفوع إن وُجد.'); },
+  lvStart: (id) => lvStart(+id),
+  lvClear: () => confirm('مسح رمز الوصول ومفتاح البث؟') && run(() => api('POST', '/api/live/settings', { mode: 'off', clear_secrets: true }), 'مُسحت، وتوقف الربط.'),
+  lvStop: () => confirm('إيقاف البث؟') && lvEnd(true),
   bookCancel: (id) => confirm('تلغي هذا الحجز؟') && run(() => api('POST', `/api/bookings/${id}/cancel`), 'أُلغي الحجز.', () => route()),
   bookDel: (id) => confirm('حذف الحجز نهائيًا؟ العرض الذي نشأ منه، إن وُجد، يبقى.') && run(() => api('POST', `/api/bookings/${id}/delete`), 'حُذف الحجز.', () => route()),
   asDel: (id) => confirm('حذف المقيّم نهائيًا؟ حجوزاته التي لم تُقيَّم تعود إلى «تم الاتصال».') && run(() => api('POST', `/api/assessors/${id}/delete`), 'حُذف المقيّم.', () => route()),

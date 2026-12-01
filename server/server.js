@@ -23,6 +23,7 @@ import * as SV from './services.js';
 import * as GD from './groupdeals.js';
 import * as EX from './extras.js';
 import * as PH from './pharmacy.js';
+import * as LP from './livepush.js';
 import { xfileSlot, addXFile, listXFiles, xfileForServe, removeXFile } from './xfiles.js';
 import * as CR from './credit.js';
 import { OPPX_SCHEMA, listExtras, pageExtras, addStrategy, removeStrategy } from './oppx.js';
@@ -55,7 +56,9 @@ export function createApp(db, { clock = () => Date.now(), uploads = process.env.
   const clientIp = (req) => String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket.remoteAddress || '';
   const q = (sql, ...p) => db.prepare(sql).all(...p);
   const g = (sql, ...p) => db.prepare(sql).get(...p);
-  const DEMO = process.env.HASAD_MODE !== 'live'; // الوضع الحقيقي يُفعَّل صراحةً، ويُغلق فيه الدخول التجريبي
+  const DEMO = process.env.HASAD_MODE !== 'live';
+  const live = LP.createLiveHub(db, { ffmpeg: FFMPEG, clock }); // البث من المنصة إلى فيسبوك
+  setInterval(() => live.sweep(), 5000).unref(); // إغلاق البث الذي انقطعت مقاطعه // الوضع الحقيقي يُفعَّل صراحةً، ويُغلق فيه الدخول التجريبي
 
   function housekeeping(now) {
     d.expireHolds(db, now);
@@ -463,6 +466,11 @@ export function createApp(db, { clock = () => Date.now(), uploads = process.env.
     ['GET', /^\/api\/byproducts$/, ({ user }) => d.listAuctions(db, user).filter((a) => a.category === 'byproduct')],
     // ١١) المزاد المباشر من سوق الغنم
     ['GET', /^\/api\/live$/, ({ user }) => EX.liveAuctions(db, user)],
+    ['GET', /^\/api\/live\/settings$/, ({ user }) => ({ ...LP.settings(db, user), ffmpeg: !!FFMPEG })],
+    ['POST', /^\/api\/live\/settings$/, ({ user, b, now }) => LP.saveSettings(db, user, b, now)],
+    ['GET', /^\/api\/live\/(\d+)\/status$/, ({ m }) => live.status(+m[1])],
+    ['POST', /^\/api\/live\/(\d+)\/start$/, ({ user, m }) => live.start(user, +m[1])],
+    ['POST', /^\/api\/live\/(\d+)\/stop$/, ({ user, m }) => live.stop(user, +m[1])],
     ['POST', /^\/api\/auctions\/(\d+)\/live$/, ({ user, m, b, now }) => EX.setLiveUrl(db, user, +m[1], b.url, now)],
     // ١٢) تقويم المزارع والطقس
     ['GET', /^\/api\/calendar$/, ({ user, url, now }) => EX.calendar(db, user, url.searchParams.get('gov') || null, now)],
@@ -663,6 +671,12 @@ export function createApp(db, { clock = () => Date.now(), uploads = process.env.
       const pu = req.method === 'POST' && /^\/api\/proofs\/(\d+)\/file$/.exec(url.pathname);
       if (pu) {
         const data = await uploadProof(req, +pu[1], currentUser(req), now);
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+        return res.end(JSON.stringify({ ok: true, now, data }));
+      }
+      const lc = req.method === 'POST' && /^\/api\/live\/(\d+)\/chunk$/.exec(url.pathname);
+      if (lc) { // مقطع فيديو من كاميرا الموظف إلى بث فيسبوك
+        const data = await live.chunk(currentUser(req), +lc[1], url.searchParams.get('s'), req);
         res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
         return res.end(JSON.stringify({ ok: true, now, data }));
       }

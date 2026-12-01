@@ -21,7 +21,7 @@ export function setLiveUrl(db, actor, auctionId, url, now) {
   d.audit(db, actor, 'auction.live', 'auction', a.id, { url: u }, now);
   return { ...d.getAuction(db, a.id), live_embed: embedOf(u) };
 }
-export const liveAuctions = (db, viewer) => all(db, "SELECT id FROM auctions WHERE status='open' AND live_url IS NOT NULL ORDER BY ends_at").map((r) => { const a = d.viewAuction(db, r.id, viewer); return { ...a, live_embed: embedOf(a.live_url) }; });
+export const liveAuctions = (db, viewer) => all(db, "SELECT id FROM auctions WHERE status='open' AND (live_url IS NOT NULL OR live_push IS NOT NULL) ORDER BY (live_push IS NOT NULL) DESC, ends_at").map((r) => { const a = d.viewAuction(db, r.id, viewer); return { ...a, live_embed: embedOf(a.live_url) }; });
 
 // ───────── التقويم ─────────
 export const CROPS = { wheat: 'قمح', barley: 'شعير', olive: 'زيتون', cotton: 'قطن', lentil: 'عدس', chickpea: 'حمّص', vegetables: 'خضار', fruit: 'أشجار مثمرة', pasture: 'مراعٍ وأعلاف خضراء', other: 'أخرى' };
