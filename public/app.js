@@ -928,6 +928,9 @@ V.services = async () => {
   return `<div><h1 class="title">الخدمات الزراعية</h1><p class="lead">${intro} المال يُحجز لدى البيزار حتى تؤكد إنجاز العمل.</p></div>
   <div class="row tabs">${Object.entries(R.kinds).map(([x, t]) => `<button type="button" class="chip ${x === k ? 'on' : ''}" data-act="svKind" data-id="${x}">${t}</button>`).join('')}
     <select data-change="svGov" style="width:auto" aria-label="المحافظة"><option value="">كل المحافظات</option>${R.governorates.map((g) => `<option ${g === S.svGov ? 'selected' : ''}>${g}</option>`).join('')}</select></div>
+  ${S.me ? `<details class="card" ${S.svReqOpen ? 'open' : ''}><summary><b>${{ equipment: 'اطلب حصادة أو جرارًا أو أي معدّة', labor: 'اطلب عمالًا', vet: 'اطلب طبيبًا بيطريًا' }[k]}</b></summary>${svReqForm(R, k)}</details>` : ''}
+  ${R.requests.filter((r) => r.kind === k).length ? `<h2>الطلبات${R.requests.some((r) => !r.mine && r.status === 'open' && r.kind === k) ? ' (أرسل عرض سعرك)' : ''}</h2>${R.requests.filter((r) => r.kind === k).map(svReqCard).join('')}` : ''}
+  <h2>العروض المتاحة</h2>
   ${R.listings.length ? R.listings.map((l) => svCard(l, R)).join('') : '<div class="card empty">لا عروض هنا بعد.</div>'}
   ${S.me ? `<details class="card"><summary><b>اعرض خدمتك في ${R.kinds[k]}</b></summary>${svListForm(R, k)}</details>
   <h2>حجوزاتي${isOps() ? ' وكل الحجوزات' : ''}</h2>${R.bookings.length ? R.bookings.map(svBookingCard).join('') : '<div class="card empty">لا حجوزات.</div>'}` : '<p><a href="#/login">سجّل الدخول</a> لتحجز أو تعرض خدمتك.</p>'}
@@ -1012,6 +1015,21 @@ const calForm = (c, e = {}) => `<form data-form="calEntry" data-id="${e.id ?? ''
   <label>من شهر<select name="month_from">${MONTHS.map((m, i) => `<option value="${i + 1}" ${e.month_from === i + 1 ? 'selected' : ''}>${m}</option>`).join('')}</select></label><label>إلى شهر<select name="month_to">${MONTHS.map((m, i) => `<option value="${i + 1}" ${e.month_to === i + 1 ? 'selected' : ''}>${m}</option>`).join('')}</select></label>
   <label class="full">العمل<input name="task" required maxlength="200" value="${esc(e.task ?? '')}"></label><label class="full">تفاصيل<input name="note" maxlength="500" value="${esc(e.note ?? '')}"></label><label class="full">المصدر<input name="source" maxlength="200" value="${esc(e.source ?? '')}" placeholder="مديرية زراعة حلب، نشرة 2026"></label>
   <div class="full row"><button class="btn sm">احفظ</button>${e.id && can('admin') ? `<button type="button" class="btn sm danger" data-act="calDel" data-id="${e.id}">احذف</button>` : ''}</div></form>`;
+
+// ───────── طلب حصادة أو جرار أو عامل أو بيطري، وعروض الأسعار ─────────
+const svReqForm = (R, k) => `<form data-form="svReq" data-kind="${k}" class="f" style="margin-top:8px">
+  <label>ماذا تحتاج<select name="subtype">${opts(R.subtypes[k], k === 'equipment' ? 'harvester' : undefined)}</select></label>
+  <label>المحافظة<select name="governorate" required>${govOpts(R.governorates, S.me?.governorate)}</select></label><label>القرية<input name="village" maxlength="80" required></label>
+  <label>المكان بالتفصيل<input name="place" maxlength="120" placeholder="أرض أبو علي شرق القرية"></label><label>من تاريخ<input name="start" type="date" required value="${dateIn(Date.now() + 3 * 86_400_000)}"></label>
+  <label>المدة أو العدد<input name="units" type="number" min="1" value="1" required></label><label>الوحدة<select name="rate_unit">${opts(R.units, k === 'vet' ? 'visit' : 'day')}</select></label>
+  <label>سعرك المقترح للطلب كله (اختياري)<input name="budget" type="number" min="0.01" step="0.01"></label><label>العملة<select name="currency"><option>USD</option><option>SYP</option></select></label>
+  <label class="full">تفاصيل<input name="note" maxlength="300" placeholder="${k === 'equipment' ? 'مساحة الأرض، المحصول، مع سائق ومازوت؟' : k === 'labor' ? 'عدد العمال، ساعات العمل، النقل' : 'عدد الرؤوس، الأعراض أو اللقاح المطلوب'}"></label>
+  <p class="full small muted">يصل طلبك لأصحاب الخدمة في محافظتك فيرسلون عروض أسعار، وتختار أنسبها. لا تدفع شيئًا قبل أن تختار.</p><div class="full"><button class="btn sm">أرسل الطلب</button></div></form>`;
+const svReqCard = (r) => `<div class="card"><div class="row between"><b>${r.mine ? 'طلبك' : `طلب ${esc(r.client)}`}: ${esc(r.subtype_label)}</b><span class="tag ${r.status === 'open' ? 'info' : r.status === 'accepted' ? 'ok' : ''}">${esc(r.status_label)}</span></div>
+  <div class="small">${esc([r.village, r.governorate].filter(Boolean).join('، '))}${r.place ? `، ${esc(r.place)}` : ''}، ${r.units} × ${esc(r.unit_label)} من ${dOnly(r.start_date)}${r.budget ? `، السعر المقترح ${money(r.budget, r.currency)}` : ''}</div>${r.note ? `<div class="small muted">${esc(r.note)}</div>` : ''}
+  ${r.mine ? (r.offers.length ? `<h3 style="margin:8px 0 4px">عروض الأسعار (${r.offers.length})</h3>${r.offers.map((o) => `<div class="tk"><span>${esc(o.provider)}، ${esc(o.listing.title)}${o.listing.rating ? `، ★ ${o.listing.rating}` : ''}${o.note ? `<br><span class="small muted">${esc(o.note)}</span>` : ''}</span><b>${money(o.total, r.currency)} ${r.status === 'open' && o.status === 'pending' ? `<button type="button" class="btn sm" data-act="svAccept" data-id="${o.id}">اختر هذا العرض</button>` : o.status === 'accepted' ? '<span class="tag ok">المختار</span>' : ''}</b></div>`).join('')}` : r.status === 'open' ? '<p class="small muted">لم تصل عروض بعد. يصلك إشعار عند كل عرض.</p>' : '')
+    : r.status === 'open' && S.me ? `<form data-form="svOffer" data-id="${r.id}" class="row" style="margin-top:6px"><input name="total" type="number" min="0.01" step="0.01" required placeholder="سعرك للطلب كله (${r.currency})" style="width:190px" value="${r.my_offer ? r.my_offer.total / 100 : ''}"><input name="note" maxlength="300" placeholder="ما يشمله السعر" style="flex:1;min-width:140px" value="${esc(r.my_offer?.note ?? '')}"><button class="btn sm">${r.my_offer?.status === 'pending' ? 'عدّل عرضك' : 'أرسل عرض سعر'}</button>${r.my_offer?.status === 'pending' ? `<button type="button" class="btn sm ghost" data-act="svWithdraw" data-id="${r.my_offer.id}">اسحب عرضك</button>` : ''}</form>${r.offers_count ? `<p class="small muted">${r.offers_count} عرض حتى الآن.</p>` : ''}` : ''}
+  ${r.mine && r.status === 'open' ? `<button type="button" class="btn sm ghost" style="margin-top:6px" data-act="svReqCancel" data-id="${r.id}">ألغِ الطلب</button>` : ''}${can('admin') && r.status !== 'accepted' ? `<button type="button" class="btn sm danger" style="margin-top:6px" data-act="svReqDel" data-id="${r.id}">احذف</button>` : ''}</div>`;
 
 // ───────── «احجز بيعك» ─────────
 const STG_TONE = { new: 'warn', contacted: 'info', assessing: 'info', assessed: 'info', listed: 'ok', sold: 'ok', unsold: '', cancelled: 'bad' };
@@ -3114,6 +3132,8 @@ const FORMS = {
   calSub: (f) => run(() => api('POST', '/api/calendar/subscribe', { governorate: f.governorate.value, crops: [...f.querySelectorAll('[name=crop]:checked')].map((x) => x.value), alerts: f.alerts.checked }), 'حُفظ.'),
   calEntry: (f) => run(() => api('POST', `/api/calendar/entries${f.dataset.id ? `/${f.dataset.id}` : ''}`, { crop: f.crop.value, governorate: f.governorate.value || null, month_from: +f.month_from.value, month_to: +f.month_to.value, task: f.task.value, note: f.note.value, source: f.source.value }), 'حُفظ الموعد.'),
   calThr: (f) => run(() => api('POST', '/api/calendar/thresholds', { frost_c: f.frost_c.value, rain_mm: f.rain_mm.value, heat_c: f.heat_c.value }), 'حُفظت العتبات.'),
+  svReq: (f) => run(() => api('POST', '/api/services/requests', { kind: f.dataset.kind, subtype: f.subtype.value, governorate: f.governorate.value, village: f.village.value, place: f.place.value, start_date: dateMs(f.start.value), units: +f.units.value, rate_unit: f.rate_unit.value, budget: f.budget.value ? toMinor(f.budget.value) : null, currency: f.currency.value, note: f.note.value }), 'أُرسل طلبك لأصحاب الخدمة في محافظتك.'),
+  svOffer: (f) => run(() => api('POST', `/api/services/requests/${f.dataset.id}/offer`, { total: toMinor(f.total.value), note: f.note.value }), 'أُرسل عرضك للمزارع.'),
   bookNew: (f) => run(() => api('POST', '/api/bookings', { ...bookBody(f), seller_name: f.seller_name.value, phone: f.phone.value, ...(f.dataset.staff && f.seller_id.value ? { seller_id: +f.seller_id.value } : {}) }), 'أُرسل الحجز. سيتصل بك فريق البيزار.', () => route()),
   bookEdit: (f) => run(() => api('POST', `/api/bookings/${f.dataset.id}`, { ...bookBody(f), seller_name: f.seller_name.value, phone: f.phone.value, seller_id: f.seller_id.value ? +f.seller_id.value : null,
     status: f.status.value, assessor_id: f.assessor_id.value ? +f.assessor_id.value : null, sale_date: f.sale_date.value, cancel_reason: f.cancel_reason.value, staff_note: f.staff_note.value }), 'حُفظ الحجز.', () => route()),
@@ -3318,6 +3338,10 @@ const ACTS = {
   gdCancel: (id) => { const reason = prompt('سبب الإلغاء'); if (!reason) return; return run(() => api('POST', `/api/group/${id}/cancel`, { reason }), 'أُلغيت ورُدّ المال لكل مشارك.'); },
   gdDel: (id) => confirm('حذف الصفقة من السجل؟') && run(() => api('POST', `/api/group/${id}/delete`), 'حُذفت.'),
   calDel: (id) => confirm('حذف الموعد؟') && run(() => api('POST', `/api/calendar/entries/${id}/delete`), 'حُذف.'),
+  svAccept: (id) => confirm('تختار هذا العرض؟ يصير حجزًا تدفعه ليُثبَّت، وتُعتذر بقية العروض.') && run(() => api('POST', `/api/services/offers/${id}/accept`), 'اخترت العرض. ادفع من «حجوزاتي» لتثبيته.'),
+  svWithdraw: (id) => run(() => api('POST', `/api/services/offers/${id}/withdraw`), 'سُحب عرضك.'),
+  svReqCancel: (id) => confirm('تلغي الطلب؟') && run(() => api('POST', `/api/services/requests/${id}/cancel`), 'أُلغي الطلب.'),
+  svReqDel: (id) => confirm('حذف الطلب؟') && run(() => api('POST', `/api/services/requests/${id}/delete`), 'حُذف.'),
   bookCancel: (id) => confirm('تلغي هذا الحجز؟') && run(() => api('POST', `/api/bookings/${id}/cancel`), 'أُلغي الحجز.', () => route()),
   bookDel: (id) => confirm('حذف الحجز نهائيًا؟ العرض الذي نشأ منه، إن وُجد، يبقى.') && run(() => api('POST', `/api/bookings/${id}/delete`), 'حُذف الحجز.', () => route()),
   asDel: (id) => confirm('حذف المقيّم نهائيًا؟ حجوزاته التي لم تُقيَّم تعود إلى «تم الاتصال».') && run(() => api('POST', `/api/assessors/${id}/delete`), 'حُذف المقيّم.', () => route()),

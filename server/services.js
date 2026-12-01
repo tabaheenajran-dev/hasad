@@ -192,3 +192,94 @@ export function myBookings(db, user) {
     : all(db, 'SELECT id FROM svc_bookings WHERE client_id=? OR provider_id=? ORDER BY id DESC', user.id, user.id);
   return rows.map((r) => viewBooking(db, user, r.id));
 }
+
+// ───────── الطلب العكسي: المزارع يطلب حصادة أو جرارًا أو عاملًا أو بيطريًا، وأصحاب الخدمة يرسلون عروض أسعار ─────────
+export const RSTATUS = { open: 'مفتوح لعروض الأسعار', accepted: 'اختير عرض', cancelled: 'ملغى', expired: 'انتهى موعده' };
+const req = (db, id) => one(db, 'SELECT * FROM svc_requests WHERE id=?', id) ?? fail('NOT_FOUND', 'الطلب غير موجود', 404);
+export function postRequest(db, user, b, now) {
+  d.requireUser(user);
+  need(b.kind in KINDS && b.subtype in SUBTYPES[b.kind], 'INVALID', 'اختر ما تحتاجه.');
+  need(d.GOVERNORATES.includes(b.governorate), 'INVALID', 'اختر المحافظة.');
+  const units = +b.units, start = +b.start_date;
+  need(Number.isInteger(units) && units >= 1 && units <= 10_000 && b.rate_unit in UNITS, 'INVALID', 'اكتب المدة أو العدد ووحدته.');
+  need(Number.isInteger(start) && start >= now - DAY, 'INVALID', 'اختر موعد البدء.');
+  need(CURS.includes(b.currency), 'INVALID', 'اختر العملة.');
+  const budget = b.budget == null || b.budget === '' ? null : +b.budget;
+  need(budget === null || isMoney(budget), 'INVALID', 'السعر المقترح غير صحيح.');
+  need(one(db, "SELECT COUNT(*) n FROM svc_requests WHERE client_id=? AND status='open'", user.id).n < 10, 'LIMIT', 'عندك عشرة طلبات مفتوحة.');
+  const id = Number(run(db, 'INSERT INTO svc_requests (kind,subtype,client_id,governorate,village,place,start_date,units,rate_unit,budget,currency,note,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',
+    b.kind, b.subtype, user.id, b.governorate, txt(b.village, 80), txt(b.place, 120), start, units, b.rate_unit, budget, b.currency, txt(b.note, 300), now).lastInsertRowid);
+  // يُبلَّغ أصحاب الخدمة المعتمدون من التصنيف نفسه في المحافظة نفسها
+  for (const p of all(db, 'SELECT DISTINCT owner_id FROM svc_listings WHERE kind=? AND subtype=? AND governorate=? AND active=1 AND approved=1 AND owner_id<>?', b.kind, b.subtype, b.governorate, user.id))
+    d.notify(db, p.owner_id, `مطلوب ${SUBTYPES[b.kind][b.subtype]} في ${txt(b.village, 80) ?? b.governorate}`, `${units} × ${UNITS[b.rate_unit]} من ${new Date(start).toISOString().slice(0, 10)}. أرسل عرض سعرك.`, '#/services', now);
+  d.audit(db, user, 'svc.request', 'svc_request', id, null, now);
+  return viewRequest(db, user, id);
+}
+export function makeOffer(db, user, id, b, now) {
+  d.requireUser(user);
+  const r = req(db, id);
+  need(r.status === 'open' && r.start_date > now - DAY, 'CLOSED', 'الطلب مغلق.');
+  need(r.client_id !== user.id, 'INVALID', 'لا تعرض على طلبك.');
+  const l = one(db, 'SELECT * FROM svc_listings WHERE owner_id=? AND kind=? AND active=1 AND approved=1 ORDER BY (subtype=?) DESC, id LIMIT 1', user.id, r.kind, r.subtype);
+  need(l, 'NO_LISTING', r.kind === 'vet' ? 'يعرض السعر طبيب بيطري معتمد. سجّل خدمتك وانتظر اعتماد ترخيصك.' : 'اعرض خدمتك أولًا في هذا القسم، ثم أرسل عروض الأسعار.');
+  need(isMoney(b.total), 'INVALID', 'اكتب سعرك الإجمالي للطلب كله.');
+  const old = one(db, 'SELECT * FROM svc_offers WHERE request_id=? AND provider_id=?', id, user.id);
+  if (old) { need(old.status === 'pending' || old.status === 'withdrawn', 'BAD_STATE', 'عرضك مقرَّر.'); run(db, "UPDATE svc_offers SET total=?, note=?, status='pending', listing_id=? WHERE id=?", b.total, txt(b.note, 300), l.id, old.id); }
+  else run(db, 'INSERT INTO svc_offers (request_id,provider_id,listing_id,total,note,created_at) VALUES (?,?,?,?,?,?)', id, user.id, l.id, b.total, txt(b.note, 300), now);
+  d.notify(db, r.client_id, `عرض سعر على طلبك ${id}`, `${one(db, 'SELECT name FROM users WHERE id=?', user.id).name}: ${d.moneyText(db, b.total, r.currency)}.`, '#/services', now);
+  return viewRequest(db, user, id);
+}
+export function withdrawOffer(db, user, offerId, now) {
+  const o = one(db, 'SELECT * FROM svc_offers WHERE id=?', offerId) ?? fail('NOT_FOUND', 'العرض غير موجود', 404);
+  need(user && o.provider_id === user.id, 'FORBIDDEN', 'ليس عرضك.', 403);
+  need(o.status === 'pending', 'BAD_STATE', 'العرض مقرَّر.');
+  run(db, "UPDATE svc_offers SET status='withdrawn' WHERE id=?", offerId);
+  return viewRequest(db, user, o.request_id);
+}
+// المزارع يختار عرضًا: يصير حجزًا مقبولًا ينتظر الدفع، وتُرفض بقية العروض
+export function acceptOffer(db, user, offerId, now) {
+  d.requireUser(user);
+  return tx(db, () => {
+    const o = one(db, 'SELECT * FROM svc_offers WHERE id=?', offerId) ?? fail('NOT_FOUND', 'العرض غير موجود', 404), r = req(db, o.request_id);
+    need(r.client_id === user.id, 'FORBIDDEN', 'ليس طلبك.', 403);
+    need(r.status === 'open' && o.status === 'pending', 'BAD_STATE', 'الطلب أو العرض مغلق.');
+    const l = listing(db, o.listing_id);
+    const bid = Number(run(db, "INSERT INTO svc_bookings (listing_id,client_id,provider_id,start_date,units,total,currency,place,note,status,fee_bps,created_at) VALUES (?,?,?,?,?,?,?,?,?,'accepted',?,?)",
+      l.id, user.id, o.provider_id, r.start_date, r.units, o.total, r.currency, txt([r.village, r.place].filter(Boolean).join('، '), 120), r.note, feeBps(db, r.kind), now).lastInsertRowid);
+    run(db, "UPDATE svc_offers SET status=CASE WHEN id=? THEN 'accepted' ELSE 'declined' END WHERE request_id=? AND status='pending'", offerId, r.id);
+    run(db, "UPDATE svc_requests SET status='accepted', booking_id=? WHERE id=?", bid, r.id);
+    d.notify(db, o.provider_id, `اختير عرضك على الطلب ${r.id}`, 'ينتظر دفع المزارع، ثم يصلك إشعار.', '#/services', now);
+    for (const x of all(db, "SELECT provider_id FROM svc_offers WHERE request_id=? AND status='declined'", r.id)) d.notify(db, x.provider_id, `اختار المزارع عرضًا آخر للطلب ${r.id}`, 'شكرًا لعرضك.', '#/services', now);
+    return viewBooking(db, user, bid);
+  });
+}
+export function cancelRequest(db, user, id, now) {
+  const r = req(db, id);
+  need(user && (r.client_id === user.id || isAdmin(user)), 'FORBIDDEN', 'لصاحب الطلب أو المدير.', 403);
+  need(r.status === 'open', 'BAD_STATE', 'الطلب مغلق.');
+  run(db, "UPDATE svc_requests SET status='cancelled' WHERE id=?", id);
+  run(db, "UPDATE svc_offers SET status='declined' WHERE request_id=? AND status='pending'", id);
+  return viewRequest(db, user, id);
+}
+export function deleteRequest(db, actor, id, now) {
+  d.requireRole(actor, 'admin');
+  const r = req(db, id);
+  need(r.status !== 'accepted', 'BAD_STATE', 'نشأ منه حجز. أدِر الحجز من مكانه.');
+  run(db, 'DELETE FROM svc_offers WHERE request_id=?', id); run(db, 'DELETE FROM svc_requests WHERE id=?', id);
+  d.audit(db, actor, 'svc.request.delete', 'svc_request', id, null, now);
+  return { ok: true };
+}
+export function expireRequests(db, now) { run(db, "UPDATE svc_requests SET status='expired' WHERE status='open' AND start_date < ?", now - DAY); }
+function viewRequest(db, user, id) {
+  const r = req(db, id), own = !!user && (r.client_id === user.id || isManage(user));
+  const offers = all(db, 'SELECT o.*, u.name provider FROM svc_offers o JOIN users u ON u.id=o.provider_id WHERE request_id=? ORDER BY o.total', id).map((o) => ({ ...o, listing: viewListing(db, o.listing_id) }));
+  return { ...r, kind_label: KINDS[r.kind], subtype_label: SUBTYPES[r.kind][r.subtype], unit_label: UNITS[r.rate_unit], status_label: RSTATUS[r.status], client: one(db, 'SELECT name FROM users WHERE id=?', r.client_id)?.name,
+    mine: !!user && r.client_id === user.id, offers: own ? offers.filter((o) => o.status !== 'withdrawn') : [], my_offer: user ? offers.find((o) => o.provider_id === user.id) ?? null : null, offers_count: offers.filter((o) => o.status === 'pending').length };
+}
+// الطلبات: المزارع يرى طلباته، وصاحب الخدمة يرى الطلبات المفتوحة في قسمه، والإدارة ترى الكل
+export function listRequests(db, user, kind) {
+  const mine = user ? all(db, 'SELECT id FROM svc_requests WHERE client_id=? ORDER BY id DESC LIMIT 100', user.id) : [];
+  const open = all(db, `SELECT id FROM svc_requests WHERE status='open' ${kind ? 'AND kind=?' : ''} ORDER BY start_date LIMIT 200`, ...(kind ? [kind] : []));
+  const seen = new Set();
+  return [...mine, ...open].filter((x) => !seen.has(x.id) && seen.add(x.id)).map((x) => viewRequest(db, user, x.id));
+}

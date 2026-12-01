@@ -72,4 +72,12 @@ CREATE TABLE IF NOT EXISTS cal_entries (id INTEGER PRIMARY KEY, crop TEXT NOT NU
 CREATE TABLE IF NOT EXISTS cal_subs (user_id INTEGER PRIMARY KEY REFERENCES users(id), governorate TEXT NOT NULL, crops TEXT NOT NULL DEFAULT '[]', alerts INTEGER NOT NULL DEFAULT 1, updated_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS cal_weather (governorate TEXT PRIMARY KEY, data TEXT NOT NULL, fetched_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS cal_alerted (governorate TEXT NOT NULL, day TEXT NOT NULL, kind TEXT NOT NULL, PRIMARY KEY (governorate, day, kind));
+
+-- طلبات المعدات والعمالة والبيطري من المزارع، وعروض الأسعار عليها
+CREATE TABLE IF NOT EXISTS svc_requests (id INTEGER PRIMARY KEY, kind TEXT NOT NULL, subtype TEXT NOT NULL, client_id INTEGER NOT NULL REFERENCES users(id),
+  governorate TEXT NOT NULL, village TEXT, place TEXT, start_date INTEGER NOT NULL, units INTEGER NOT NULL, rate_unit TEXT NOT NULL, budget INTEGER, currency TEXT NOT NULL, note TEXT,
+  status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','accepted','cancelled','expired')), booking_id INTEGER, created_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS svc_offers (id INTEGER PRIMARY KEY, request_id INTEGER NOT NULL REFERENCES svc_requests(id), provider_id INTEGER NOT NULL, listing_id INTEGER NOT NULL,
+  total INTEGER NOT NULL CHECK (total > 0), note TEXT, status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','accepted','declined','withdrawn')), created_at INTEGER NOT NULL,
+  UNIQUE (request_id, provider_id));
 `;

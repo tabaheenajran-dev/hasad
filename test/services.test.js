@@ -56,3 +56,24 @@ test('البيطري لا يظهر قبل اعتماد ترخيصه، والتأ
   code(() => SV.deleteListing(s.db, s.farmer, l.id, T0), 'FORBIDDEN');
   SV.deleteListing(s.db, s.admin, l.id, T0);
 });
+test('طلب حصادة: المزارع يطلب، يُبلَّغ أصحاب الحصادات في محافظته، يرسلون عروضًا، يختار واحدًا فيصير حجزًا', () => {
+  const s = setup();
+  const ins = s.db.prepare('INSERT INTO users (id,name,role) VALUES (?,?,?)'); ins.run(16, 'صاحب حصادة ثانٍ', 'user');
+  const other = s.db.prepare('SELECT * FROM users WHERE id=16').get();
+  SV.saveListing(s.db, s.owner, null, { ...TRACTOR, subtype: 'harvester', title: 'حصادة جون دير' }, T0);
+  SV.saveListing(s.db, other, null, { ...TRACTOR, subtype: 'harvester', title: 'حصادة كلاس' }, T0);
+  const r = SV.postRequest(s.db, s.farmer, { kind: 'equipment', subtype: 'harvester', governorate: 'حلب', village: 'منبج', start_date: T0 + 10 * DAY, units: 2, rate_unit: 'day', currency: 'USD', note: '40 دونم قمح' }, T0);
+  assert.equal(s.db.prepare("SELECT COUNT(*) n FROM notifications WHERE title LIKE 'مطلوب حصادة%'").get().n, 2);
+  code(() => SV.makeOffer(s.db, s.vet, r.id, { total: 100_00 }, T0), 'NO_LISTING');
+  SV.makeOffer(s.db, s.owner, r.id, { total: 220_00 }, T0);
+  const o2 = SV.makeOffer(s.db, other, r.id, { total: 190_00, note: 'مع السائق والمازوت' }, T0).my_offer;
+  const seen = SV.listRequests(s.db, s.farmer).find((x) => x.id === r.id);
+  assert.equal(seen.offers.length, 2); assert.equal(seen.offers[0].total, 190_00);
+  assert.equal(SV.listRequests(s.db, s.owner).find((x) => x.id === r.id).offers.length, 0); // لا يرى عروض غيره
+  code(() => SV.acceptOffer(s.db, s.owner, o2.id, T0), 'FORBIDDEN');
+  const bk = SV.acceptOffer(s.db, s.farmer, o2.id, T0);
+  assert.equal(bk.status, 'accepted'); assert.equal(bk.total, 190_00); assert.equal(bk.provider_id, 16);
+  SV.payBooking(s.db, s.farmer, bk.id, T0);
+  assert.equal(SV.listRequests(s.db, s.farmer).find((x) => x.id === r.id).status, 'accepted');
+  code(() => SV.makeOffer(s.db, s.owner, r.id, { total: 1 }, T0), 'CLOSED');
+});

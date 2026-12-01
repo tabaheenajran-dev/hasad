@@ -68,6 +68,7 @@ export function createApp(db, { clock = () => Date.now(), uploads = process.env.
     SAC.remindDue(db, now); // تذكير أقساط الأضاحي
     HB.remindDue(db, now);  // مواعيد اللقاحات في دفتر المربّي
     SV.autoComplete(db, now); // تأكيد الخدمات المنجزة بعد 48 ساعة
+    SV.expireRequests(db, now);
     GD.closeDue(db, now);     // تثبيت الشراء الجماعي أو رد المال عند الموعد
     CR.runCredit(db, now);       // الأجل الذي حلّ موعده: يوقف الشراء بالأجل ويُبلَّغ الكفيل، بلا غرامة      // ثمن ما سُلِّم ومرّت مهلة اعتراضه يُحوَّل للبائع
   }
@@ -426,12 +427,18 @@ export function createApp(db, { clock = () => Date.now(), uploads = process.env.
     ['POST', /^\/api\/herd\/events\/(\d+)\/delete$/, ({ user, m, now }) => HB.deleteEvent(db, user, +m[1], now)],
     // ٤) المعدات، ٥) العمالة، ٦) البيطري
     ['GET', /^\/api\/services$/, ({ user, url }) => ({ listings: SV.listListings(db, user, { kind: url.searchParams.get('kind') || undefined, governorate: url.searchParams.get('gov') || undefined }),
-      bookings: user ? SV.myBookings(db, user) : [], kinds: SV.KINDS, subtypes: SV.SUBTYPES, units: SV.UNITS, governorates: d.GOVERNORATES, fees: Object.fromEntries(Object.keys(SV.KINDS).map((k) => [k, SV.feeBps(db, k)])) })],
+      bookings: user ? SV.myBookings(db, user) : [], requests: SV.listRequests(db, user, url.searchParams.get('kind') || undefined), kinds: SV.KINDS, subtypes: SV.SUBTYPES, units: SV.UNITS, governorates: d.GOVERNORATES, fees: Object.fromEntries(Object.keys(SV.KINDS).map((k) => [k, SV.feeBps(db, k)])) })],
     ['POST', /^\/api\/services\/fees$/, ({ user, b, now }) => SV.setFees(db, user, b, now)],
     ['POST', /^\/api\/services\/listings$/, ({ user, b, now }) => SV.saveListing(db, user, null, b, now)],
     ['POST', /^\/api\/services\/listings\/(\d+)$/, ({ user, m, b, now }) => SV.saveListing(db, user, +m[1], b, now)],
     ['POST', /^\/api\/services\/listings\/(\d+)\/approve$/, ({ user, m, b, now }) => SV.approveListing(db, user, +m[1], !!b.ok, now)],
     ['POST', /^\/api\/services\/listings\/(\d+)\/delete$/, ({ user, m, now }) => SV.deleteListing(db, user, +m[1], now)],
+    ['POST', /^\/api\/services\/requests$/, ({ user, b, now }) => SV.postRequest(db, user, b, now)],
+    ['POST', /^\/api\/services\/requests\/(\d+)\/offer$/, ({ user, m, b, now }) => SV.makeOffer(db, user, +m[1], b, now)],
+    ['POST', /^\/api\/services\/requests\/(\d+)\/cancel$/, ({ user, m, now }) => SV.cancelRequest(db, user, +m[1], now)],
+    ['POST', /^\/api\/services\/requests\/(\d+)\/delete$/, ({ user, m, now }) => SV.deleteRequest(db, user, +m[1], now)],
+    ['POST', /^\/api\/services\/offers\/(\d+)\/accept$/, ({ user, m, now }) => SV.acceptOffer(db, user, +m[1], now)],
+    ['POST', /^\/api\/services\/offers\/(\d+)\/withdraw$/, ({ user, m, now }) => SV.withdrawOffer(db, user, +m[1], now)],
     ['POST', /^\/api\/services\/book$/, ({ user, b, now }) => SV.requestBooking(db, user, b, now)],
     ['POST', /^\/api\/services\/bookings\/(\d+)\/(accept|reject)$/, ({ user, m, now }) => SV.respond(db, user, +m[1], m[2] === 'accept', now)],
     ['POST', /^\/api\/services\/bookings\/(\d+)\/pay$/, ({ user, m, now }) => SV.payBooking(db, user, +m[1], now)],
