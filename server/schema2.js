@@ -21,4 +21,20 @@ CREATE TABLE IF NOT EXISTS sac_orders (id INTEGER PRIMARY KEY, program_id INTEGE
 CREATE TABLE IF NOT EXISTS sac_payments (id INTEGER PRIMARY KEY, order_id INTEGER NOT NULL REFERENCES sac_orders(id), amount INTEGER NOT NULL, at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS sac_updates (id INTEGER PRIMARY KEY, order_id INTEGER NOT NULL REFERENCES sac_orders(id), weight_g INTEGER, note TEXT, by_id INTEGER, at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS sac_reminders (order_id INTEGER NOT NULL, due INTEGER NOT NULL, PRIMARY KEY (order_id, due));
+
+-- ٢) إيصالات المستودع، و٩) مختبر الحبوب، و١٠) الميزان العام
+CREATE TABLE IF NOT EXISTS wr_receipts (id INTEGER PRIMARY KEY, code TEXT NOT NULL UNIQUE, center_id INTEGER NOT NULL, owner_id INTEGER NOT NULL REFERENCES users(id),
+  commodity TEXT NOT NULL, commodity_note TEXT, grade TEXT, lab_id INTEGER, qty_kg INTEGER NOT NULL CHECK (qty_kg > 0),
+  status TEXT NOT NULL DEFAULT 'stored' CHECK (status IN ('stored','listed','pledged','withdrawn','cancelled')),
+  price INTEGER, currency TEXT, fee_from INTEGER NOT NULL, created_at INTEGER NOT NULL, by_id INTEGER, closed_at INTEGER, note TEXT);
+CREATE TABLE IF NOT EXISTS wr_events (id INTEGER PRIMARY KEY, receipt_id INTEGER NOT NULL, kind TEXT NOT NULL, from_id INTEGER, to_id INTEGER,
+  amount INTEGER, fee INTEGER, storage INTEGER, currency TEXT, note TEXT, by_id INTEGER, at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS wr_pledges (id INTEGER PRIMARY KEY, receipt_id INTEGER NOT NULL, owner_id INTEGER NOT NULL, amount INTEGER NOT NULL, currency TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'requested' CHECK (status IN ('requested','active','rejected','repaid')), note TEXT, requested_at INTEGER NOT NULL, decided_at INTEGER, repaid_at INTEGER);
+CREATE TABLE IF NOT EXISTS lab_tests (id INTEGER PRIMARY KEY, code TEXT NOT NULL UNIQUE, center_id INTEGER NOT NULL, customer_id INTEGER, customer_name TEXT NOT NULL,
+  commodity TEXT NOT NULL, sample_note TEXT, moisture INTEGER, impurities INTEGER, broken INTEGER, hectoliter INTEGER, protein INTEGER, grade TEXT, result_note TEXT,
+  fee INTEGER NOT NULL DEFAULT 0, currency TEXT, paid TEXT NOT NULL DEFAULT 'none' CHECK (paid IN ('none','wallet','cash')), by_id INTEGER, at INTEGER NOT NULL, void INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS scale_tickets (id INTEGER PRIMARY KEY, code TEXT NOT NULL UNIQUE, center_id INTEGER NOT NULL, customer_id INTEGER, customer_name TEXT NOT NULL,
+  plate TEXT, load TEXT, gross_kg INTEGER NOT NULL, tare_kg INTEGER NOT NULL, net_kg INTEGER NOT NULL,
+  fee INTEGER NOT NULL DEFAULT 0, currency TEXT, paid TEXT NOT NULL DEFAULT 'none' CHECK (paid IN ('none','wallet','cash')), by_id INTEGER, at INTEGER NOT NULL, void INTEGER NOT NULL DEFAULT 0);
 `;

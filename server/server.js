@@ -17,6 +17,7 @@ import { feedMix } from './feedmix.js';
 import * as SL from './salam.js';
 import * as BK from './bookings.js';
 import * as SAC from './sacrifice.js';
+import * as WR from './warehouse.js';
 import { xfileSlot, addXFile, listXFiles, xfileForServe, removeXFile } from './xfiles.js';
 import * as CR from './credit.js';
 import { OPPX_SCHEMA, listExtras, pageExtras, addStrategy, removeStrategy } from './oppx.js';
@@ -389,6 +390,25 @@ export function createApp(db, { clock = () => Date.now(), uploads = process.env.
     ['POST', /^\/api\/sacrifice\/orders\/(\d+)\/distributed$/, ({ user, m, b, now }) => SAC.markDistributed(db, user, +m[1], b.note, now)],
     ['POST', /^\/api\/sacrifice\/orders\/(\d+)\/edit$/, ({ user, m, b, now }) => SAC.editOrder(db, user, +m[1], b, now)],
     ['POST', /^\/api\/sacrifice\/orders\/(\d+)\/delete$/, ({ user, m, now }) => SAC.deleteOrder(db, user, +m[1], now)],
+    // ٢) إيصالات المستودع، و٩) المختبر، و١٠) الميزان
+    ['GET', /^\/api\/warehouse$/, ({ user, now }) => ({ market: WR.market(db, user, now), mine: user ? WR.listReceipts(db, user, now) : [], docs: user ? WR.myDocs(db, user) : { labs: [], tickets: [] },
+      settings: WR.getSettings(db), commodities: WR.COMMODITIES, pledges: user && ['admin', 'accountant'].includes(user.role) ? WR.pledges(db, user) : [] })],
+    ['POST', /^\/api\/warehouse\/settings$/, ({ user, b, now }) => WR.setSettings(db, user, b, now)],
+    ['POST', /^\/api\/warehouse\/receipts$/, ({ user, b, now }) => WR.issueReceipt(db, user, b, now)],
+    ['GET', /^\/api\/warehouse\/receipts\/(\d+)$/, ({ user, m, now }) => WR.getReceipt(db, user, +m[1], now)],
+    ['POST', /^\/api\/warehouse\/receipts\/(\d+)\/list$/, ({ user, m, b, now }) => WR.listForSale(db, user, +m[1], b, now)],
+    ['POST', /^\/api\/warehouse\/receipts\/(\d+)\/unlist$/, ({ user, m, now }) => WR.unlist(db, user, +m[1], now)],
+    ['POST', /^\/api\/warehouse\/receipts\/(\d+)\/buy$/, ({ user, m, now }) => WR.buy(db, user, +m[1], now)],
+    ['POST', /^\/api\/warehouse\/receipts\/(\d+)\/withdraw$/, ({ user, m, b, now }) => WR.withdraw(db, user, +m[1], b.currency, now)],
+    ['POST', /^\/api\/warehouse\/receipts\/(\d+)\/pledge$/, ({ user, m, b, now }) => WR.requestPledge(db, user, +m[1], b, now)],
+    ['POST', /^\/api\/warehouse\/receipts\/(\d+)\/edit$/, ({ user, m, b, now }) => WR.editReceipt(db, user, +m[1], b, now)],
+    ['POST', /^\/api\/warehouse\/receipts\/(\d+)\/cancel$/, ({ user, m, b, now }) => WR.cancelReceipt(db, user, +m[1], b.reason, now)],
+    ['POST', /^\/api\/warehouse\/pledges\/(\d+)\/decide$/, ({ user, m, b, now }) => WR.decidePledge(db, user, +m[1], b, now)],
+    ['POST', /^\/api\/warehouse\/pledges\/(\d+)\/repay$/, ({ user, m, now }) => WR.repayPledge(db, user, +m[1], now)],
+    ['POST', /^\/api\/warehouse\/lab$/, ({ user, b, now }) => WR.addLabTest(db, user, b, now)],
+    ['POST', /^\/api\/warehouse\/scale$/, ({ user, b, now }) => WR.addScaleTicket(db, user, b, now)],
+    ['POST', /^\/api\/warehouse\/(lab|scale)\/(\d+)\/void$/, ({ user, m, now }) => WR.voidDoc(db, user, m[1], +m[2], now)],
+    ['GET', /^\/api\/verify\/([A-Za-z0-9-]+)$/, ({ m, now }) => WR.verify(db, m[1], now)],
     ['GET', /^\/api\/bookings$/, ({ user }) => BK.listBookings(db, user)],
     ['POST', /^\/api\/bookings$/, ({ user, b, now }) => BK.createBooking(db, user, b, now)],
     ['GET', /^\/api\/bookings\/(\d+)$/, ({ user, m }) => BK.getBooking(db, user, +m[1])],
