@@ -1113,3 +1113,9 @@ body.auth .wrap{min-height:0;background:none}
 
 .chatmsg{padding:5px 0;border-bottom:1px solid var(--line);font-size:14px;line-height:1.6}.chatmsg b.stf{color:#1f6b52}.chatmsg.hid{opacity:.4;text-decoration:line-through}
 .linkbtn{background:none;border:0;color:#a33;font-size:12px;cursor:pointer;padding:0 2px;text-decoration:underline}
+
+/* الخبير الذكي */
+.exmsg{padding:8px 12px;border-radius:12px;margin:6px 0;max-width:88%;line-height:1.7;white-space:normal}
+.exmsg.ai{background:#fff;border:1px solid var(--line)}
+.exmsg.me{background:#e8f2e6;margin-inline-start:auto}
+.linkbtn.on{font-weight:700;text-decoration:underline}

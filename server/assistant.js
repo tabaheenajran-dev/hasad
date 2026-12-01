@@ -155,7 +155,7 @@ function systemPrompt(db, user, demo) {
 - الحساب: «سجّل حسابًا» برقم الجوال ونوع الحساب (تاجر علف، تاجر حبوب، تاجر أغنام، مربّي، جزار، مشتري). «حسابي» (#/account) فيه العروض والطلبات، و«أوامري» (#/mine)، والإشعارات (#/notifications) ومنها تحديد منطقتك.`;
 }
 
-async function callClaude(cfg, body, fetchImpl) {
+export async function callClaude(cfg, body, fetchImpl) {
   const r = await fetchImpl(API, {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-api-key': cfg.key, 'anthropic-version': '2023-06-01' },

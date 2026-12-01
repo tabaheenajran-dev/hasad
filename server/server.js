@@ -23,6 +23,7 @@ import * as SV from './services.js';
 import * as GD from './groupdeals.js';
 import * as EX from './extras.js';
 import * as PH from './pharmacy.js';
+import * as AIX from './experts.js';
 import * as LP from './livepush.js';
 import { xfileSlot, addXFile, listXFiles, xfileForServe, removeXFile } from './xfiles.js';
 import * as CR from './credit.js';
@@ -50,7 +51,7 @@ const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(ROOT, '..', 'public');
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.json': 'application/json', '.ttf': 'font/ttf', '.woff2': 'font/woff2', '.webp': 'image/webp', '.png': 'image/png', '.webmanifest': 'application/manifest+json; charset=utf-8' };
 
-export function createApp(db, { clock = () => Date.now(), uploads = process.env.HASAD_UPLOADS || path.join(ROOT, '..', 'uploads'), codes = makeCodeSender(), mailer = makeMailer(), assistant = assistantConfig(), aiFetch = (...a) => fetch(...a), tts = makeTTS() } = {}) {
+export function createApp(db, { clock = () => Date.now(), uploads = process.env.HASAD_UPLOADS || path.join(ROOT, '..', 'uploads'), codes = makeCodeSender(), mailer = makeMailer(), assistant = assistantConfig(), expertCfg = AIX.expertConfig(), aiFetch = (...a) => fetch(...a), tts = makeTTS() } = {}) {
   db.exec(ASSISTANT_SCHEMA); db.exec(SOON_SCHEMA); db.exec(PROOF_SCHEMA); db.exec(CERT_SCHEMA); db.exec(OPPX_SCHEMA);
   // عنوان الزائر: من Caddy أمام التطبيق، وإلا من الاتصال نفسه
   const clientIp = (req) => String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket.remoteAddress || '';
@@ -91,9 +92,9 @@ export function createApp(db, { clock = () => Date.now(), uploads = process.env.
     if (sc === 'app') return userU();
     return staffU() ?? userU(); // روابط الملفات والصور لا ترسل ترويسة
   }
-  async function body(req) {
+  async function body(req, max = 64_000) {
     const chunks = []; let size = 0;
-    for await (const c of req) { size += c.length; if (size > 64_000) throw new d.AppError('TOO_LARGE', 'الطلب كبير', 413); chunks.push(c); }
+    for await (const c of req) { size += c.length; if (size > max) throw new d.AppError('TOO_LARGE', 'الطلب كبير', 413); chunks.push(c); }
     const raw = Buffer.concat(chunks).toString('utf8'); // فك الترميز بعد التجميع: لا يُكسر حرف عربي بين قطعتين
     if (!raw) return {};
     let v;
@@ -487,6 +488,12 @@ export function createApp(db, { clock = () => Date.now(), uploads = process.env.
     ['POST', /^\/api\/calendar\/entries\/(\d+)$/, ({ user, m, b, now }) => EX.saveEntry(db, user, +m[1], b, now)],
     ['POST', /^\/api\/calendar\/entries\/(\d+)\/delete$/, ({ user, m, now }) => EX.deleteEntry(db, user, +m[1], now)],
     // الصيدليات البيطرية والزراعية
+    ['GET', /^\/api\/experts$/, ({ user, now }) => ({ experts: AIX.EXPERTS, ready: !!expertCfg.key && AIX.enabled(db), on: AIX.enabled(db), stats: ["admin","ops"].includes(user?.role) ? AIX.stats(db, user, now) : null })],
+    ['POST', /^\/api\/experts\/toggle$/, ({ user, b, now }) => AIX.setEnabled(db, user, !!b.on, now)],
+    ['GET', /^\/api\/experts\/(vet|agri)\/convs$/, ({ user, m }) => AIX.conversations(db, user, m[1])],
+    ['GET', /^\/api\/experts\/conv\/([A-Za-z0-9-]{8,64})$/, ({ user, m }) => AIX.conversation(db, user, m[1])],
+    ['POST', /^\/api\/experts\/(vet|agri)\/ask$/, ({ user, m, b, now }) => AIX.ask(db, { user, expert: m[1], conv: b.conv, text: b.text, image: b.image, now, cfg: expertCfg, fetchImpl: aiFetch })],
+    ['POST', /^\/api\/experts\/rate\/(\d+)$/, ({ user, m, b }) => AIX.rate(db, user, +m[1], +b.stars)],
     ['GET', /^\/api\/pharmacy$/, ({ user, url }) => ({ stores: PH.listStores(db, user, { kind: url.searchParams.get('kind') || undefined, governorate: url.searchParams.get('gov') || undefined }),
       orders: user ? PH.myOrders(db, user) : [], kinds: PH.KINDS, categories: PH.CATEGORIES, governorates: d.GOVERNORATES, fee_bps: PH.feeBps(db) })],
     ['POST', /^\/api\/pharmacy\/fee$/, ({ user, b, now }) => PH.setFee(db, user, b.bps, now)],
@@ -706,7 +713,7 @@ export function createApp(db, { clock = () => Date.now(), uploads = process.env.
           const m = re.exec(url.pathname);
           if (!m || method !== req.method) continue;
           const user = currentUser(req);
-          const b = req.method === 'POST' ? await body(req) : {};
+          const b = req.method === 'POST' ? await body(req, url.pathname.startsWith('/api/experts/') ? 3_000_000 : 64_000) : {};
           const data = await handler({ req, res, url, m, b, user, now });
           res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
           return res.end(JSON.stringify({ ok: true, now, data: data ?? null }));

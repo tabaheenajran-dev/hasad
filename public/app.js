@@ -139,11 +139,11 @@ phone.addEventListener('change', () => { if ((location.hash || '') === '#/admin'
 const NAV = PANEL ? [
   ['التشغيل', [['#/admin', 'الإدارة والتسويات', 'shield'], ['#/ops', 'أكمل الشحنة', 'board'], ['#/supply', 'توريد المنصة', 'truck'], ['#/make', 'التصنيع والتعبئة', 'factory'], ['#/support', 'خدمة العملاء', 'slip']]],
   ['السوق والتمويل', [['#/auctions', 'العروض والاعتماد', 'gavel'], ['#/livestock', 'المواشي', 'sheep'], ['#/opps', 'فرص الحصص', 'shares'], ['#/farm', 'تمويل الموسم', 'leaf'], ['#/credit', 'الشراء بالأجل', 'slip'], ['#/feed', 'مراكز العلف والحبوب', 'feed'], ['#/requests', 'طلبات الشراء', 'slip'], ['#/prices', 'نشرة الأسعار', 'chart']]],
-  ['الأقسام الجديدة', [['#/sacrifice', 'أضحيتك من البيزار', 'sheep'], ['#/book', 'احجز بيعك', 'board'], ['#/warehouse', 'إيصال المستودع', 'feed'], ['#/herd', 'دفتر المربّي', 'slip'], ['#/services', 'المعدات والعمالة', 'truck'], ['#/pharmacy', 'الصيدليات البيطرية والزراعية', 'pharm'], ['#/group', 'الشراء الجماعي والحملات', 'feed'], ['#/live', 'بث مباشر', 'gavel'], ['#/byproducts', 'المنتجات الجانبية', 'board'], ['#/calendar', 'تقويم المزارع', 'leaf']]],
+  ['الأقسام الجديدة', [['#/sacrifice', 'أضحيتك من البيزار', 'sheep'], ['#/book', 'احجز بيعك', 'board'], ['#/warehouse', 'إيصال المستودع', 'feed'], ['#/herd', 'دفتر المربّي', 'slip'], ['#/services', 'المعدات والعمالة', 'truck'], ['#/experts', 'الطبيب والمهندس الذكي', 'vet'], ['#/pharmacy', 'الصيدليات البيطرية والزراعية', 'pharm'], ['#/group', 'الشراء الجماعي والحملات', 'feed'], ['#/live', 'بث مباشر', 'gavel'], ['#/byproducts', 'المنتجات الجانبية', 'board'], ['#/calendar', 'تقويم المزارع', 'leaf']]],
   ['النماذج', [['#/notary', 'توثيق العقود لدى الكاتب بالعدل', 'slip'], ['#/print/vet', 'نموذج الشهادة البيطرية', 'slip'], ['#/verify', 'التحقق من شهادة أو عقد', 'shield']]],
 ] : [
   ['السوق', [['#/', 'الرئيسية', 'home'], ['#/auctions', 'السوق والمزادات', 'gavel'], ['#/livestock', 'المواشي', 'sheep'], ['#/oil', 'زيت الزيتون', 'oil'], ['#/opps', 'فرص الحصص', 'shares'], ['#/mine', 'حصصي', 'slip'], ['#/record', 'سجل الأداء', 'chart'], ['#/requests', 'طلبات الشراء', 'slip'], ['#/urgent', 'بيع مستعجل', 'truck'], ['#/feed', 'مراكز العلف والحبوب', 'feed'], ['#/feed/mix', 'حاسبة خلطة العلف', 'feed'], ['#/credit', 'الشراء بالأجل', 'slip'], ['#/farm', 'تمويل الموسم', 'leaf'], ['#/prices', 'نشرة الأسعار', 'chart']]],
-  ['خدمات المزارع والمربّي', [['#/sacrifice', 'أضحيتك من البيزار', 'sheep'], ['#/book', 'احجز بيعك', 'board'], ['#/warehouse', 'إيصال المستودع', 'feed'], ['#/herd', 'دفتر المربّي', 'slip'], ['#/services', 'المعدات والعمالة', 'truck'], ['#/pharmacy', 'الصيدليات البيطرية والزراعية', 'pharm'], ['#/group', 'الشراء الجماعي والحملات', 'feed'], ['#/live', 'بث مباشر', 'gavel'], ['#/byproducts', 'المنتجات الجانبية', 'board'], ['#/calendar', 'تقويم المزارع', 'leaf']]],
+  ['خدمات المزارع والمربّي', [['#/sacrifice', 'أضحيتك من البيزار', 'sheep'], ['#/book', 'احجز بيعك', 'board'], ['#/warehouse', 'إيصال المستودع', 'feed'], ['#/herd', 'دفتر المربّي', 'slip'], ['#/services', 'المعدات والعمالة', 'truck'], ['#/experts', 'الطبيب والمهندس الذكي', 'vet'], ['#/pharmacy', 'الصيدليات البيطرية والزراعية', 'pharm'], ['#/group', 'الشراء الجماعي والحملات', 'feed'], ['#/live', 'بث مباشر', 'gavel'], ['#/byproducts', 'المنتجات الجانبية', 'board'], ['#/calendar', 'تقويم المزارع', 'leaf']]],
   ['قريبًا', [['#/veg', 'سوق الخضار', 'leaf'], ['#/fruits', 'سوق الفواكه والثمار', 'fruit'], ['#/export', 'التصدير', 'ship']]],
   ['عن التطبيق', [['#/scenario', 'كيف يعمل التطبيق', 'route']]],
 ];
@@ -1168,6 +1168,41 @@ async function chatPoll() {
 }
 setInterval(chatPoll, 3000);
 new MutationObserver(() => { const b = $('#chatBox'); if (b && !b.dataset.ready) chatPoll(); }).observe(document.body, { childList: true, subtree: true });
+
+// ───────── الطبيب البيطري والمهندس الزراعي الذكي ─────────
+const exMd = (t) => esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/^#{1,4} (.+)$/gm, '<b>$1</b>').replace(/^[-•] (.+)$/gm, '• $1').replace(/\n/g, '<br>');
+const EXI = { vet: 'vet', agri: 'leaf' };
+const exNewConv = () => `c-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+const exLine = (m) => `<div class="exmsg ${m.role === 'user' ? 'me' : 'ai'}">${m.role === 'user' ? `${m.has_image ? '<span class="small muted">📷 صورة مرفقة</span><br>' : ''}${esc(m.content)}` : `${exMd(m.content)}${m.id ? `<div class="small muted" style="margin-top:6px">هل أفادك؟ <button type="button" class="linkbtn${m.rating === 1 ? ' on' : ''}" data-act="exRate" data-id="${m.id}:1">نعم</button> · <button type="button" class="linkbtn${m.rating === -1 ? ' on' : ''}" data-act="exRate" data-id="${m.id}:-1">لا</button></div>` : ''}`}</div>`;
+V.experts = async () => {
+  const k = S.exKind || (['agri_pharmacy'].includes(S.me?.account_type) ? 'agri' : 'vet');
+  const R = await api('GET', '/api/experts');
+  if (!S.exConv?.[k]) S.exConv = { ...(S.exConv || {}), [k]: exNewConv() };
+  const conv = S.exConv[k];
+  const msgs = S.me ? await api('GET', `/api/experts/conv/${conv}`).catch(() => []) : [];
+  const convs = S.me ? await api('GET', `/api/experts/${k}/convs`).catch(() => []) : [];
+  const hello = k === 'vet' ? 'اسألني عن أي شيء يخص أغنامك وماعزك وأبقارك وإبلك: الأعراض والأمراض، الأدوية وجرعاتها وفترة السحب، اللقاحات ومواعيدها، الولادة، والأعلاف وتركيب الخلطات. صوّر الحيوان المريض إن استطعت.'
+    : 'اسألني عن أي شيء يخص أرضك ومحصولك: مواعيد الزراعة والبذار، التسميد وكمياته، الري، الآفات والأمراض ونقص العناصر، المبيدات وفترة الأمان، والحصاد والتخزين. صوّر الورقة أو الثمرة المصابة إن استطعت.';
+  return `<div><h1 class="title">الخبير الذكي</h1><p class="lead">طبيب بيطري ومهندس زراعي بالذكاء الاصطناعي، يجيبانك في أي وقت.</p>
+  <div class="row tabs">${Object.entries(R.experts).map(([x, t]) => `<button type="button" class="chip ${x === k ? 'on' : ''}" data-act="exKind" data-id="${x}">${ic(EXI[x])} ${t}</button>`).join('')}</div>
+  ${isOps() ? `<div class="card"><div class="row between"><b>إدارة الخبير الذكي</b><button type="button" class="btn sm ${R.on ? 'ghost' : ''}" data-act="exToggle" data-id="${R.on ? 0 : 1}">${R.on ? 'إيقاف مؤقت' : 'تشغيل'}</button></div>
+    <p class="small">${R.ready ? 'يعمل الآن.' : R.on ? 'متوقف: لم يُضبط مفتاح ANTHROPIC_API_KEY على الخادم.' : 'أوقفته الإدارة.'}${R.stats ? ` أسئلة آخر 24 ساعة: ${R.stats.today.map((x) => `${R.experts[x.expert]} ${x.n}`).join('، ') || '0'}. مستخدمون في 30 يومًا: ${R.stats.users}. التقييم: ${R.stats.ratings.map((x) => `${R.experts[x.expert]} 👍${x.up} 👎${x.down}`).join('، ') || 'لا تقييمات'}.` : ''} المحادثات خاصة بأصحابها ولا تظهر للإدارة.</p></div>` : ''}
+  <div class="card chatcard"><div class="row between"><h2 style="margin:0">${ic(EXI[k])} ${R.experts[k]}</h2>${S.me ? `<button type="button" class="btn sm ghost" data-act="exNew">محادثة جديدة</button>` : ''}</div>
+    <div id="exBox" style="max-height:460px;overflow-y:auto;margin:10px 0;padding:8px;border:1px solid var(--line);border-radius:10px;background:var(--bg,#fafaf7)">
+      ${exLine({ role: 'assistant', content: hello })}${msgs.map(exLine).join('')}</div>
+    ${!R.ready ? '<p class="small muted">الخبير الذكي غير متاح الآن.</p>' : S.me ? `<form data-form="exAsk" data-kind="${k}" data-conv="${conv}">
+      <textarea name="text" rows="3" maxlength="2000" placeholder="${k === 'vet' ? 'مثال: نعجة عمرها سنتان، لا تأكل منذ يومين وحرارتها مرتفعة وتسعل…' : 'مثال: أوراق القمح صفراء من الأطراف بعد المطر، والنبات في مرحلة الإشطاء…'}"></textarea>
+      <div class="row between" style="margin-top:8px"><label class="small" style="margin:0">📷 صورة (اختياري) <input name="img" type="file" accept="image/*" capture="environment" style="width:auto"></label><button class="btn">اسأل</button></div></form>` : needLogin('سجّل الدخول لتسأل الخبير')}
+    <p class="small muted" style="margin-top:8px">إجابات الذكاء الاصطناعي إرشادية ولا تغني عن معاينة الطبيب البيطري أو المهندس الزراعي. اقرأ نشرة الدواء أو المبيد والتزم بها. في الحالات الطارئة أو عند الاشتباه بمرض معدٍ اتصل بالطبيب البيطري الرسمي في منطقتك فورًا.</p></div>
+  ${convs.length > 1 ? `<details class="card"><summary><b>محادثاتك السابقة</b></summary>${convs.map((c) => `<p><button type="button" class="linkbtn" data-act="exOpen" data-id="${esc(c.conv)}">${esc((c.first || '').slice(0, 80))}</button> <span class="small muted">${new Date(c.last).toLocaleDateString('ar', { numberingSystem: 'latn' })}</span></p>`).join('')}</details>` : ''}</div>`;
+};
+// تصغير الصورة في المتصفح قبل الإرسال
+async function exImage(file) {
+  if (!file) return null;
+  const bmp = await createImageBitmap(file); const max = 1280, r = Math.min(1, max / Math.max(bmp.width, bmp.height));
+  const c = document.createElement('canvas'); c.width = Math.round(bmp.width * r); c.height = Math.round(bmp.height * r); c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+  return { media_type: 'image/jpeg', data: c.toDataURL('image/jpeg', 0.82).split(',')[1] };
+}
 
 // ───────── «احجز بيعك» ─────────
 const STG_TONE = { new: 'warn', contacted: 'info', assessing: 'info', assessed: 'info', listed: 'ok', sold: 'ok', unsold: '', cancelled: 'bad' };
@@ -3102,6 +3137,7 @@ async function route() {
   else if (h === '/prices') view = V.prices();
   else if (h === '/fees') view = V.fees();
   else if (h === '/book') view = V.book();
+  else if (h === '/experts') view = V.experts();
   else if (h === '/pharmacy') view = V.pharmacy();
   else if (h === '/calendar') view = V.calendar();
   else if (h === '/live') view = V.live();
@@ -3291,6 +3327,17 @@ const FORMS = {
   lvSettings: (f) => run(() => api('POST', '/api/live/settings', { mode: f.mode.value, page_id: f.page_id.value, page_url: f.page_url.value, rtmp: f.rtmp.value, api: f.api.value, ...(f.token.value ? { token: f.token.value } : {}), ...(f.key.value ? { key: f.key.value } : {}) }), 'حُفظت إعدادات البث.'),
   chatSend: async (f) => { try { await api('POST', `/api/live/chat/${f.dataset.ch}`, { text: f.text.value }); f.text.value = ''; chatPoll(); } catch (e) { toast(e.message, true); } },
   lotSet: (f) => run(() => api('POST', '/api/live/general/lot', { auction_id: f.lot.value ? +f.lot.value : null }), 'تغيّر العرض المعروض للمزايدة.'),
+  exAsk: async (f) => {
+    const text = f.text.value.trim(), file = f.img.files[0];
+    if (!text && !file) return toast('اكتب سؤالك أو أرفق صورة.', true);
+    const box = $('#exBox'), btn = f.querySelector('button'); btn.disabled = true;
+    box.insertAdjacentHTML('beforeend', exLine({ role: 'user', content: text || 'ماذا ترى في هذه الصورة؟', has_image: !!file }) + '<div class="exmsg ai" id="exWait"><span class="small muted">يكتب الآن…</span></div>'); box.scrollTop = box.scrollHeight;
+    try {
+      const r = await api('POST', `/api/experts/${f.dataset.kind}/ask`, { conv: f.dataset.conv, text, image: await exImage(file) });
+      $('#exWait')?.remove(); box.insertAdjacentHTML('beforeend', exLine({ role: 'assistant', content: r.reply, id: r.id })); f.reset();
+    } catch (e) { $('#exWait')?.remove(); toast(e.message, true); }
+    btn.disabled = false; box.scrollTop = box.scrollHeight;
+  },
   bookNew: (f) => run(() => api('POST', '/api/bookings', { ...bookBody(f), seller_name: f.seller_name.value, phone: f.phone.value, ...(f.dataset.staff && f.seller_id.value ? { seller_id: +f.seller_id.value } : {}) }), 'أُرسل الحجز. سيتصل بك فريق البيزار.', () => route()),
   bookEdit: (f) => run(() => api('POST', `/api/bookings/${f.dataset.id}`, { ...bookBody(f), seller_name: f.seller_name.value, phone: f.phone.value, seller_id: f.seller_id.value ? +f.seller_id.value : null,
     status: f.status.value, assessor_id: f.assessor_id.value ? +f.assessor_id.value : null, sale_date: f.sale_date.value, cancel_reason: f.cancel_reason.value, staff_note: f.staff_note.value }), 'حُفظ الحجز.', () => route()),
@@ -3513,6 +3560,11 @@ const ACTS = {
   lvStop: () => confirm('إيقاف البث؟') && lvEnd(true),
   chatHide: async (id) => { try { await api('POST', `/api/live/chat/msg/${id}/hide`); $(`.chatmsg[data-id="${id}"]`)?.classList.add('hid'); } catch (e) { toast(e.message, true); } },
   chatBan: async (id) => { if (!confirm('إيقاف هذا الشخص عن الكتابة في البث وإخفاء رسائله؟')) return; try { await api('POST', `/api/live/chat/ban/${id}`, { on: true }); toast('أُوقف عن الكتابة.'); } catch (e) { toast(e.message, true); } },
+  exKind: (k) => { S.exKind = k; route(); },
+  exNew: () => { const k = S.exKind || 'vet'; S.exConv = { ...(S.exConv || {}), [k]: exNewConv() }; route(); },
+  exOpen: (c) => { const k = S.exKind || 'vet'; S.exConv = { ...(S.exConv || {}), [k]: c }; route(); },
+  exRate: async (v) => { const [id, s] = String(v).split(':'); try { await api('POST', `/api/experts/rate/${id}`, { stars: +s }); toast('شكرًا لتقييمك.'); } catch (e) { toast(e.message, true); } },
+  exToggle: (on) => run(() => api('POST', '/api/experts/toggle', { on: on === '1' || on === 1 }), 'تم.'),
   bookCancel: (id) => confirm('تلغي هذا الحجز؟') && run(() => api('POST', `/api/bookings/${id}/cancel`), 'أُلغي الحجز.', () => route()),
   bookDel: (id) => confirm('حذف الحجز نهائيًا؟ العرض الذي نشأ منه، إن وُجد، يبقى.') && run(() => api('POST', `/api/bookings/${id}/delete`), 'حُذف الحجز.', () => route()),
   asDel: (id) => confirm('حذف المقيّم نهائيًا؟ حجوزاته التي لم تُقيَّم تعود إلى «تم الاتصال».') && run(() => api('POST', `/api/assessors/${id}/delete`), 'حُذف المقيّم.', () => route()),

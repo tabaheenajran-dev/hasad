@@ -100,4 +100,10 @@ CREATE INDEX IF NOT EXISTS live_msgs_ch ON live_msgs(channel, id);
 CREATE TABLE IF NOT EXISTS live_bans (user_id INTEGER PRIMARY KEY, by_id INTEGER, at INTEGER NOT NULL);
 UPDATE svc_listings SET active=0, approved=0 WHERE kind IN ('vet','agri');
 UPDATE svc_requests SET status='cancelled' WHERE status='open' AND kind IN ('vet','agri');
+
+-- الطبيب البيطري والمهندس الزراعي بالذكاء الاصطناعي
+CREATE TABLE IF NOT EXISTS exp_msgs (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), expert TEXT NOT NULL CHECK (expert IN ('vet','agri')), conv TEXT NOT NULL,
+  role TEXT NOT NULL CHECK (role IN ('user','assistant')), content TEXT NOT NULL, has_image INTEGER NOT NULL DEFAULT 0, rating INTEGER, created_at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS exp_conv ON exp_msgs(conv, id);
+CREATE INDEX IF NOT EXISTS exp_user ON exp_msgs(user_id, created_at);
 `;
