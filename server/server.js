@@ -408,7 +408,7 @@ export function createApp(db, { clock = () => Date.now(), uploads = process.env.
     ['POST', /^\/api\/warehouse\/lab$/, ({ user, b, now }) => WR.addLabTest(db, user, b, now)],
     ['POST', /^\/api\/warehouse\/scale$/, ({ user, b, now }) => WR.addScaleTicket(db, user, b, now)],
     ['POST', /^\/api\/warehouse\/(lab|scale)\/(\d+)\/void$/, ({ user, m, now }) => WR.voidDoc(db, user, m[1], +m[2], now)],
-    ['GET', /^\/api\/verify\/([A-Za-z0-9-]+)$/, ({ m, now }) => WR.verify(db, m[1], now)],
+    ['GET', /^\/api\/verify-doc\/([A-Za-z0-9-]+)$/, ({ m, now }) => WR.verify(db, m[1], now)],
     ['GET', /^\/api\/bookings$/, ({ user }) => BK.listBookings(db, user)],
     ['POST', /^\/api\/bookings$/, ({ user, b, now }) => BK.createBooking(db, user, b, now)],
     ['GET', /^\/api\/bookings\/(\d+)$/, ({ user, m }) => BK.getBooking(db, user, +m[1])],
