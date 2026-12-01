@@ -12,7 +12,7 @@ CREATE TABLE IF NOT EXISTS users (
   role TEXT NOT NULL CHECK (role IN ('user','warehouse','ops','accountant','admin','system')),
   kind TEXT,
   -- نوع الحساب عند التسجيل: تاجر علف، تاجر حبوب، تاجر أغنام، جزار، مشتري
-  account_type TEXT CHECK (account_type IN ('feed_trader','grain_trader','sheep_trader','breeder','butcher','buyer','vet')),
+  account_type TEXT CHECK (account_type IN ('feed_trader','grain_trader','sheep_trader','breeder','butcher','buyer','vet','agri')),
   notify_sms INTEGER NOT NULL DEFAULT 1,          -- يوافق على رسائل نصية بالطلبات والعروض
   deleted_at INTEGER,                             -- حذف صاحبه حسابه: تُمحى بياناته وتبقى السجلات المكتملة بلا اسم
   branch_id INTEGER,                              -- فرع الموظف؛ فارغ = الإدارة العامة
@@ -454,7 +454,9 @@ export function openDb(path = ':memory:') {
   const db = new DatabaseSync(path);
   db.exec(SCHEMA);
   // زيت الزيتون في طلبات الشراء (بالتنكة) وفي نشرة الأسعار، لقواعد أُنشئت قبل ذلك
-  widenChecks(db, 'users', [["CHECK (account_type IN ('feed_trader','grain_trader','sheep_trader','breeder','butcher','buyer'))", "CHECK (account_type IN ('feed_trader','grain_trader','sheep_trader','breeder','butcher','buyer','vet'))"]]); // حساب الطبيب البيطري
+  widenChecks(db, 'users', [["CHECK (account_type IN ('feed_trader','grain_trader','sheep_trader','breeder','butcher','buyer'))", "CHECK (account_type IN ('feed_trader','grain_trader','sheep_trader','breeder','butcher','buyer','vet','agri'))"],
+    ["CHECK (account_type IN ('feed_trader','grain_trader','sheep_trader','breeder','butcher','buyer','vet'))", "CHECK (account_type IN ('feed_trader','grain_trader','sheep_trader','breeder','butcher','buyer','vet','agri'))"]]); // الطبيب البيطري والمهندس الزراعي
+  widenChecks(db, 'svc_listings', [["CHECK (kind IN ('equipment','labor','vet'))", "CHECK (kind IN ('equipment','labor','vet','agri'))"]]);
   widenChecks(db, 'requests', [["CHECK (category IN ('grain','feed','livestock','meat'))", "CHECK (category IN ('grain','feed','livestock','meat','oil'))"], ["CHECK (unit IN ('head','carcass','bag','ton'))", "CHECK (unit IN ('head','carcass','bag','ton','tin'))"]]);
   widenChecks(db, 'bulletin_markets', [['name TEXT NOT NULL UNIQUE,', 'name TEXT NOT NULL,']]);
   if (!db.prepare('PRAGMA table_info(bulletin_markets)').all().some((c) => c.name === 'governorate')) db.exec('ALTER TABLE bulletin_markets ADD COLUMN governorate TEXT');

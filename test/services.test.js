@@ -93,3 +93,21 @@ test('البيطري حسب منطقته: يرى طلبات محافظته فق�
   code(() => GD.saveDeal(s.db, s.vet, null, { ...camp, governorate: 'حمص' }, T0), 'OUT_OF_AREA');
   assert.equal(GD.saveDeal(s.db, s.vet, null, { ...camp, governorate: 'حلب', village: 'منبج' }, T0).governorate, 'حلب');
 });
+test('المهندس الزراعي: حساب من نوعه، رقم عضوية تعتمده الإدارة، ويعمل في محافظته فقط', () => {
+  const s = setup();
+  s.db.prepare("INSERT INTO users (id,name,role,account_type) VALUES (16,'م. رامي','user','agri')").run();
+  const eng = s.db.prepare('SELECT * FROM users WHERE id=16').get();
+  const L = { kind: 'agri', title: 'م. رامي، زيارة ميدانية وتوصية تسميد', subtype: 'soil', governorate: 'حلب', rate: 30_00, rate_unit: 'visit', currency: 'USD' };
+  code(() => SV.saveListing(s.db, s.owner, null, { ...L, license_no: 'N-1' }, T0), 'NOT_LICENSED');
+  code(() => SV.saveListing(s.db, eng, null, L, T0), 'INVALID');
+  const l = SV.saveListing(s.db, eng, null, { ...L, license_no: 'نقابة-4471' }, T0);
+  assert.equal(l.approved, 0);
+  SV.approveListing(s.db, s.ops, l.id, true, T0);
+  const base = { kind: 'agri', subtype: 'pest', start_date: T0 + 2 * DAY, units: 1, rate_unit: 'visit', currency: 'USD' };
+  const a = SV.postRequest(s.db, s.farmer, { ...base, governorate: 'حلب', note: 'اصفرار في القمح' }, T0);
+  const b = SV.postRequest(s.db, s.farmer, { ...base, governorate: 'درعا' }, T0);
+  const seen = SV.listRequests(s.db, eng).map((r) => r.id);
+  assert.ok(seen.includes(a.id) && !seen.includes(b.id));
+  code(() => SV.makeOffer(s.db, eng, b.id, { total: 1_00 }, T0), 'OUT_OF_AREA');
+  assert.equal(SV.makeOffer(s.db, eng, a.id, { total: 40_00 }, T0).my_offer.total, 40_00);
+});

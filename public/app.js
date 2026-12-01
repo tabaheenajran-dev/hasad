@@ -72,6 +72,7 @@ const TYPES = {
   butcher: ['جزار', 'meat', 'سجّل طلب ذبائح أسبوعيًا بالعدد ونطاق الوزن وموعد التسليم.'],
   buyer: ['مشتري', 'other', 'زايد، احجز علفًا، وشارك بحصة في دفعة أو قطيع.'],
   vet: ['طبيب بيطري', 'vet', 'سجّل خدمتك في محافظتك، وتصلك طلبات الزيارة وحملات التلقيح من مربّي منطقتك.'],
+  agri: ['مهندس زراعي', 'leaf', 'سجّل خدمتك في محافظتك، وتصلك طلبات الزيارة الميدانية وتحليل التربة وتشخيص الآفات من مزارعي منطقتك.'],
 };
 const START = {
   feed_trader: [['#/feed', 'افتح مخزونك وأضف أصنافك'], ['#/auctions/new', 'اعرض علفًا في المزاد'], ['#/requests/new', 'اطلب حبوبًا للتصنيع']],
@@ -81,6 +82,7 @@ const START = {
   butcher: [['#/requests/new', 'اطلب مواشي أو ذبائح'], ['#/livestock', 'اشترِ مواشي'], ['#/mine', 'متابعة التسليم']],
   buyer: [['#/auctions', 'تصفح المزادات'], ['#/feed', 'مراكز العلف والحبوب'], ['#/opps', 'فرص الحصص']],
   vet: [['#/services/vet', 'سجّل خدمتك البيطرية وترخيصك'], ['#/group', 'أعلن حملة تلقيح لقرية'], ['#/herd', 'دفتر المربّي']],
+  agri: [['#/services/agri', 'سجّل خدمتك ورقم عضويتك في النقابة'], ['#/calendar', 'تقويم المزارع'], ['#/warehouse', 'مختبر الحبوب']],
 };
 const unitOf = (x) => (x.unit === 'ton' ? 'طن' : 'كيس'), packOf = (x) => (x.unit === 'ton' ? 'بالطن' : `كيس <span class="num">${x.bag_kg}</span> كغ`);
 const FEED_ST = { reserved: ['محجوز بانتظار الاستلام', 'warn'], picked_up: ['استُلم', 'ok'], cancelled: ['ملغى', 'done'], expired: ['انتهت مهلة الاستلام', 'bad'] };
@@ -136,11 +138,11 @@ phone.addEventListener('change', () => { if ((location.hash || '') === '#/admin'
 const NAV = PANEL ? [
   ['التشغيل', [['#/admin', 'الإدارة والتسويات', 'shield'], ['#/ops', 'أكمل الشحنة', 'board'], ['#/supply', 'توريد المنصة', 'truck'], ['#/make', 'التصنيع والتعبئة', 'factory'], ['#/support', 'خدمة العملاء', 'slip']]],
   ['السوق والتمويل', [['#/auctions', 'العروض والاعتماد', 'gavel'], ['#/livestock', 'المواشي', 'sheep'], ['#/opps', 'فرص الحصص', 'shares'], ['#/farm', 'تمويل الموسم', 'leaf'], ['#/credit', 'الشراء بالأجل', 'slip'], ['#/feed', 'مراكز العلف والحبوب', 'feed'], ['#/requests', 'طلبات الشراء', 'slip'], ['#/prices', 'نشرة الأسعار', 'chart']]],
-  ['الأقسام الجديدة', [['#/sacrifice', 'أضحيتك من البيزار', 'sheep'], ['#/book', 'احجز بيعك', 'board'], ['#/warehouse', 'إيصال المستودع', 'feed'], ['#/herd', 'دفتر المربّي', 'slip'], ['#/services', 'المعدات والعمالة والبيطري', 'truck'], ['#/group', 'الشراء الجماعي والحملات', 'feed'], ['#/live', 'مزاد مباشر', 'gavel'], ['#/byproducts', 'المنتجات الجانبية', 'board'], ['#/calendar', 'تقويم المزارع', 'leaf']]],
+  ['الأقسام الجديدة', [['#/sacrifice', 'أضحيتك من البيزار', 'sheep'], ['#/book', 'احجز بيعك', 'board'], ['#/warehouse', 'إيصال المستودع', 'feed'], ['#/herd', 'دفتر المربّي', 'slip'], ['#/services', 'المعدات والعمالة والبيطري والمهندس', 'truck'], ['#/group', 'الشراء الجماعي والحملات', 'feed'], ['#/live', 'مزاد مباشر', 'gavel'], ['#/byproducts', 'المنتجات الجانبية', 'board'], ['#/calendar', 'تقويم المزارع', 'leaf']]],
   ['النماذج', [['#/notary', 'توثيق العقود لدى الكاتب بالعدل', 'slip'], ['#/print/vet', 'نموذج الشهادة البيطرية', 'slip'], ['#/verify', 'التحقق من شهادة أو عقد', 'shield']]],
 ] : [
   ['السوق', [['#/', 'الرئيسية', 'home'], ['#/auctions', 'السوق والمزادات', 'gavel'], ['#/livestock', 'المواشي', 'sheep'], ['#/oil', 'زيت الزيتون', 'oil'], ['#/opps', 'فرص الحصص', 'shares'], ['#/mine', 'حصصي', 'slip'], ['#/record', 'سجل الأداء', 'chart'], ['#/requests', 'طلبات الشراء', 'slip'], ['#/urgent', 'بيع مستعجل', 'truck'], ['#/feed', 'مراكز العلف والحبوب', 'feed'], ['#/feed/mix', 'حاسبة خلطة العلف', 'feed'], ['#/credit', 'الشراء بالأجل', 'slip'], ['#/farm', 'تمويل الموسم', 'leaf'], ['#/prices', 'نشرة الأسعار', 'chart']]],
-  ['خدمات المزارع والمربّي', [['#/sacrifice', 'أضحيتك من البيزار', 'sheep'], ['#/book', 'احجز بيعك', 'board'], ['#/warehouse', 'إيصال المستودع', 'feed'], ['#/herd', 'دفتر المربّي', 'slip'], ['#/services', 'المعدات والعمالة والبيطري', 'truck'], ['#/group', 'الشراء الجماعي والحملات', 'feed'], ['#/live', 'مزاد مباشر', 'gavel'], ['#/byproducts', 'المنتجات الجانبية', 'board'], ['#/calendar', 'تقويم المزارع', 'leaf']]],
+  ['خدمات المزارع والمربّي', [['#/sacrifice', 'أضحيتك من البيزار', 'sheep'], ['#/book', 'احجز بيعك', 'board'], ['#/warehouse', 'إيصال المستودع', 'feed'], ['#/herd', 'دفتر المربّي', 'slip'], ['#/services', 'المعدات والعمالة والبيطري والمهندس', 'truck'], ['#/group', 'الشراء الجماعي والحملات', 'feed'], ['#/live', 'مزاد مباشر', 'gavel'], ['#/byproducts', 'المنتجات الجانبية', 'board'], ['#/calendar', 'تقويم المزارع', 'leaf']]],
   ['قريبًا', [['#/veg', 'سوق الخضار', 'leaf'], ['#/fruits', 'سوق الفواكه والثمار', 'fruit'], ['#/export', 'التصدير', 'ship']]],
   ['عن التطبيق', [['#/scenario', 'كيف يعمل التطبيق', 'route']]],
 ];
@@ -894,25 +896,26 @@ V.herd = async () => {
 
 // ───────── ٤) المعدات، ٥) العمالة، ٦) البيطري ─────────
 const SV_ST = { requested: 'warn', accepted: 'info', paid: 'info', done: 'warn', completed: 'ok', rejected: 'bad', cancelled: 'bad', disputed: 'bad', resolved: '' };
+const LIC = { vet: 'رقم ترخيص مزاولة المهنة البيطرية', agri: 'رقم العضوية في نقابة المهندسين الزراعيين' };
 const svListForm = (R, kind, l = {}) => `<form data-form="svListing" data-id="${l.id ?? ''}" data-kind="${kind}" class="f" style="margin-top:8px">
-  <label>التصنيف<select name="subtype">${opts(R.subtypes[kind], l.subtype)}</select></label><label>العنوان<input name="title" required maxlength="80" value="${esc(l.title ?? '')}" placeholder="${kind === 'equipment' ? 'حصادة جون دير مع سائق' : kind === 'labor' ? 'فريق قطاف زيتون من 6 عمال' : 'د. فلان، زيارة ومعاينة'}"></label>
-  <label>${kind === 'vet' ? 'محافظة عملك (تصلك طلباتها فقط)' : 'المحافظة'}<select name="governorate" required>${govOpts(R.governorates, l.governorate)}</select></label><label>${kind === 'vet' ? 'المناطق والقرى التي تغطيها' : 'القرية أو المنطقة'}<input name="village" maxlength="80" value="${esc(l.village ?? '')}"></label>
-  <label>السعر<input name="rate" type="number" min="0.01" step="0.01" required value="${l.rate ? l.rate / 100 : ''}"></label><label>عن كل<select name="rate_unit">${opts(R.units, l.rate_unit ?? (kind === 'vet' ? 'visit' : 'day'))}</select></label>
+  <label>التصنيف<select name="subtype">${opts(R.subtypes[kind], l.subtype)}</select></label><label>العنوان<input name="title" required maxlength="80" value="${esc(l.title ?? '')}" placeholder="${kind === 'equipment' ? 'حصادة جون دير مع سائق' : kind === 'labor' ? 'فريق قطاف زيتون من 6 عمال' : kind === 'agri' ? 'م. فلان، زيارة ميدانية وتوصية تسميد' : 'د. فلان، زيارة ومعاينة'}"></label>
+  <label>${LIC[kind] ? 'محافظة عملك (تصلك طلباتها فقط)' : 'المحافظة'}<select name="governorate" required>${govOpts(R.governorates, l.governorate)}</select></label><label>${LIC[kind] ? 'المناطق والقرى التي تغطيها' : 'القرية أو المنطقة'}<input name="village" maxlength="80" value="${esc(l.village ?? '')}"></label>
+  <label>السعر<input name="rate" type="number" min="0.01" step="0.01" required value="${l.rate ? l.rate / 100 : ''}"></label><label>عن كل<select name="rate_unit">${opts(R.units, l.rate_unit ?? (LIC[kind] ? 'visit' : 'day'))}</select></label>
   <label>العملة<select name="currency">${['USD', 'SYP'].map((c) => `<option ${c === l.currency ? 'selected' : ''}>${c}</option>`).join('')}</select></label><label>جوال التواصل (يظهر بعد القبول)<input name="phone" maxlength="30" dir="ltr" value="${esc(l.phone ?? '')}"></label>
   ${kind === 'equipment' ? `<label class="row" style="margin:0;gap:6px"><input type="checkbox" name="with_operator" ${l.with_operator ? 'checked' : ''} style="width:20px;height:20px"> مع سائق أو مشغّل</label>` : ''}
-  ${kind === 'vet' ? `<label>رقم ترخيص مزاولة المهنة<input name="license_no" required maxlength="40" value="${esc(l.license_no ?? '')}"></label>` : ''}
+  ${LIC[kind] ? `<label>${LIC[kind]}<input name="license_no" required maxlength="40" value="${esc(l.license_no ?? '')}"></label>` : ''}
   ${l.id ? `<label class="row" style="margin:0;gap:6px"><input type="checkbox" name="active" ${l.active ? 'checked' : ''} style="width:20px;height:20px"> متاحة للحجز</label>` : ''}
   <label class="full">وصف<input name="description" maxlength="600" value="${esc(l.description ?? '')}" placeholder="الطراز، القدرة، الخبرة، ما يشمله السعر"></label>
   <div class="full row"><button class="btn sm">${l.id ? 'احفظ' : 'اعرض خدمتك'}</button>${l.id && (l.owner_id === S.me?.id || can('admin')) ? `<button type="button" class="btn sm danger" data-act="svDel" data-id="${l.id}">احذف</button>` : ''}</div>
-  ${kind === 'vet' && !l.id ? '<p class="full small muted">تظهر خدمتك بعد أن تتحقق الإدارة من ترخيصك. تصلك طلبات محافظتك فقط، وتعلن حملات التلقيح فيها. إن كنت تعمل في أكثر من محافظة فسجّل خدمة لكل محافظة.</p>' : ''}</form>`;
+  ${LIC[kind] && !l.id ? `<p class="full small muted">تظهر خدمتك بعد أن تتحقق الإدارة من ${kind === 'vet' ? 'ترخيصك' : 'عضويتك في النقابة'}. تصلك طلبات محافظتك فقط${kind === 'vet' ? '، وتعلن حملات التلقيح فيها' : ''}. إن كنت تعمل في أكثر من محافظة فسجّل خدمة لكل محافظة.</p>` : ''}</form>`;
 const svCard = (l, R) => { const mine = l.owner_id === S.me?.id;
-  return `<div class="card"><div class="row between"><b>${esc(l.title)}</b><span class="row">${l.approved ? '' : '<span class="tag warn">بانتظار اعتماد الترخيص</span>'}${l.active ? '' : '<span class="tag">موقوفة</span>'}<span class="tag">${esc(l.subtype_label)}</span></span></div>
-  <div class="small">${esc(l.owner)}، ${esc([l.village, l.governorate].filter(Boolean).join('، '))}${l.with_operator ? '، مع سائق' : ''}${l.license_no && (mine || isOps()) ? `، ترخيص ${esc(l.license_no)}` : l.kind === 'vet' && l.approved ? '، <span class="tag ok">مرخّص</span>' : ''}</div>
+  return `<div class="card"><div class="row between"><b>${esc(l.title)}</b><span class="row">${l.approved ? '' : `<span class="tag warn">بانتظار اعتماد ${l.kind === 'agri' ? 'العضوية' : 'الترخيص'}</span>`}${l.active ? '' : '<span class="tag">موقوفة</span>'}<span class="tag">${esc(l.subtype_label)}</span></span></div>
+  <div class="small">${esc(l.owner)}، ${esc([l.village, l.governorate].filter(Boolean).join('، '))}${l.with_operator ? '، مع سائق' : ''}${l.license_no && (mine || isOps()) ? `، ${l.kind === 'agri' ? 'عضوية' : 'ترخيص'} ${esc(l.license_no)}` : LIC[l.kind] && l.approved ? `، <span class="tag ok">${l.kind === 'agri' ? 'عضو النقابة' : 'مرخّص'}</span>` : ''}</div>
   ${l.description ? `<p class="small muted" style="margin:4px 0">${esc(l.description)}</p>` : ''}
   <div class="tk"><span>السعر عن ${esc(l.unit_label)}</span><b class="big">${money(l.rate, l.currency)}</b></div>
   <div class="small muted">${l.rating ? `التقييم <b>${l.rating}</b> من 5 (${l.ratings})، ` : ''}${l.completed} عمل مكتمل</div>
   ${S.me && !mine && l.active && l.approved ? `<details style="margin-top:6px"><summary><b>احجز</b></summary><form data-form="svBook" data-id="${l.id}" class="f" style="margin-top:6px"><label>من تاريخ<input name="start" type="date" required value="${dateIn(Date.now() + 86_400_000)}"></label><label>العدد (${esc(l.unit_label)})<input name="units" type="number" min="1" value="1" required></label><label class="full">المكان<input name="place" maxlength="120" placeholder="القرية والأرض أو الحظيرة"></label><label class="full">ملاحظة<input name="note" maxlength="300"></label><p class="full small muted">يقبل صاحب الخدمة أولًا، ثم تدفع ويُحجز المبلغ لدى البيزار حتى تؤكد إنجاز العمل.</p><div class="full"><button class="btn sm">أرسل الطلب</button></div></form></details>` : ''}
-  ${isOps() && !mine ? `<div class="row" style="margin-top:6px">${l.approved ? `<button type="button" class="btn sm ghost" data-act="svApprove" data-id="${l.id}" data-ok="0">أوقفها</button>` : `<button type="button" class="btn sm" data-act="svApprove" data-id="${l.id}" data-ok="1">اعتمد${l.kind === 'vet' ? ' الترخيص' : ''}</button>`}${can('admin') ? `<button type="button" class="btn sm danger" data-act="svDel" data-id="${l.id}">احذف</button>` : ''}</div>` : ''}
+  ${isOps() && !mine ? `<div class="row" style="margin-top:6px">${l.approved ? `<button type="button" class="btn sm ghost" data-act="svApprove" data-id="${l.id}" data-ok="0">أوقفها</button>` : `<button type="button" class="btn sm" data-act="svApprove" data-id="${l.id}" data-ok="1">اعتمد${l.kind === 'vet' ? ' الترخيص' : l.kind === 'agri' ? ' العضوية' : ''}</button>`}${can('admin') ? `<button type="button" class="btn sm danger" data-act="svDel" data-id="${l.id}">احذف</button>` : ''}</div>` : ''}
   ${mine || isOps() ? `<details style="margin-top:6px"><summary class="small">عدّل</summary>${svListForm(R, l.kind, l)}</details>` : ''}</div>`; };
 const svBookingCard = (b) => `<div class="card"><div class="row between"><b>حجز ${b.id}: ${esc(b.listing.title)}</b><span class="tag ${SV_ST[b.status]}">${esc(b.status_label)}</span></div>
   <div class="small">${b.mine_as === 'provider' ? `الزبون ${esc(b.client)}` : `صاحب الخدمة ${esc(b.provider)}`}${b.mine_as === 'staff' ? `، الزبون ${esc(b.client)}` : ''}، ${b.units} × ${esc(b.listing.unit_label)} من ${dOnly(b.start_date)}${b.place ? `، ${esc(b.place)}` : ''}</div>
@@ -929,11 +932,11 @@ const svBookingCard = (b) => `<div class="card"><div class="row between"><b>حج
   ${can('admin') && b.status === 'disputed' ? `<button type="button" class="btn sm danger" data-act="svResolve" data-id="${b.id}" data-total="${b.total}">احسم الاعتراض</button>` : ''}</div></div>`;
 V.services = async () => {
   const k = S.svKind || 'equipment', R = await api('GET', `/api/services?kind=${k}${S.svGov ? `&gov=${encodeURIComponent(S.svGov)}` : ''}`);
-  const intro = { equipment: 'جرارات وحصادات ومكابس تبن وغيرها بالحجز اليومي في الموسم. أصحاب المعدات يعرضونها بسعرهم.', labor: 'رعاة وحصّادون وجزّازو صوف وعمال قطاف زيتون، بالأجرة اليومية والتقييم.', vet: 'احجز زيارة طبيب بيطري مرخّص لمزرعتك. لحملات التلقيح الجماعية للقرية افتح «الشراء الجماعي والحملات».' }[k];
+  const intro = { equipment: 'جرارات وحصادات ومكابس تبن وغيرها بالحجز اليومي في الموسم. أصحاب المعدات يعرضونها بسعرهم.', labor: 'رعاة وحصّادون وجزّازو صوف وعمال قطاف زيتون، بالأجرة اليومية والتقييم.', vet: 'احجز زيارة طبيب بيطري مرخّص لمزرعتك. لحملات التلقيح الجماعية للقرية افتح «الشراء الجماعي والحملات».', agri: 'احجز مهندسًا زراعيًا عضوًا في النقابة: زيارة ميدانية، تحليل تربة وتوصية تسميد، تشخيص آفات، تصميم شبكة ري.' }[k];
   return `<div><h1 class="title">الخدمات الزراعية</h1><p class="lead">${intro} المال يُحجز لدى البيزار حتى تؤكد إنجاز العمل.</p></div>
   <div class="row tabs">${Object.entries(R.kinds).map(([x, t]) => `<button type="button" class="chip ${x === k ? 'on' : ''}" data-act="svKind" data-id="${x}">${t}</button>`).join('')}
     <select data-change="svGov" style="width:auto" aria-label="المحافظة"><option value="">كل المحافظات</option>${R.governorates.map((g) => `<option ${g === S.svGov ? 'selected' : ''}>${g}</option>`).join('')}</select></div>
-  ${S.me ? `<details class="card" ${S.svReqOpen ? 'open' : ''}><summary><b>${{ equipment: 'اطلب حصادة أو جرارًا أو أي معدّة', labor: 'اطلب عمالًا', vet: 'اطلب طبيبًا بيطريًا' }[k]}</b></summary>${svReqForm(R, k)}</details>` : ''}
+  ${S.me ? `<details class="card" ${S.svReqOpen ? 'open' : ''}><summary><b>${{ equipment: 'اطلب حصادة أو جرارًا أو أي معدّة', labor: 'اطلب عمالًا', vet: 'اطلب طبيبًا بيطريًا', agri: 'اطلب مهندسًا زراعيًا' }[k]}</b></summary>${svReqForm(R, k)}</details>` : ''}
   ${R.requests.filter((r) => r.kind === k).length ? `<h2>الطلبات${R.requests.some((r) => !r.mine && r.status === 'open' && r.kind === k) ? ' (أرسل عرض سعرك)' : ''}</h2>${R.requests.filter((r) => r.kind === k).map(svReqCard).join('')}` : ''}
   <h2>العروض المتاحة</h2>
   ${R.listings.length ? R.listings.map((l) => svCard(l, R)).join('') : '<div class="card empty">لا عروض هنا بعد.</div>'}
@@ -1026,9 +1029,9 @@ const svReqForm = (R, k) => `<form data-form="svReq" data-kind="${k}" class="f" 
   <label>ماذا تحتاج<select name="subtype">${opts(R.subtypes[k], k === 'equipment' ? 'harvester' : undefined)}</select></label>
   <label>المحافظة<select name="governorate" required>${govOpts(R.governorates, S.me?.governorate)}</select></label><label>القرية<input name="village" maxlength="80" required></label>
   <label>المكان بالتفصيل<input name="place" maxlength="120" placeholder="أرض أبو علي شرق القرية"></label><label>من تاريخ<input name="start" type="date" required value="${dateIn(Date.now() + 3 * 86_400_000)}"></label>
-  <label>المدة أو العدد<input name="units" type="number" min="1" value="1" required></label><label>الوحدة<select name="rate_unit">${opts(R.units, k === 'vet' ? 'visit' : 'day')}</select></label>
+  <label>المدة أو العدد<input name="units" type="number" min="1" value="1" required></label><label>الوحدة<select name="rate_unit">${opts(R.units, LIC[k] ? 'visit' : 'day')}</select></label>
   <label>سعرك المقترح للطلب كله (اختياري)<input name="budget" type="number" min="0.01" step="0.01"></label><label>العملة<select name="currency"><option>USD</option><option>SYP</option></select></label>
-  <label class="full">تفاصيل<input name="note" maxlength="300" placeholder="${k === 'equipment' ? 'مساحة الأرض، المحصول، مع سائق ومازوت؟' : k === 'labor' ? 'عدد العمال، ساعات العمل، النقل' : 'عدد الرؤوس، الأعراض أو اللقاح المطلوب'}"></label>
+  <label class="full">تفاصيل<input name="note" maxlength="300" placeholder="${k === 'equipment' ? 'مساحة الأرض، المحصول، مع سائق ومازوت؟' : k === 'labor' ? 'عدد العمال، ساعات العمل، النقل' : k === 'agri' ? 'المحصول، المساحة، المشكلة التي تراها' : 'عدد الرؤوس، الأعراض أو اللقاح المطلوب'}"></label>
   <p class="full small muted">يصل طلبك لأصحاب الخدمة في محافظتك فيرسلون عروض أسعار، وتختار أنسبها. لا تدفع شيئًا قبل أن تختار.</p><div class="full"><button class="btn sm">أرسل الطلب</button></div></form>`;
 const svReqCard = (r) => `<div class="card"><div class="row between"><b>${r.mine ? 'طلبك' : `طلب ${esc(r.client)}`}: ${esc(r.subtype_label)}</b><span class="tag ${r.status === 'open' ? 'info' : r.status === 'accepted' ? 'ok' : ''}">${esc(r.status_label)}</span></div>
   <div class="small">${esc([r.village, r.governorate].filter(Boolean).join('، '))}${r.place ? `، ${esc(r.place)}` : ''}، ${r.units} × ${esc(r.unit_label)} من ${dOnly(r.start_date)}${r.budget ? `، السعر المقترح ${money(r.budget, r.currency)}` : ''}</div>${r.note ? `<div class="small muted">${esc(r.note)}</div>` : ''}
@@ -2966,6 +2969,7 @@ async function route() {
   else if (h === '/group') view = V.group();
   else if (h === '/services') view = V.services();
   else if (h === '/services/vet') { S.svKind = 'vet'; view = V.services(); }
+  else if (h === '/services/agri') { S.svKind = 'agri'; view = V.services(); }
   else if (h === '/herd') view = V.herd();
   else if (h === '/warehouse') view = V.warehouse();
   else if (h === '/sacrifice') view = V.sacrifice();

@@ -49,7 +49,7 @@ export function event(db, oppId, status, note, now) {
 }
 
 // ───────── التسجيل وأنواع الحسابات ─────────
-export const ACCOUNT_TYPES = { feed_trader: 'تاجر علف', grain_trader: 'تاجر حبوب', sheep_trader: 'تاجر أغنام', breeder: 'مربّي', butcher: 'جزار', buyer: 'مشتري', vet: 'طبيب بيطري' };
+export const ACCOUNT_TYPES = { feed_trader: 'تاجر علف', grain_trader: 'تاجر حبوب', sheep_trader: 'تاجر أغنام', breeder: 'مربّي', butcher: 'جزار', buyer: 'مشتري', vet: 'طبيب بيطري', agri: 'مهندس زراعي' };
 const DEMO_GRANT = 10_000_00; // رصيد افتراضي للتجربة فقط
 export const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]+\.[^\s@]{2,}$/;
 // المعرّف في الدخول: رقم الواتساب أو البريد الإلكتروني

@@ -48,7 +48,7 @@ CREATE INDEX IF NOT EXISTS herd_events_owner ON herd_events(owner_id, at);
 CREATE TABLE IF NOT EXISTS herd_reminded (event_id INTEGER PRIMARY KEY);
 
 -- ٤) تأجير المعدات، ٥) العمالة الموسمية، ٦) البيطري المتنقل
-CREATE TABLE IF NOT EXISTS svc_listings (id INTEGER PRIMARY KEY, kind TEXT NOT NULL CHECK (kind IN ('equipment','labor','vet')), owner_id INTEGER NOT NULL REFERENCES users(id),
+CREATE TABLE IF NOT EXISTS svc_listings (id INTEGER PRIMARY KEY, kind TEXT NOT NULL CHECK (kind IN ('equipment','labor','vet','agri')), owner_id INTEGER NOT NULL REFERENCES users(id),
   title TEXT NOT NULL, subtype TEXT NOT NULL, description TEXT, governorate TEXT NOT NULL, village TEXT, rate INTEGER NOT NULL CHECK (rate > 0), rate_unit TEXT NOT NULL,
   currency TEXT NOT NULL, with_operator INTEGER NOT NULL DEFAULT 0, license_no TEXT, phone TEXT, active INTEGER NOT NULL DEFAULT 1,
   approved INTEGER NOT NULL DEFAULT 1, created_at INTEGER NOT NULL);
