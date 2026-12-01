@@ -3608,7 +3608,7 @@ if (TTS) { pickVoice(); TTS.addEventListener?.('voiceschanged', pickVoice); }
 // ما يُقرأ: بلا روابط ولا رموز، والعملة بالكلمات
 const spoken = (t) => t.replace(/#\/[a-z0-9/-]+/gi, '').replace(/\*\*/g, '').replace(/ل\.س/g, ' ليرة سورية').replace(/\$/g, ' دولار').replace(/[()]/g, '، ').replace(/\s+/g, ' ').trim();
 // الصوت الطبيعي من الخادم إن فُعّل (Azure أو OpenAI أو ElevenLabs)، وإلا صوت المتصفح
-function hush() { TTS?.cancel(); if (VOICE.audio) { VOICE.audio.pause(); URL.revokeObjectURL(VOICE.audio.src); VOICE.audio = null; } $('#bzc')?.classList.remove('speaking'); }
+function hush() { TTS?.cancel(); if (VOICE.audio) { VOICE.audio.pause(); URL.revokeObjectURL(VOICE.audio.src); VOICE.audio = null; } talking(false); }
 // صوت أنثوي للسكرتيرة وذكوري للباقين حين يُقرأ بصوت المتصفح
 const FEMALE = /female|woman|amany|zariyah|salma|laila|hoda|mouna|sana|fatima|rana|reem|maged?a/i;
 function speakBrowser(text, member) {
@@ -3616,7 +3616,7 @@ function speakBrowser(text, member) {
   const u = new SpeechSynthesisUtterance(spoken(text)), vs = TTS.getVoices().filter((v) => /^ar/i.test(v.lang));
   const she = member === 'sec', v = (she ? vs.find((x) => FEMALE.test(x.name)) : vs.find((x) => /^ar[-_]SY/i.test(x.lang) && !FEMALE.test(x.name)) || vs.find((x) => !FEMALE.test(x.name))) || VOICE.ar;
   u.lang = v?.lang || 'ar-SA'; if (v) u.voice = v; u.rate = 0.95; u.pitch = she && !(v && FEMALE.test(v.name)) ? 1.35 : member === 'vet' ? 0.9 : 1;
-  u.onstart = () => $('#bzc')?.classList.add('speaking'); u.onend = () => $('#bzc')?.classList.remove('speaking');
+  u.onstart = () => talking(true); u.onend = () => talking(false);
   TTS.speak(u);
 }
 async function speak(text, member = CHAT.member || 'dallal') {
@@ -3628,20 +3628,42 @@ async function speak(text, member = CHAT.member || 'dallal') {
     if (!r.ok) throw new Error('tts');
     const blob = await r.blob(); if (seq !== VOICE.seq) return; // جاء رد أحدث أثناء التحميل
     const a = VOICE.audio = new Audio(URL.createObjectURL(blob));
-    a.onplay = () => $('#bzc')?.classList.add('speaking'); a.onended = a.onpause = () => $('#bzc')?.classList.remove('speaking');
+    a.onplay = () => talking(true); a.onended = a.onpause = () => talking(false);
     await a.play();
   } catch { if (seq === VOICE.seq) speakBrowser(text, member); }
 }
+// ───── المكالمة الصوتية: صورة الشخص كاملة في الصفحة وحده، وتتبدّل حين يُستدعى زميله ─────
+const STAGE = { on: false };
+function talking(on) { $('#bzc')?.classList.toggle('speaking', on); $('#bzstage')?.classList.toggle('speaking', on); if (!on && STAGE.on && !VOICE.listening && !CHAT.busy) stageState('idle'); else if (on) stageState('speak'); }
+const STAGE_TXT = { idle: 'اضغط الميكروفون واحكي', listen: 'عم يسمعك…', think: 'عم يفكّر…', speak: 'عم يحكي…' };
+function stageState(st) { const g = $('#bzstage'); if (!g) return; g.dataset.state = st; $('#bzs-st').textContent = STAGE_TXT[st] || ''; }
+function stageCaption(t, mine) { const c = $('#bzs-cap'); if (!c) return; c.innerHTML = t ? `${mine ? '<span class="small">أنت: </span>' : ''}${esc(spoken(t))}` : ''; c.classList.toggle('mine', !!mine); }
+function stageWho(k, enter) {
+  const g = $('#bzstage'); if (!g) return;
+  g.dataset.member = k;
+  $('#bzs-who').innerHTML = `<img class="bzs-pic${enter ? ' enter' : ''}" src="${avatarOf(k)}" alt="${esc(memberName(k))}"><b>${esc(memberName(k))}</b><small>${esc(memberRole(k))}</small>`;
+}
+function stageOpen() {
+  if (CHAT.mode !== 'team') return;
+  if (!$('#bzstage')) document.body.insertAdjacentHTML('beforeend', `<div id="bzstage" class="bzstage" role="dialog" aria-label="مكالمة صوتية مع فريق البيزار" data-state="idle">
+    <button type="button" class="bzs-x" data-stage="close" aria-label="رجوع للمحادثة">✕</button>
+    <div class="bzs-who" id="bzs-who"></div><p class="bzs-st" id="bzs-st"></p><div class="bzs-cap" id="bzs-cap" aria-live="polite"></div>
+    <div class="bzs-ctl">${SR ? `<button type="button" class="bzs-mic" data-stage="mic" aria-label="احكي">${IC_MIC}</button>` : '<p class="small">متصفحك لا يدعم الكلام، اكتب من المحادثة.</p>'}<button type="button" class="bzs-txt" data-stage="close">اكتب بدل الكلام</button></div></div>`);
+  STAGE.on = true; $('#bzstage').hidden = false; document.body.classList.add('bzs-open');
+  stageWho(CHAT.member, true); stageCaption(''); stageState('idle');
+  $('#bzstage').onclick = (e) => { const b = e.target.closest('[data-stage]'); if (!b) return; if (b.dataset.stage === 'close') stageClose(); else if (b.dataset.stage === 'mic') listen(); };
+}
+function stageClose() { STAGE.on = false; VOICE.rec?.abort?.(); hush(); const g = $('#bzstage'); if (g) g.hidden = true; document.body.classList.remove('bzs-open'); chatRender(); }
 function listen() {
   if (!SR) return;
   if (VOICE.listening) { VOICE.rec?.stop(); return; }
   hush();
   const r = VOICE.rec = new SR(); r.lang = 'ar-SY'; r.interimResults = true; r.maxAlternatives = 1;
   const q = $('#bzc-q'), mic = $('#bzc-mic'); let final = '';
-  r.onstart = () => { VOICE.listening = true; mic.classList.add('on'); mic.setAttribute('aria-pressed', 'true'); q.placeholder = 'تكلّم الآن…'; };
-  r.onresult = (e) => { let t = ''; for (const x of e.results) { t += x[0].transcript; if (x.isFinal) final = t; } q.value = t; };
+  r.onstart = () => { VOICE.listening = true; stageState('listen'); mic?.classList.add('on'); mic?.setAttribute('aria-pressed', 'true'); q.placeholder = 'تكلّم الآن…'; };
+  r.onresult = (e) => { let t = ''; for (const x of e.results) { t += x[0].transcript; if (x.isFinal) final = t; } q.value = t; stageCaption(t, true); };
   r.onerror = (e) => { if (e.error === 'not-allowed' || e.error === 'service-not-allowed') toast('اسمح للمتصفح باستعمال الميكروفون ثم أعد المحاولة.', true); else if (e.error !== 'no-speech' && e.error !== 'aborted') toast('لم أسمعك جيدًا، أعد المحاولة.', true); };
-  r.onend = () => { VOICE.listening = false; mic.classList.remove('on'); mic.setAttribute('aria-pressed', 'false'); q.placeholder = 'اكتب سؤالك هنا'; const t = (final || q.value).trim(); if (t) { q.value = ''; chatSend(t, true); } };
+  r.onend = () => { VOICE.listening = false; mic?.classList.remove('on'); mic?.setAttribute('aria-pressed', 'false'); if (!(final || q.value).trim()) stageState('idle'); q.placeholder = 'اكتب سؤالك هنا'; const t = (final || q.value).trim(); if (t) { q.value = ''; chatSend(t, true); } };
   try { r.start(); } catch { VOICE.listening = false; }
 }
 function setVoice(on) { VOICE.on = on; store.set('bz-voice', on ? '1' : '0'); const b = $('#bzc-spk'); if (b) { b.setAttribute('aria-pressed', on); b.title = on ? 'إيقاف الرد بالصوت' : 'الرد بالصوت'; b.classList.toggle('on', on); } if (!on) hush(); }
@@ -3688,7 +3710,7 @@ function chatSave() { store.set('bz-msgs', JSON.stringify(CHAT.msgs.slice(-40)))
 function setMember(k, greet = true) {
   if (!TEAM_ORDER.includes(k) || CHAT.mode !== 'team') return;
   const changed = CHAT.member !== k; CHAT.member = k; CHAT.switched = greet;
-  chatHead(); const av = $('#bzc-who .bzc-av'); av?.classList.remove('enter'); void av?.offsetWidth; av?.classList.add('enter');
+  chatHead(); if (STAGE.on) stageWho(k, true); const av = $('#bzc-who .bzc-av'); av?.classList.remove('enter'); void av?.offsetWidth; av?.classList.add('enter');
   if (changed && greet && CHAT.msgs.length) { CHAT.msgs.push({ role: 'assistant', member: k, text: greetOf(k) }); if (VOICE.on) speak(greetOf(k), k); }
   chatSave(); chatRender();
 }
@@ -3699,7 +3721,7 @@ async function chatSend(text, byVoice) {
   text = (text || '').trim(); const file = $('#bzc-file')?.files?.[0];
   if ((!text && !file) || CHAT.busy) return;
   CHAT.switched = false;
-  CHAT.msgs.push({ role: 'user', text: text || 'شو شايف بهالصورة؟', img: !!file }); CHAT.busy = true; chatRender();
+  CHAT.msgs.push({ role: 'user', text: text || 'شو شايف بهالصورة؟', img: !!file }); CHAT.busy = true; chatRender(); if (STAGE.on) { byVoice = true; stageState('think'); }
   try {
     if (CHAT.mode === 'team') {
       const image = file ? { media_type: 'image/jpeg', data: await shrinkImage(file) } : undefined; if (file) $('#bzc-file').value = '', $('#bzc-img').classList.remove('on');
@@ -3707,11 +3729,12 @@ async function chatSend(text, byVoice) {
       for (const [i, x] of r.replies.entries()) {
         CHAT.msgs.push({ role: 'assistant', member: x.member, text: x.text, id: x.id });
         if (x.member !== CHAT.member) { CHAT.busy = i < r.replies.length - 1; setMember(x.member, false); }
+        if (STAGE.on) stageCaption(x.text);
         if (VOICE.on || byVoice) { if (i === 0 && r.replies.length > 1) { await new Promise((ok) => { speak(x.text, x.member); const wait = () => (VOICE.audio && !VOICE.audio.ended) || TTS?.speaking ? setTimeout(wait, 250) : ok(); setTimeout(wait, 600); }); } else speak(x.text, x.member); }
       }
     } else { const r = await api('POST', '/api/assistant', { conv: chatConv(), text }); CHAT.msgs.push({ role: 'assistant', text: r.reply }); if (VOICE.on || byVoice) speak(r.reply, 'dallal'); }
   } catch (e) { CHAT.msgs.push({ role: 'assistant', member: CHAT.member, text: e.code === 'FORBIDDEN' ? 'بدأت محادثة جديدة، أعد سؤالك.' : e.message }); if (e.code === 'FORBIDDEN') chatReset(true); }
-  CHAT.busy = false; chatSave(); chatRender();
+  CHAT.busy = false; chatSave(); chatRender(); if (STAGE.on && !VOICE.audio && !TTS?.speaking) stageState('idle');
 }
 function chatReset(keep) { CHAT.conv = null; CHAT.tconv = null; store.del('bz-conv'); store.del('bz-tconv'); if (!keep) { CHAT.msgs = []; store.del('bz-msgs'); if (CHAT.mode === 'team') { CHAT.member = 'sec'; chatHead(); } } chatRender(); }
 function chatOpen(on, member) {
@@ -3755,13 +3778,13 @@ async function chatInit() {
     else if (b.dataset.chat === 'new') chatReset();
     else if (b.dataset.chat === 'member') setMember(b.dataset.m);
     else if (b.dataset.chat === 'ask') chatSend(b.textContent);
-    else if (b.dataset.chat === 'mic') listen();
+    else if (b.dataset.chat === 'mic') { if (CHAT.mode === 'team') stageOpen(); listen(); }
     else if (b.dataset.chat === 'voice') setVoice(!VOICE.on);
     else if (b.dataset.chat === 'play') { const m = CHAT.msgs[+b.dataset.i]; speak(m?.text || '', m?.member || 'dallal'); }
     else if (b.dataset.chat === 'rate') { const m = CHAT.msgs.find((x) => x.id === +b.dataset.id); api('POST', `/api/team/rate/${b.dataset.id}`, { stars: +b.dataset.s }).then(() => { if (m) m.r = +b.dataset.s; chatSave(); chatRender(); toast('شكرًا لتقييمك.'); }).catch((err) => toast(err.message, true)); }
     else if (b.dataset.chat === 'human') { if (S.me) chatHuman(); else { $('#bzc-human').hidden = false; $('#bzc-human').contact.focus(); } }
   });
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#bzc').hidden) chatOpen(false); });
+  document.addEventListener('keydown', (e) => { if (e.key !== 'Escape') return; if (STAGE.on) stageClose(); else if (!$('#bzc').hidden) chatOpen(false); });
 }
 async function chatHuman(contact) {
   try {

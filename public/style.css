@@ -1143,3 +1143,25 @@ body.auth .wrap{min-height:0;background:none}
 @media (prefers-reduced-motion:reduce){.bzc-av.enter,.bzc.team.speaking .bzc-who .bzc-av{animation:none}}
 .grid2{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px;align-items:end}
 .bzc-img input{display:none!important}
+
+/* المكالمة الصوتية: الشخص وحده بصورته الكاملة */
+.bzstage{position:fixed;inset:0;z-index:40;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:24px 18px calc(24px + env(safe-area-inset-bottom,0px));background:radial-gradient(circle at 50% 35%,#2d5a46 0,#14291f 70%);color:#fff;text-align:center}
+.bzstage[hidden]{display:none}
+body.bzs-open .bzc,body.bzs-open .bzc-fab{visibility:hidden}
+.bzs-x{position:absolute;top:16px;inset-inline-end:16px;width:44px;height:44px;border:0;border-radius:50%;background:#ffffff1f;color:#fff;font-size:22px;cursor:pointer}
+.bzs-who{display:grid;justify-items:center;gap:4px}
+.bzs-pic{width:min(58vh,74vw,440px);height:min(58vh,74vw,440px);border-radius:50%;object-fit:cover;background:#fff;border:6px solid var(--lime);box-shadow:0 20px 60px #0007;transition:box-shadow .2s}
+.bzs-pic.enter{animation:bzsEnter .6s cubic-bezier(.2,.8,.3,1.15)}
+@keyframes bzsEnter{from{opacity:0;transform:translateY(40px) scale(.7)}to{opacity:1;transform:none}}
+.bzs-who b{font-size:clamp(22px,4vw,32px);margin-top:10px}.bzs-who small{color:#c7dbcd;font-size:15px}
+.bzstage.speaking .bzs-pic{animation:bzsTalk 1.1s ease-in-out infinite}
+@keyframes bzsTalk{50%{box-shadow:0 0 0 18px #c9e26544,0 20px 60px #0007}}
+.bzstage[data-state=listen] .bzs-pic{box-shadow:0 0 0 10px #ffffff33,0 20px 60px #0007}
+.bzs-st{margin:0;color:var(--lime);font-weight:700;min-height:1.5em}
+.bzs-cap{max-width:640px;max-height:22vh;overflow-y:auto;font-size:17px;line-height:1.8;color:#eef5f0}.bzs-cap.mine{color:#c7dbcd}
+.bzs-ctl{display:flex;align-items:center;gap:14px;margin-top:6px}
+.bzs-mic{width:76px;height:76px;border:0;border-radius:50%;background:var(--lime);color:var(--pine);cursor:pointer;display:grid;place-items:center;box-shadow:0 8px 26px #0006}
+.bzs-mic .ic{width:34px;height:34px}
+.bzstage[data-state=listen] .bzs-mic{background:#c0392b;color:#fff;animation:bzsTalk 1.2s infinite}
+.bzs-txt{border:1px solid #ffffff55;background:none;color:#fff;border-radius:999px;padding:10px 16px;font:inherit;cursor:pointer}
+@media (prefers-reduced-motion:reduce){.bzs-pic.enter,.bzstage.speaking .bzs-pic,.bzstage[data-state=listen] .bzs-mic{animation:none}}
