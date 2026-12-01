@@ -77,3 +77,19 @@ test('طلب حصادة: المزارع يطلب، يُبلَّغ أصحاب ا�
   assert.equal(SV.listRequests(s.db, s.farmer).find((x) => x.id === r.id).status, 'accepted');
   code(() => SV.makeOffer(s.db, s.owner, r.id, { total: 1 }, T0), 'CLOSED');
 });
+test('البيطري حسب منطقته: يرى طلبات محافظته فقط، ولا يعرض ولا يعلن حملة خارجها', async () => {
+  const s = setup();
+  const GD = await import('../server/groupdeals.js');
+  const v = SV.saveListing(s.db, s.vet, null, { kind: 'vet', title: 'د. سامر', subtype: 'visit', governorate: 'حلب', village: 'منبج والباب', rate: 20_00, rate_unit: 'visit', currency: 'USD', license_no: 'V-9' }, T0);
+  SV.approveListing(s.db, s.ops, v.id, true, T0);
+  const base = { kind: 'vet', subtype: 'visit', start_date: T0 + 2 * DAY, units: 1, rate_unit: 'visit', currency: 'USD' };
+  const inArea = SV.postRequest(s.db, s.farmer, { ...base, governorate: 'حلب', village: 'منبج' }, T0);
+  const outArea = SV.postRequest(s.db, s.farmer, { ...base, governorate: 'حمص', village: 'تلكلخ' }, T0);
+  const seen = SV.listRequests(s.db, s.vet).map((r) => r.id);
+  assert.ok(seen.includes(inArea.id)); assert.ok(!seen.includes(outArea.id));
+  SV.makeOffer(s.db, s.vet, inArea.id, { total: 25_00 }, T0);
+  code(() => SV.makeOffer(s.db, s.vet, outArea.id, { total: 25_00 }, T0), 'OUT_OF_AREA');
+  const camp = { kind: 'vaccination', title: 'حملة تلقيح', village: 'تلكلخ', unit: 'رأس', unit_price: 50, currency: 'USD', min_units: 100, deadline: T0 + 5 * DAY };
+  code(() => GD.saveDeal(s.db, s.vet, null, { ...camp, governorate: 'حمص' }, T0), 'OUT_OF_AREA');
+  assert.equal(GD.saveDeal(s.db, s.vet, null, { ...camp, governorate: 'حلب', village: 'منبج' }, T0).governorate, 'حلب');
+});

@@ -220,7 +220,10 @@ export function makeOffer(db, user, id, b, now) {
   const r = req(db, id);
   need(r.status === 'open' && r.start_date > now - DAY, 'CLOSED', 'الطلب مغلق.');
   need(r.client_id !== user.id, 'INVALID', 'لا تعرض على طلبك.');
-  const l = one(db, 'SELECT * FROM svc_listings WHERE owner_id=? AND kind=? AND active=1 AND approved=1 ORDER BY (subtype=?) DESC, id LIMIT 1', user.id, r.kind, r.subtype);
+  // البيطري يعرض على طلبات منطقته فقط: خدمة معتمدة في محافظة الطلب نفسها
+  const l = one(db, `SELECT * FROM svc_listings WHERE owner_id=? AND kind=? AND active=1 AND approved=1 ${r.kind === 'vet' ? 'AND governorate=?' : ''} ORDER BY (governorate=?) DESC, (subtype=?) DESC, id LIMIT 1`,
+    user.id, r.kind, ...(r.kind === 'vet' ? [r.governorate] : []), r.governorate, r.subtype);
+  if (!l && r.kind === 'vet' && one(db, "SELECT 1 FROM svc_listings WHERE owner_id=? AND kind='vet' AND approved=1", user.id)) fail('OUT_OF_AREA', `هذا الطلب في ${r.governorate}، خارج منطقتك المسجلة.`);
   need(l, 'NO_LISTING', r.kind === 'vet' ? 'يعرض السعر طبيب بيطري معتمد. سجّل خدمتك وانتظر اعتماد ترخيصك.' : 'اعرض خدمتك أولًا في هذا القسم، ثم أرسل عروض الأسعار.');
   need(isMoney(b.total), 'INVALID', 'اكتب سعرك الإجمالي للطلب كله.');
   const old = one(db, 'SELECT * FROM svc_offers WHERE request_id=? AND provider_id=?', id, user.id);
@@ -279,7 +282,10 @@ function viewRequest(db, user, id) {
 // الطلبات: المزارع يرى طلباته، وصاحب الخدمة يرى الطلبات المفتوحة في قسمه، والإدارة ترى الكل
 export function listRequests(db, user, kind) {
   const mine = user ? all(db, 'SELECT id FROM svc_requests WHERE client_id=? ORDER BY id DESC LIMIT 100', user.id) : [];
-  const open = all(db, `SELECT id FROM svc_requests WHERE status='open' ${kind ? 'AND kind=?' : ''} ORDER BY start_date LIMIT 200`, ...(kind ? [kind] : []));
+  // طلبات البيطري تظهر لأطباء المحافظة نفسها فقط، وللإدارة كلها
+  const vetGovs = user && !isManage(user) ? all(db, "SELECT DISTINCT governorate g FROM svc_listings WHERE owner_id=? AND kind='vet' AND approved=1 AND active=1", user.id).map((x) => x.g) : null;
+  const open = all(db, `SELECT id, kind, governorate FROM svc_requests WHERE status='open' ${kind ? 'AND kind=?' : ''} ORDER BY start_date LIMIT 200`, ...(kind ? [kind] : []))
+    .filter((x) => x.kind !== 'vet' || !vetGovs || vetGovs.includes(x.governorate) || !user);
   const seen = new Set();
   return [...mine, ...open].filter((x) => !seen.has(x.id) && seen.add(x.id)).map((x) => viewRequest(db, user, x.id));
 }

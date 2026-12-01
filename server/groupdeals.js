@@ -11,7 +11,7 @@ export const STATUS = { open: 'مفتوحة للانضمام', confirmed: 'اك�
 const deal = (db, id) => one(db, 'SELECT * FROM gd_deals WHERE id=?', id) ?? fail('NOT_FOUND', 'الصفقة غير موجودة', 404);
 const total = (db, id) => one(db, "SELECT COALESCE(SUM(units),0) n FROM gd_joins WHERE deal_id=? AND status<>'refunded'", id).n;
 // من ينظّم: التشغيل لأي صفقة، والطبيب البيطري المعتمد لحملات التلقيح فقط
-const canOrganize = (db, u, kind) => isManage(u) || (kind === 'vaccination' && !!one(db, "SELECT 1 FROM svc_listings WHERE owner_id=? AND kind='vet' AND approved=1 AND active=1", u.id));
+const canOrganize = (db, u, kind, gov) => isManage(u) || (kind === 'vaccination' && !!one(db, `SELECT 1 FROM svc_listings WHERE owner_id=? AND kind='vet' AND approved=1 AND active=1 ${gov ? 'AND governorate=?' : ''}`, u.id, ...(gov ? [gov] : [])));
 
 export function saveDeal(db, user, id, b, now) {
   d.requireUser(user);
@@ -22,7 +22,8 @@ export function saveDeal(db, user, id, b, now) {
     const joined = total(db, id) > 0;
     // بعد انضمام أحد: لا يتغير السعر ولا الوحدة، ويُسمح بتمديد الموعد والوصف والحد الأقصى
     if (joined) need((b.unit_price ?? old.unit_price) === old.unit_price && (b.unit ?? old.unit) === old.unit && (b.currency ?? old.currency) === old.currency, 'BAD_STATE', 'انضم مشاركون. لا يتغير السعر أو الوحدة؛ ألغِ الصفقة وأعد إعلانها.');
-  } else need(canOrganize(db, user, b.kind), 'FORBIDDEN', b.kind === 'vaccination' ? 'يعلن الحملة طبيب بيطري معتمد في «البيطري المتنقل» أو الإدارة.' : 'يعلن الشراء الجماعي فريق البيزار.', 403);
+  } else if (b.kind === 'vaccination' && !isManage(user) && canOrganize(db, user, b.kind)) need(canOrganize(db, user, b.kind, b.governorate), 'OUT_OF_AREA', 'تعلن الحملة في محافظتك المسجلة في «البيطري المتنقل» فقط.');
+  else need(canOrganize(db, user, b.kind), 'FORBIDDEN', b.kind === 'vaccination' ? 'يعلن الحملة طبيب بيطري معتمد في «البيطري المتنقل» أو الإدارة.' : 'يعلن الشراء الجماعي فريق البيزار.', 403);
   const pick = (k) => (b[k] !== undefined ? b[k] : old?.[k]);
   const v = { kind: old?.kind ?? b.kind, title: txt(pick('title'), 100), governorate: pick('governorate'), village: txt(pick('village'), 80), unit: txt(pick('unit'), 20), unit_price: pick('unit_price'),
     currency: pick('currency'), min_units: +pick('min_units'), max_units: pick('max_units') == null || pick('max_units') === '' ? null : +pick('max_units'),
