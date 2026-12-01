@@ -6,7 +6,7 @@
 import { spawn as nodeSpawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import * as d from './domain.js';
-import { one, run, fail, need, txt } from './xcommon.js';
+import { one, all, run, fail, need, txt, isStaff } from './xcommon.js';
 
 const KEYS = ['live_fb_mode', 'live_fb_page_id', 'live_fb_token', 'live_fb_rtmp', 'live_fb_key', 'live_fb_page_url', 'live_fb_api'];
 const get = (db, k) => one(db, 'SELECT value FROM settings WHERE key=?', k)?.value || null;
@@ -110,7 +110,7 @@ export function createLiveHub(db, { ffmpeg, spawn = nodeSpawn, fetchFn = (...a) 
 // البث العام: هل يعمل الآن، وعنوانه ورابطه على فيسبوك (للعرض داخل التطبيق)
 export function general(db) {
   const at = get(db, 'live_general_at');
-  return { live: !!at, since: at ? +at : null, title: get(db, 'live_general_title'), url: get(db, 'live_general_url'), page_url: get(db, 'live_fb_page_url') };
+  return { live: !!at, since: at ? +at : null, title: get(db, 'live_general_title'), url: get(db, 'live_general_url'), page_url: get(db, 'live_fb_page_url'), lot: +get(db, 'live_general_lot') || null };
 }
 // الرابط اليدوي للبث العام: يلصقه الموظف إن كان الربط يدويًا
 export function setGeneralUrl(db, actor, url, now) {
@@ -119,4 +119,47 @@ export function setGeneralUrl(db, actor, url, now) {
   need(!u || /^https:\/\/[^\s<>"']+$/.test(u), 'INVALID', 'الرابط يبدأ بـ https://');
   put(db, 'live_general_url', u); d.audit(db, actor, 'live.general.url', 'settings', null, { url: u }, now);
   return general(db);
+}
+
+// العرض المعروض الآن على الشاشة في البث العام: يزايد عليه المشاهدون من تحت الفيديو مباشرة
+export function setGeneralLot(db, actor, auctionId, now) {
+  d.requireRole(actor, 'manage');
+  if (auctionId) { const a = d.getAuction(db, auctionId); need(a.status === 'open', 'BAD_STATE', 'العرض غير مفتوح للمزايدة.'); }
+  put(db, 'live_general_lot', auctionId ? String(auctionId) : '');
+  d.audit(db, actor, 'live.lot', 'auction', auctionId || null, null, now);
+  return general(db);
+}
+
+// ───────── الكتابة أثناء البث ─────────
+const LAST = new Map(); // آخر رسالة لكل مستخدم، لمنع الإغراق
+export function postMsg(db, user, channel, text, now) {
+  d.requireUser(user);
+  const t = txt(text, 200);
+  need(t, 'INVALID', 'اكتب رسالتك.');
+  need(!one(db, 'SELECT 1 FROM live_bans WHERE user_id=?', user.id), 'BANNED', 'أُوقفت كتابتك في البث من الإدارة.', 403);
+  if (channel) d.getAuction(db, channel);
+  need(isStaff(user) || now - (LAST.get(user.id) ?? 0) >= 3000, 'SLOW', 'انتظر ثلاث ثوانٍ بين الرسائل.', 429);
+  LAST.set(user.id, now);
+  const id = Number(run(db, 'INSERT INTO live_msgs (channel,user_id,text,at) VALUES (?,?,?,?)', channel, user.id, t, now).lastInsertRowid);
+  return { id };
+}
+// آخر الرسائل؛ المخفية يراها الموظفون فقط، معلَّمة
+export function listMsgs(db, user, channel, after = 0) {
+  const staff = isStaff(user);
+  const rows = all(db, `SELECT m.id, m.text, m.at, m.hidden, m.user_id, u.name, u.role, u.account_type FROM live_msgs m JOIN users u ON u.id=m.user_id
+    WHERE m.channel=? AND m.id>? ${staff ? '' : 'AND m.hidden=0'} ORDER BY m.id DESC LIMIT 100`, channel, after).reverse();
+  return rows.map((m) => ({ id: m.id, text: m.text, at: m.at, hidden: !!m.hidden, name: m.name, staff: ['admin', 'ops', 'warehouse', 'accountant'].includes(m.role), mine: user?.id === m.user_id, user_id: staff ? m.user_id : undefined }));
+}
+export function hideMsg(db, actor, id, now) {
+  d.requireRole(actor, 'manage');
+  run(db, 'UPDATE live_msgs SET hidden=1 WHERE id=?', id);
+  d.audit(db, actor, 'live.msg.hide', 'live_msg', id, null, now);
+  return { ok: true };
+}
+export function banUser(db, actor, userId, on, now) {
+  d.requireRole(actor, 'manage');
+  if (on) { run(db, 'INSERT OR IGNORE INTO live_bans (user_id,by_id,at) VALUES (?,?,?)', userId, actor.id, now); run(db, 'UPDATE live_msgs SET hidden=1 WHERE user_id=?', userId); }
+  else run(db, 'DELETE FROM live_bans WHERE user_id=?', userId);
+  d.audit(db, actor, on ? 'live.ban' : 'live.unban', 'user', userId, null, now);
+  return { ok: true };
 }

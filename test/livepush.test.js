@@ -67,3 +67,22 @@ test('البث العام من زر «بث مباشر»: غير مربوط بع�
   hub.stop(s.ops, 0);
   assert.equal(LP.general(s.db).live, false);
 });
+test('الكتابة أثناء البث والعرض الحالي للمزايدة: رسائل بحد سرعة، إخفاء وإيقاف من الإدارة', () => {
+  const s = setup();
+  s.db.prepare("INSERT INTO users (id,name,role) VALUES (20,'مشاهد','user')").run();
+  const v = s.db.prepare('SELECT * FROM users WHERE id=20').get();
+  code(() => LP.postMsg(s.db, null, 0, 'مرحبا', T0), 'UNAUTHENTICATED');
+  const m1 = LP.postMsg(s.db, v, 0, 'كم وزن الخروف الأبيض؟', T0);
+  code(() => LP.postMsg(s.db, v, 0, 'ثانية', T0 + 1000), 'SLOW');
+  LP.postMsg(s.db, s.ops, 0, 'نحو 55 كغ', T0 + 1000);
+  LP.postMsg(s.db, v, s.id, 'على العرض نفسه', T0 + 5000);
+  assert.deepEqual(LP.listMsgs(s.db, null, 0).map((x) => x.text), ['كم وزن الخروف الأبيض؟', 'نحو 55 كغ']);
+  assert.equal(LP.listMsgs(s.db, null, 0, m1.id).length, 1);
+  code(() => LP.hideMsg(s.db, v, m1.id, T0), 'FORBIDDEN');
+  LP.hideMsg(s.db, s.ops, m1.id, T0);
+  assert.equal(LP.listMsgs(s.db, null, 0).length, 1); assert.equal(LP.listMsgs(s.db, s.ops, 0).length, 2);
+  LP.banUser(s.db, s.ops, 20, true, T0);
+  code(() => LP.postMsg(s.db, v, 0, 'x', T0 + 99_000), 'BANNED');
+  assert.equal(LP.setGeneralLot(s.db, s.ops, s.id, T0).lot, s.id);
+  assert.equal(LP.setGeneralLot(s.db, s.ops, null, T0).lot, null);
+});

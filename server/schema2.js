@@ -93,4 +93,9 @@ CREATE TABLE IF NOT EXISTS ph_orders (id INTEGER PRIMARY KEY, store_id INTEGER N
   status TEXT NOT NULL DEFAULT 'placed' CHECK (status IN ('placed','rx_rejected','paid','ready','received','cancelled')),
   fee_bps INTEGER NOT NULL DEFAULT 0, fee INTEGER NOT NULL DEFAULT 0, reason TEXT, created_at INTEGER NOT NULL, paid_at INTEGER, ready_at INTEGER, closed_at INTEGER, rx_ok INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS ph_items (id INTEGER PRIMARY KEY, order_id INTEGER NOT NULL REFERENCES ph_orders(id), product_id INTEGER NOT NULL, name TEXT NOT NULL, qty INTEGER NOT NULL, price INTEGER NOT NULL, rx INTEGER NOT NULL DEFAULT 0);
+
+-- الكتابة أثناء البث المباشر: القناة 0 للبث العام، أو رقم العرض
+CREATE TABLE IF NOT EXISTS live_msgs (id INTEGER PRIMARY KEY, channel INTEGER NOT NULL, user_id INTEGER NOT NULL REFERENCES users(id), text TEXT NOT NULL, hidden INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS live_msgs_ch ON live_msgs(channel, id);
+CREATE TABLE IF NOT EXISTS live_bans (user_id INTEGER PRIMARY KEY, by_id INTEGER, at INTEGER NOT NULL);
 `;
