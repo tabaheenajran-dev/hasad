@@ -22,6 +22,7 @@ import * as HB from './herd.js';
 import * as SV from './services.js';
 import * as GD from './groupdeals.js';
 import * as EX from './extras.js';
+import * as PH from './pharmacy.js';
 import { xfileSlot, addXFile, listXFiles, xfileForServe, removeXFile } from './xfiles.js';
 import * as CR from './credit.js';
 import { OPPX_SCHEMA, listExtras, pageExtras, addStrategy, removeStrategy } from './oppx.js';
@@ -69,6 +70,7 @@ export function createApp(db, { clock = () => Date.now(), uploads = process.env.
     HB.remindDue(db, now);  // مواعيد اللقاحات في دفتر المربّي
     SV.autoComplete(db, now); // تأكيد الخدمات المنجزة بعد 48 ساعة
     SV.expireRequests(db, now);
+    PH.autoReceive(db, now);   // تأكيد استلام طلبات الصيدليات بعد 48 ساعة
     GD.closeDue(db, now);     // تثبيت الشراء الجماعي أو رد المال عند الموعد
     CR.runCredit(db, now);       // الأجل الذي حلّ موعده: يوقف الشراء بالأجل ويُبلَّغ الكفيل، بلا غرامة      // ثمن ما سُلِّم ومرّت مهلة اعتراضه يُحوَّل للبائع
   }
@@ -469,6 +471,23 @@ export function createApp(db, { clock = () => Date.now(), uploads = process.env.
     ['POST', /^\/api\/calendar\/entries$/, ({ user, b, now }) => EX.saveEntry(db, user, null, b, now)],
     ['POST', /^\/api\/calendar\/entries\/(\d+)$/, ({ user, m, b, now }) => EX.saveEntry(db, user, +m[1], b, now)],
     ['POST', /^\/api\/calendar\/entries\/(\d+)\/delete$/, ({ user, m, now }) => EX.deleteEntry(db, user, +m[1], now)],
+    // الصيدليات البيطرية والزراعية
+    ['GET', /^\/api\/pharmacy$/, ({ user, url }) => ({ stores: PH.listStores(db, user, { kind: url.searchParams.get('kind') || undefined, governorate: url.searchParams.get('gov') || undefined }),
+      orders: user ? PH.myOrders(db, user) : [], kinds: PH.KINDS, categories: PH.CATEGORIES, governorates: d.GOVERNORATES, fee_bps: PH.feeBps(db) })],
+    ['POST', /^\/api\/pharmacy\/fee$/, ({ user, b, now }) => PH.setFee(db, user, b.bps, now)],
+    ['POST', /^\/api\/pharmacy\/stores$/, ({ user, b, now }) => PH.saveStore(db, user, null, b, now)],
+    ['POST', /^\/api\/pharmacy\/stores\/(\d+)$/, ({ user, m, b, now }) => PH.saveStore(db, user, +m[1], b, now)],
+    ['POST', /^\/api\/pharmacy\/stores\/(\d+)\/approve$/, ({ user, m, b, now }) => PH.approveStore(db, user, +m[1], !!b.ok, now)],
+    ['POST', /^\/api\/pharmacy\/stores\/(\d+)\/delete$/, ({ user, m, now }) => PH.deleteStore(db, user, +m[1], now)],
+    ['POST', /^\/api\/pharmacy\/products$/, ({ user, b, now }) => PH.saveProduct(db, user, null, b, now)],
+    ['POST', /^\/api\/pharmacy\/products\/(\d+)$/, ({ user, m, b, now }) => PH.saveProduct(db, user, +m[1], b, now)],
+    ['POST', /^\/api\/pharmacy\/products\/(\d+)\/delete$/, ({ user, m, now }) => PH.deleteProduct(db, user, +m[1], now)],
+    ['POST', /^\/api\/pharmacy\/orders$/, ({ user, b, now }) => PH.placeOrder(db, user, b, now)],
+    ['POST', /^\/api\/pharmacy\/orders\/(\d+)\/rx$/, ({ user, m, b, now }) => PH.reviewRx(db, user, +m[1], !!b.ok, b.reason, now)],
+    ['POST', /^\/api\/pharmacy\/orders\/(\d+)\/pay$/, ({ user, m, now }) => PH.payOrder(db, user, +m[1], now)],
+    ['POST', /^\/api\/pharmacy\/orders\/(\d+)\/ready$/, ({ user, m, now }) => PH.markReady(db, user, +m[1], now)],
+    ['POST', /^\/api\/pharmacy\/orders\/(\d+)\/received$/, ({ user, m, now }) => PH.confirmReceived(db, user, +m[1], now)],
+    ['POST', /^\/api\/pharmacy\/orders\/(\d+)\/cancel$/, ({ user, m, b, now }) => PH.cancelOrder(db, user, +m[1], b.reason, now)],
     ['GET', /^\/api\/bookings$/, ({ user }) => BK.listBookings(db, user)],
     ['POST', /^\/api\/bookings$/, ({ user, b, now }) => BK.createBooking(db, user, b, now)],
     ['GET', /^\/api\/bookings\/(\d+)$/, ({ user, m }) => BK.getBooking(db, user, +m[1])],

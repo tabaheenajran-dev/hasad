@@ -80,4 +80,17 @@ CREATE TABLE IF NOT EXISTS svc_requests (id INTEGER PRIMARY KEY, kind TEXT NOT N
 CREATE TABLE IF NOT EXISTS svc_offers (id INTEGER PRIMARY KEY, request_id INTEGER NOT NULL REFERENCES svc_requests(id), provider_id INTEGER NOT NULL, listing_id INTEGER NOT NULL,
   total INTEGER NOT NULL CHECK (total > 0), note TEXT, status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','accepted','declined','withdrawn')), created_at INTEGER NOT NULL,
   UNIQUE (request_id, provider_id));
+
+-- الصيدليات البيطرية والزراعية
+CREATE TABLE IF NOT EXISTS ph_stores (id INTEGER PRIMARY KEY, kind TEXT NOT NULL CHECK (kind IN ('vet','agri')), owner_id INTEGER NOT NULL REFERENCES users(id), name TEXT NOT NULL,
+  license_no TEXT NOT NULL, governorate TEXT NOT NULL, village TEXT, address TEXT, phone TEXT, hours TEXT, delivery INTEGER NOT NULL DEFAULT 0, delivery_note TEXT,
+  approved INTEGER NOT NULL DEFAULT 0, active INTEGER NOT NULL DEFAULT 1, created_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS ph_products (id INTEGER PRIMARY KEY, store_id INTEGER NOT NULL REFERENCES ph_stores(id), category TEXT NOT NULL, name TEXT NOT NULL, ingredient TEXT,
+  maker TEXT, pack TEXT, price INTEGER NOT NULL CHECK (price > 0), currency TEXT NOT NULL, stock INTEGER, rx INTEGER NOT NULL DEFAULT 0, withdrawal TEXT, usage TEXT,
+  active INTEGER NOT NULL DEFAULT 1, created_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS ph_orders (id INTEGER PRIMARY KEY, store_id INTEGER NOT NULL, customer_id INTEGER NOT NULL REFERENCES users(id), currency TEXT NOT NULL, total INTEGER NOT NULL,
+  delivery INTEGER NOT NULL DEFAULT 0, address TEXT, note TEXT, rx_needed INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'placed' CHECK (status IN ('placed','rx_rejected','paid','ready','received','cancelled')),
+  fee_bps INTEGER NOT NULL DEFAULT 0, fee INTEGER NOT NULL DEFAULT 0, reason TEXT, created_at INTEGER NOT NULL, paid_at INTEGER, ready_at INTEGER, closed_at INTEGER, rx_ok INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS ph_items (id INTEGER PRIMARY KEY, order_id INTEGER NOT NULL REFERENCES ph_orders(id), product_id INTEGER NOT NULL, name TEXT NOT NULL, qty INTEGER NOT NULL, price INTEGER NOT NULL, rx INTEGER NOT NULL DEFAULT 0);
 `;

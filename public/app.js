@@ -47,6 +47,7 @@ const IC = {
   board: '<path d="M9 4h6v3H9zM9 5.5H5V20h14V5.5h-4M8.5 13.5l2.5 2.5 4.5-5"/>',
   factory: '<path d="M3 20V10l6 4v-4l6 4V5h4v15zM7 17h2M12 17h2"/>',
   shield: '<path d="M12 3l7 3v6c0 4-3 7-7 9-4-2-7-5-7-9V6zM9 12l2 2 4-4"/>',
+  pharm: '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M12 8v8M8 12h8"/>',
   vet: '<path d="M6 3v5a4 4 0 0 0 8 0V3"/><path d="M10 12v3a4 4 0 0 0 8 0v-2"/><circle cx="18" cy="11" r="2"/><path d="M5 3h2M13 3h2"/>',
   route: '<path d="M6 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM18 9a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM8 17h6a3 3 0 0 0 0-6h-4a3 3 0 0 1 0-6h6"/>',
   grain: '<path d="M12 21V8M12 8c-1.8-.8-2.8-2.6-2.8-4.8C11 3.4 12 5.4 12 8zM12 8c1.8-.8 2.8-2.6 2.8-4.8C13 3.4 12 5.4 12 8zM12 13c-1.6-1.6-3.6-1.8-5.2-3.4 2.4-.8 4.4.4 5.2 3.4zM12 13c1.6-1.6 3.6-1.8 5.2-3.4-2.4-.8-4.4.4-5.2 3.4zM12 18c-1.6-1.6-3.6-1.8-5.2-3.4 2.4-.8 4.4.4 5.2 3.4zM12 18c1.6-1.6 3.6-1.8 5.2-3.4-2.4-.8-4.4.4-5.2 3.4z"/>',
@@ -73,6 +74,8 @@ const TYPES = {
   buyer: ['مشتري', 'other', 'زايد، احجز علفًا، وشارك بحصة في دفعة أو قطيع.'],
   vet: ['طبيب بيطري', 'vet', 'سجّل خدمتك في محافظتك، وتصلك طلبات الزيارة وحملات التلقيح من مربّي منطقتك.'],
   agri: ['مهندس زراعي', 'leaf', 'سجّل خدمتك في محافظتك، وتصلك طلبات الزيارة الميدانية وتحليل التربة وتشخيص الآفات من مزارعي منطقتك.'],
+  vet_pharmacy: ['صيدلية بيطرية', 'pharm', 'اعرض أدويتك ولقاحاتك ومستلزماتك البيطرية لمربّي محافظتك، واستلم الطلبات والوصفات.'],
+  agri_pharmacy: ['صيدلية زراعية', 'pharm', 'اعرض مبيداتك وأسمدتك وبذورك لمزارعي محافظتك، واستلم الطلبات والوصفات.'],
 };
 const START = {
   feed_trader: [['#/feed', 'افتح مخزونك وأضف أصنافك'], ['#/auctions/new', 'اعرض علفًا في المزاد'], ['#/requests/new', 'اطلب حبوبًا للتصنيع']],
@@ -83,6 +86,8 @@ const START = {
   buyer: [['#/auctions', 'تصفح المزادات'], ['#/feed', 'مراكز العلف والحبوب'], ['#/opps', 'فرص الحصص']],
   vet: [['#/services/vet', 'سجّل خدمتك البيطرية وترخيصك'], ['#/group', 'أعلن حملة تلقيح لقرية'], ['#/herd', 'دفتر المربّي']],
   agri: [['#/services/agri', 'سجّل خدمتك ورقم عضويتك في النقابة'], ['#/calendar', 'تقويم المزارع'], ['#/warehouse', 'مختبر الحبوب']],
+  vet_pharmacy: [['#/pharmacy', 'سجّل صيدليتك وترخيصها'], ['#/pharmacy', 'أضف أصنافك'], ['#/services/vet', 'الأطباء البيطريون']],
+  agri_pharmacy: [['#/pharmacy', 'سجّل صيدليتك وترخيصها'], ['#/pharmacy', 'أضف أصنافك'], ['#/services/agri', 'المهندسون الزراعيون']],
 };
 const unitOf = (x) => (x.unit === 'ton' ? 'طن' : 'كيس'), packOf = (x) => (x.unit === 'ton' ? 'بالطن' : `كيس <span class="num">${x.bag_kg}</span> كغ`);
 const FEED_ST = { reserved: ['محجوز بانتظار الاستلام', 'warn'], picked_up: ['استُلم', 'ok'], cancelled: ['ملغى', 'done'], expired: ['انتهت مهلة الاستلام', 'bad'] };
@@ -138,11 +143,11 @@ phone.addEventListener('change', () => { if ((location.hash || '') === '#/admin'
 const NAV = PANEL ? [
   ['التشغيل', [['#/admin', 'الإدارة والتسويات', 'shield'], ['#/ops', 'أكمل الشحنة', 'board'], ['#/supply', 'توريد المنصة', 'truck'], ['#/make', 'التصنيع والتعبئة', 'factory'], ['#/support', 'خدمة العملاء', 'slip']]],
   ['السوق والتمويل', [['#/auctions', 'العروض والاعتماد', 'gavel'], ['#/livestock', 'المواشي', 'sheep'], ['#/opps', 'فرص الحصص', 'shares'], ['#/farm', 'تمويل الموسم', 'leaf'], ['#/credit', 'الشراء بالأجل', 'slip'], ['#/feed', 'مراكز العلف والحبوب', 'feed'], ['#/requests', 'طلبات الشراء', 'slip'], ['#/prices', 'نشرة الأسعار', 'chart']]],
-  ['الأقسام الجديدة', [['#/sacrifice', 'أضحيتك من البيزار', 'sheep'], ['#/book', 'احجز بيعك', 'board'], ['#/warehouse', 'إيصال المستودع', 'feed'], ['#/herd', 'دفتر المربّي', 'slip'], ['#/services', 'المعدات والعمالة والبيطري والمهندس', 'truck'], ['#/group', 'الشراء الجماعي والحملات', 'feed'], ['#/live', 'مزاد مباشر', 'gavel'], ['#/byproducts', 'المنتجات الجانبية', 'board'], ['#/calendar', 'تقويم المزارع', 'leaf']]],
+  ['الأقسام الجديدة', [['#/sacrifice', 'أضحيتك من البيزار', 'sheep'], ['#/book', 'احجز بيعك', 'board'], ['#/warehouse', 'إيصال المستودع', 'feed'], ['#/herd', 'دفتر المربّي', 'slip'], ['#/services', 'المعدات والعمالة والبيطري والمهندس', 'truck'], ['#/pharmacy', 'الصيدليات البيطرية والزراعية', 'pharm'], ['#/group', 'الشراء الجماعي والحملات', 'feed'], ['#/live', 'مزاد مباشر', 'gavel'], ['#/byproducts', 'المنتجات الجانبية', 'board'], ['#/calendar', 'تقويم المزارع', 'leaf']]],
   ['النماذج', [['#/notary', 'توثيق العقود لدى الكاتب بالعدل', 'slip'], ['#/print/vet', 'نموذج الشهادة البيطرية', 'slip'], ['#/verify', 'التحقق من شهادة أو عقد', 'shield']]],
 ] : [
   ['السوق', [['#/', 'الرئيسية', 'home'], ['#/auctions', 'السوق والمزادات', 'gavel'], ['#/livestock', 'المواشي', 'sheep'], ['#/oil', 'زيت الزيتون', 'oil'], ['#/opps', 'فرص الحصص', 'shares'], ['#/mine', 'حصصي', 'slip'], ['#/record', 'سجل الأداء', 'chart'], ['#/requests', 'طلبات الشراء', 'slip'], ['#/urgent', 'بيع مستعجل', 'truck'], ['#/feed', 'مراكز العلف والحبوب', 'feed'], ['#/feed/mix', 'حاسبة خلطة العلف', 'feed'], ['#/credit', 'الشراء بالأجل', 'slip'], ['#/farm', 'تمويل الموسم', 'leaf'], ['#/prices', 'نشرة الأسعار', 'chart']]],
-  ['خدمات المزارع والمربّي', [['#/sacrifice', 'أضحيتك من البيزار', 'sheep'], ['#/book', 'احجز بيعك', 'board'], ['#/warehouse', 'إيصال المستودع', 'feed'], ['#/herd', 'دفتر المربّي', 'slip'], ['#/services', 'المعدات والعمالة والبيطري والمهندس', 'truck'], ['#/group', 'الشراء الجماعي والحملات', 'feed'], ['#/live', 'مزاد مباشر', 'gavel'], ['#/byproducts', 'المنتجات الجانبية', 'board'], ['#/calendar', 'تقويم المزارع', 'leaf']]],
+  ['خدمات المزارع والمربّي', [['#/sacrifice', 'أضحيتك من البيزار', 'sheep'], ['#/book', 'احجز بيعك', 'board'], ['#/warehouse', 'إيصال المستودع', 'feed'], ['#/herd', 'دفتر المربّي', 'slip'], ['#/services', 'المعدات والعمالة والبيطري والمهندس', 'truck'], ['#/pharmacy', 'الصيدليات البيطرية والزراعية', 'pharm'], ['#/group', 'الشراء الجماعي والحملات', 'feed'], ['#/live', 'مزاد مباشر', 'gavel'], ['#/byproducts', 'المنتجات الجانبية', 'board'], ['#/calendar', 'تقويم المزارع', 'leaf']]],
   ['قريبًا', [['#/veg', 'سوق الخضار', 'leaf'], ['#/fruits', 'سوق الفواكه والثمار', 'fruit'], ['#/export', 'التصدير', 'ship']]],
   ['عن التطبيق', [['#/scenario', 'كيف يعمل التطبيق', 'route']]],
 ];
@@ -924,7 +929,7 @@ const svBookingCard = (b) => `<div class="card"><div class="row between"><b>حج
   ${b.stars ? `<div class="small">التقييم ${'★'.repeat(b.stars)}${b.review ? `، ${esc(b.review)}` : ''}</div>` : ''}
   <div class="row" style="margin-top:6px">
   ${b.mine_as === 'provider' && b.status === 'requested' ? `<button type="button" class="btn sm" data-act="svResp" data-id="${b.id}/accept">اقبل</button><button type="button" class="btn sm ghost" data-act="svResp" data-id="${b.id}/reject">اعتذر</button>` : ''}
-  ${b.mine_as === 'client' && b.status === 'accepted' ? `<button type="button" class="btn sm" data-act="svPay" data-id="${b.id}">ادفع ${money(b.total, b.currency).replace(/<[^>]+>/g, '')}</button>` : ''}
+  ${b.mine_as === 'client' && b.status === 'accepted' ? `<button type="button" class="btn sm" data-act="svPay" data-id="${b.id}">ادفع الحجز</button>` : ''}
   ${b.mine_as === 'provider' && b.status === 'paid' ? `<button type="button" class="btn sm" data-act="svDone" data-id="${b.id}">أنجزت العمل</button>` : ''}
   ${b.mine_as === 'client' && b.status === 'done' ? `<button type="button" class="btn sm" data-act="svConfirm" data-id="${b.id}">أكّد الإنجاز وقيّم</button>` : ''}
   ${b.mine_as !== 'staff' && ['requested', 'accepted', 'paid'].includes(b.status) ? `<button type="button" class="btn sm ghost" data-act="svCancel" data-id="${b.id}">ألغِ</button>` : ''}
@@ -1038,6 +1043,54 @@ const svReqCard = (r) => `<div class="card"><div class="row between"><b>${r.mine
   ${r.mine ? (r.offers.length ? `<h3 style="margin:8px 0 4px">عروض الأسعار (${r.offers.length})</h3>${r.offers.map((o) => `<div class="tk"><span>${esc(o.provider)}، ${esc(o.listing.title)}${o.listing.rating ? `، ★ ${o.listing.rating}` : ''}${o.note ? `<br><span class="small muted">${esc(o.note)}</span>` : ''}</span><b>${money(o.total, r.currency)} ${r.status === 'open' && o.status === 'pending' ? `<button type="button" class="btn sm" data-act="svAccept" data-id="${o.id}">اختر هذا العرض</button>` : o.status === 'accepted' ? '<span class="tag ok">المختار</span>' : ''}</b></div>`).join('')}` : r.status === 'open' ? '<p class="small muted">لم تصل عروض بعد. يصلك إشعار عند كل عرض.</p>' : '')
     : r.status === 'open' && S.me ? `<form data-form="svOffer" data-id="${r.id}" class="row" style="margin-top:6px"><input name="total" type="number" min="0.01" step="0.01" required placeholder="سعرك للطلب كله (${r.currency})" style="width:190px" value="${r.my_offer ? r.my_offer.total / 100 : ''}"><input name="note" maxlength="300" placeholder="ما يشمله السعر" style="flex:1;min-width:140px" value="${esc(r.my_offer?.note ?? '')}"><button class="btn sm">${r.my_offer?.status === 'pending' ? 'عدّل عرضك' : 'أرسل عرض سعر'}</button>${r.my_offer?.status === 'pending' ? `<button type="button" class="btn sm ghost" data-act="svWithdraw" data-id="${r.my_offer.id}">اسحب عرضك</button>` : ''}</form>${r.offers_count ? `<p class="small muted">${r.offers_count} عرض حتى الآن.</p>` : ''}` : ''}
   ${r.mine && r.status === 'open' ? `<button type="button" class="btn sm ghost" style="margin-top:6px" data-act="svReqCancel" data-id="${r.id}">ألغِ الطلب</button>` : ''}${can('admin') && r.status !== 'accepted' ? `<button type="button" class="btn sm danger" style="margin-top:6px" data-act="svReqDel" data-id="${r.id}">احذف</button>` : ''}</div>`;
+
+// ───────── الصيدليات البيطرية والزراعية ─────────
+const PH_ST = { placed: 'warn', rx_rejected: 'bad', paid: 'info', ready: 'ok', received: 'ok', cancelled: 'bad' };
+const phStoreForm = (R, k, st = {}) => `<form data-form="phStore" data-id="${st.id ?? ''}" data-kind="${k}" class="f" style="margin-top:8px">
+  <label>اسم الصيدلية<input name="name" required maxlength="80" value="${esc(st.name ?? '')}"></label><label>رقم ترخيص الصيدلية<input name="license_no" required maxlength="40" value="${esc(st.license_no ?? '')}"></label>
+  <label>المحافظة<select name="governorate" required>${govOpts(R.governorates, st.governorate)}</select></label><label>المدينة أو القرية<input name="village" maxlength="80" value="${esc(st.village ?? '')}"></label>
+  <label class="full">العنوان<input name="address" maxlength="160" value="${esc(st.address ?? '')}"></label><label>الجوال<input name="phone" maxlength="30" dir="ltr" value="${esc(st.phone ?? '')}"></label><label>ساعات العمل<input name="hours" maxlength="80" value="${esc(st.hours ?? '')}"></label>
+  <label class="row" style="margin:0;gap:6px"><input type="checkbox" name="delivery" ${st.delivery ? 'checked' : ''} style="width:20px;height:20px"> أوصل الطلبات</label><label>شروط التوصيل<input name="delivery_note" maxlength="160" value="${esc(st.delivery_note ?? '')}" placeholder="داخل المدينة مجانًا…"></label>
+  ${st.id ? `<label class="row" style="margin:0;gap:6px"><input type="checkbox" name="active" ${st.active ? 'checked' : ''} style="width:20px;height:20px"> مفتوحة للطلبات</label>` : ''}
+  <div class="full row"><button class="btn sm">${st.id ? 'احفظ' : 'سجّل صيدليتك'}</button>${st.id && can('admin') ? `<button type="button" class="btn sm danger" data-act="phStoreDel" data-id="${st.id}">احذف الصيدلية</button>` : ''}</div>
+  ${st.id ? '' : '<p class="full small muted">تظهر صيدليتك للمربّين والمزارعين بعد أن تتحقق الإدارة من ترخيصها.</p>'}</form>`;
+const phProdForm = (R, st, p = {}) => `<form data-form="phProd" data-id="${p.id ?? ''}" data-store="${st.id}" class="f" style="margin-top:6px">
+  <label>التصنيف<select name="category">${opts(R.categories[st.kind], p.category)}</select></label><label>الاسم التجاري<input name="name" required maxlength="100" value="${esc(p.name ?? '')}"></label>
+  <label>المادة الفعالة<input name="ingredient" maxlength="120" value="${esc(p.ingredient ?? '')}"></label><label>الشركة المصنّعة<input name="maker" maxlength="80" value="${esc(p.maker ?? '')}"></label>
+  <label>العبوة<input name="pack" maxlength="60" value="${esc(p.pack ?? '')}" placeholder="100 مل، 1 كغ…"></label><label>السعر<input name="price" type="number" min="0.01" step="0.01" required value="${p.price ? p.price / 100 : ''}"></label>
+  <label>العملة<select name="currency">${['USD', 'SYP'].map((c) => `<option ${c === p.currency ? 'selected' : ''}>${c}</option>`).join('')}</select></label><label>المخزون (فارغ: بلا حد)<input name="stock" type="number" min="0" value="${p.stock ?? ''}"></label>
+  <label>${st.kind === 'vet' ? 'فترة السحب' : 'فترة الأمان قبل الحصاد'}<input name="withdrawal" maxlength="80" value="${esc(p.withdrawal ?? '')}"></label><label class="full">طريقة الاستعمال<input name="usage" maxlength="300" value="${esc(p.usage ?? '')}"></label>
+  <label class="row" style="margin:0;gap:6px"><input type="checkbox" name="rx" ${p.rx ? 'checked' : ''} style="width:20px;height:20px"> يُصرف بوصفة ${st.kind === 'vet' ? 'طبيب بيطري' : 'مهندس زراعي'}</label>
+  ${p.id ? `<label class="row" style="margin:0;gap:6px"><input type="checkbox" name="active" ${p.active ? 'checked' : ''} style="width:20px;height:20px"> متاح</label>` : ''}
+  <div class="full row"><button class="btn sm ghost">${p.id ? 'احفظ' : 'أضف الصنف'}</button>${p.id ? `<button type="button" class="btn sm danger" data-act="phProdDel" data-id="${p.id}">احذف</button>` : ''}</div></form>`;
+const phStoreCard = (st, R) => `<div class="card"><div class="row between"><b>${esc(st.name)}</b><span class="row">${st.approved ? '<span class="tag ok">مرخّصة</span>' : '<span class="tag warn">بانتظار اعتماد الترخيص</span>'}${st.active ? '' : '<span class="tag">مغلقة</span>'}<span class="tag">${esc(st.kind_label)}</span></span></div>
+  <div class="small">${esc([st.address, st.village, st.governorate].filter(Boolean).join('، '))}${st.hours ? `، ${esc(st.hours)}` : ''}${st.delivery ? `، <span class="tag info">توصيل</span> ${esc(st.delivery_note || '')}` : ''}${st.mine && st.license_no ? `، ترخيص ${esc(st.license_no)}` : ''}</div>
+  ${st.products.length ? `<form data-form="phOrder" data-store="${st.id}" style="margin-top:8px"><div class="scroll"><table><tr><th>الصنف</th><th>العبوة</th><th>السعر</th><th>المتوفر</th>${S.me && st.owner_id !== S.me.id ? '<th>الكمية</th>' : ''}</tr>${st.products.map((p) => `<tr${p.active ? '' : ' style="opacity:.5"'}><td><b>${esc(p.name)}</b>${p.rx ? ' <span class="tag warn">بوصفة</span>' : ''}<div class="small muted">${esc(p.category_label)}${p.ingredient ? `، ${esc(p.ingredient)}` : ''}${p.maker ? `، ${esc(p.maker)}` : ''}${p.withdrawal ? `، ${st.kind === 'vet' ? 'السحب' : 'الأمان'}: ${esc(p.withdrawal)}` : ''}</div>${p.usage ? `<div class="small muted">${esc(p.usage)}</div>` : ''}</td><td class="small">${esc(p.pack || '—')}</td><td>${money(p.price, p.currency)}</td><td class="num">${p.stock ?? '—'}</td>${S.me && st.owner_id !== S.me.id ? `<td><input name="q_${p.id}" type="number" min="0" ${p.stock != null ? `max="${p.stock}"` : ''} value="0" style="width:70px"></td>` : ''}</tr>`).join('')}</table></div>
+    ${S.me && st.owner_id !== S.me.id && st.approved && st.active ? `<div class="row" style="margin-top:6px">${st.delivery ? '<label class="row small" style="margin:0;gap:4px"><input type="checkbox" name="delivery"> توصيل إلى</label><input name="address" maxlength="160" placeholder="العنوان" style="flex:1;min-width:140px">' : ''}<input name="note" maxlength="300" placeholder="ملاحظة للصيدلية" style="flex:1;min-width:140px"><button class="btn sm">اطلب</button></div><p class="small muted">الأصناف التي تحتاج وصفة: ترفع صورة الوصفة بعد الطلب، وتدفع بعد موافقة الصيدلية.</p>` : ''}</form>` : '<p class="small muted">لا أصناف معروضة بعد.</p>'}
+  ${isOps() && st.owner_id !== S.me?.id ? `<div class="row" style="margin-top:6px">${st.approved ? `<button type="button" class="btn sm ghost" data-act="phApprove" data-id="${st.id}" data-ok="0">أوقفها</button>` : `<button type="button" class="btn sm" data-act="phApprove" data-id="${st.id}" data-ok="1">اعتمد الترخيص</button>`}</div>` : ''}
+  ${st.mine ? `<details style="margin-top:8px"><summary class="small"><b>إدارة الصيدلية والأصناف</b></summary>${phStoreForm(R, st.kind, st)}<h3 style="margin:10px 0 0">الأصناف</h3>${st.products.map((p) => `<details style="margin-top:4px"><summary class="small">${esc(p.name)}</summary>${phProdForm(R, st, p)}</details>`).join('')}<h3 style="margin:10px 0 0">صنف جديد</h3>${phProdForm(R, st)}</details>` : ''}</div>`;
+const phOrderCard = (o) => `<div class="card"><div class="row between"><b>طلب ${o.id}: ${esc(o.store.name)}</b><span class="tag ${PH_ST[o.status]}">${esc(o.status_label)}</span></div>
+  <div class="small">${o.items.map((i) => `${esc(i.name)} × ${i.qty}${i.rx ? ' <span class="tag warn">بوصفة</span>' : ''}`).join('، ')}</div>
+  <div class="small muted">${o.mine_as === 'store' ? `الزبون ${esc(o.customer.name)} <bdi dir="ltr">${esc(o.customer.phone || '')}</bdi>، ` : o.store.phone ? `جوال الصيدلية <bdi dir="ltr">${esc(o.store.phone)}</bdi>، ` : ''}${o.delivery ? `توصيل إلى ${esc(o.address)}` : 'استلام من الصيدلية'}${o.note ? `، ${esc(o.note)}` : ''}</div>
+  <div class="tk"><span>الإجمالي</span><b>${money(o.total, o.currency)}</b></div>${o.reason ? `<div class="small muted">${esc(o.reason)}</div>` : ''}
+  ${o.rx_needed ? `<div class="small"><b>الوصفة</b> ${o.rx_ok ? '<span class="tag ok">مقبولة</span>' : o.status === 'rx_rejected' ? '<span class="tag bad">مرفوضة</span>' : '<span class="tag warn">بانتظار المراجعة</span>'}</div>${xGallery(o.rx_files)}${o.mine_as === 'customer' && o.status === 'placed' && !o.rx_ok ? xUpForm('ph_rx', o.id, 'ارفع صورة الوصفة') : ''}
+    ${o.mine_as === 'store' && o.status === 'placed' && !o.rx_ok && o.rx_files.length ? `<div class="row"><button type="button" class="btn sm" data-act="phRx" data-id="${o.id}" data-ok="1">اقبل الوصفة</button><button type="button" class="btn sm ghost" data-act="phRx" data-id="${o.id}" data-ok="0">ارفضها</button></div>` : ''}` : ''}
+  <div class="row" style="margin-top:6px">
+  ${o.mine_as === 'customer' && o.status === 'placed' && (!o.rx_needed || o.rx_ok) ? `<button type="button" class="btn sm" data-act="phPay" data-id="${o.id}">ادفع الطلب</button>` : ''}
+  ${o.mine_as === 'store' && o.status === 'paid' ? `<button type="button" class="btn sm" data-act="phReady" data-id="${o.id}">جاهز للاستلام</button>` : ''}
+  ${o.mine_as === 'customer' && o.status === 'ready' ? `<button type="button" class="btn sm" data-act="phRecv" data-id="${o.id}">استلمت الطلب</button>` : ''}
+  ${['placed', 'rx_rejected', 'paid'].includes(o.status) || (can('admin') && o.status === 'ready') ? `<button type="button" class="btn sm ghost" data-act="phCancel" data-id="${o.id}">ألغِ</button>` : ''}</div></div>`;
+V.pharmacy = async () => {
+  const k = S.phKind || (S.me?.account_type === 'agri_pharmacy' ? 'agri' : 'vet'), R = await api('GET', `/api/pharmacy?kind=${k}${S.phGov ? `&gov=${encodeURIComponent(S.phGov)}` : ''}`);
+  const acct = { vet: 'vet_pharmacy', agri: 'agri_pharmacy' }[k], mineStore = R.stores.find((x) => x.mine && x.owner_id === S.me?.id);
+  return `<div><h1 class="title">الصيدليات البيطرية والزراعية</h1><p class="lead">اطلب أدوية مواشيك ولقاحاتها، أو مبيدات أرضك وأسمدتها وبذورها، من صيدلية مرخّصة في محافظتك. المال محجوز لدى البيزار حتى تستلم، والأصناف التي تحتاج وصفة تُصرف بعد رفع الوصفة وموافقة الصيدلية.</p></div>
+  <div class="row tabs">${Object.entries(R.kinds).map(([x, t]) => `<button type="button" class="chip ${x === k ? 'on' : ''}" data-act="phKind" data-id="${x}">${t}</button>`).join('')}
+    <select data-change="phGov" style="width:auto" aria-label="المحافظة"><option value="">كل المحافظات</option>${R.governorates.map((g) => `<option ${g === S.phGov ? 'selected' : ''}>${g}</option>`).join('')}</select></div>
+  ${S.me && (S.me.account_type === acct || isOps()) && !mineStore ? `<details class="card" ${S.me.account_type === acct ? 'open' : ''}><summary><b>سجّل ${R.kinds[k]}</b></summary>${phStoreForm(R, k)}</details>` : ''}
+  ${R.stores.length ? R.stores.map((st) => phStoreCard(st, R)).join('') : '<div class="card empty">لا صيدليات معتمدة هنا بعد.</div>'}
+  ${S.me ? `<h2>الطلبات</h2>${R.orders.length ? R.orders.map(phOrderCard).join('') : '<div class="card empty">لا طلبات.</div>'}` : '<p><a href="#/login">سجّل الدخول</a> لتطلب.</p>'}
+  ${can('admin', 'accountant') ? `<form data-form="phFee" class="row card"><label style="margin:0">نسبة المنصة من طلبات الصيدليات % (فارغ = صفر)<input name="pct" type="number" min="0" max="30" step="0.01" value="${R.fee_bps ? R.fee_bps / 100 : ''}" style="width:100px"></label><button class="btn sm">احفظ</button></form>` : ''}`;
+};
 
 // ───────── «احجز بيعك» ─────────
 const STG_TONE = { new: 'warn', contacted: 'info', assessing: 'info', assessed: 'info', listed: 'ok', sold: 'ok', unsold: '', cancelled: 'bad' };
@@ -2963,6 +3016,7 @@ async function route() {
   else if (h === '/prices') view = V.prices();
   else if (h === '/fees') view = V.fees();
   else if (h === '/book') view = V.book();
+  else if (h === '/pharmacy') view = V.pharmacy();
   else if (h === '/calendar') view = V.calendar();
   else if (h === '/live') view = V.live();
   else if (h === '/byproducts') view = V.byproducts();
@@ -3012,6 +3066,7 @@ document.addEventListener('change', async (e) => {
   if (e.target.matches('[data-change="svGov"]')) { S.svGov = e.target.value || null; route(); return; }
   if (e.target.matches('[data-change="gdGov"]')) { S.gdGov = e.target.value || null; route(); return; }
   if (e.target.matches('[data-change="calGov"]')) { S.calGov = e.target.value || null; route(); return; }
+  if (e.target.matches('[data-change="phGov"]')) { S.phGov = e.target.value || null; route(); return; }
   if (e.target.id === 'userSel' || e.target.matches('[data-usersel]')) {
     try { e.target.value ? await api('POST', '/api/login', { user_id: +e.target.value }) : await api('POST', '/api/logout'); await refreshMe(); if (!S.me && !PANEL) location.hash = '#/site'; route(); } catch (err) { toast(err.message, true); }
   }
@@ -3144,6 +3199,10 @@ const FORMS = {
   calThr: (f) => run(() => api('POST', '/api/calendar/thresholds', { frost_c: f.frost_c.value, rain_mm: f.rain_mm.value, heat_c: f.heat_c.value }), 'حُفظت العتبات.'),
   svReq: (f) => run(() => api('POST', '/api/services/requests', { kind: f.dataset.kind, subtype: f.subtype.value, governorate: f.governorate.value, village: f.village.value, place: f.place.value, start_date: dateMs(f.start.value), units: +f.units.value, rate_unit: f.rate_unit.value, budget: f.budget.value ? toMinor(f.budget.value) : null, currency: f.currency.value, note: f.note.value }), 'أُرسل طلبك لأصحاب الخدمة في محافظتك.'),
   svOffer: (f) => run(() => api('POST', `/api/services/requests/${f.dataset.id}/offer`, { total: toMinor(f.total.value), note: f.note.value }), 'أُرسل عرضك للمزارع.'),
+  phStore: (f) => run(() => api('POST', `/api/pharmacy/stores${f.dataset.id ? `/${f.dataset.id}` : ''}`, { kind: f.dataset.kind, name: f.name.value, license_no: f.license_no.value, governorate: f.governorate.value, village: f.village.value, address: f.address.value, phone: f.phone.value, hours: f.hours.value, delivery: f.delivery.checked, delivery_note: f.delivery_note.value, ...(f.active ? { active: f.active.checked } : {}) }), 'حُفظت الصيدلية.'),
+  phProd: (f) => run(() => api('POST', `/api/pharmacy/products${f.dataset.id ? `/${f.dataset.id}` : ''}`, { store_id: +f.dataset.store, category: f.category.value, name: f.name.value, ingredient: f.ingredient.value, maker: f.maker.value, pack: f.pack.value, price: toMinor(f.price.value), currency: f.currency.value, stock: f.stock.value === '' ? null : +f.stock.value, withdrawal: f.withdrawal.value, usage: f.usage.value, rx: f.rx.checked, ...(f.active ? { active: f.active.checked } : {}) }), 'حُفظ الصنف.'),
+  phOrder: (f) => run(() => { const items = [...f.querySelectorAll('input[name^="q_"]')].filter((x) => +x.value > 0).map((x) => ({ product_id: +x.name.slice(2), qty: +x.value })); if (!items.length) throw new Error('اكتب كمية صنف واحد على الأقل.'); return api('POST', '/api/pharmacy/orders', { store_id: +f.dataset.store, items, delivery: !!f.delivery?.checked, address: f.address?.value, note: f.note?.value }); }, 'أُرسل الطلب. ادفع من «الطلبات»، أو ارفع الوصفة إن طُلبت.'),
+  phFee: (f) => run(() => api('POST', '/api/pharmacy/fee', { bps: f.pct.value === '' ? null : Math.round(parseFloat(f.pct.value) * 100) }), 'حُفظت النسبة.'),
   bookNew: (f) => run(() => api('POST', '/api/bookings', { ...bookBody(f), seller_name: f.seller_name.value, phone: f.phone.value, ...(f.dataset.staff && f.seller_id.value ? { seller_id: +f.seller_id.value } : {}) }), 'أُرسل الحجز. سيتصل بك فريق البيزار.', () => route()),
   bookEdit: (f) => run(() => api('POST', `/api/bookings/${f.dataset.id}`, { ...bookBody(f), seller_name: f.seller_name.value, phone: f.phone.value, seller_id: f.seller_id.value ? +f.seller_id.value : null,
     status: f.status.value, assessor_id: f.assessor_id.value ? +f.assessor_id.value : null, sale_date: f.sale_date.value, cancel_reason: f.cancel_reason.value, staff_note: f.staff_note.value }), 'حُفظ الحجز.', () => route()),
@@ -3352,6 +3411,15 @@ const ACTS = {
   svWithdraw: (id) => run(() => api('POST', `/api/services/offers/${id}/withdraw`), 'سُحب عرضك.'),
   svReqCancel: (id) => confirm('تلغي الطلب؟') && run(() => api('POST', `/api/services/requests/${id}/cancel`), 'أُلغي الطلب.'),
   svReqDel: (id) => confirm('حذف الطلب؟') && run(() => api('POST', `/api/services/requests/${id}/delete`), 'حُذف.'),
+  phKind: (k) => { S.phKind = k; route(); },
+  phApprove: (id, b) => run(() => api('POST', `/api/pharmacy/stores/${id}/approve`, { ok: b.dataset.ok === '1' }), 'تم.'),
+  phStoreDel: (id) => confirm('حذف الصيدلية؟ إن كانت لها طلبات سابقة تُغلق وتُحفظ.') && run(() => api('POST', `/api/pharmacy/stores/${id}/delete`), 'تم.'),
+  phProdDel: (id) => confirm('حذف الصنف؟') && run(() => api('POST', `/api/pharmacy/products/${id}/delete`), 'تم.'),
+  phRx: (id, b) => { const ok = b.dataset.ok === '1', reason = ok ? null : prompt('سبب رفض الوصفة'); if (!ok && reason === null) return; return run(() => api('POST', `/api/pharmacy/orders/${id}/rx`, { ok, reason }), 'تم.'); },
+  phPay: (id) => confirm('يُحجز المبلغ من محفظتك حتى تستلم. تتابع؟') && run(() => api('POST', `/api/pharmacy/orders/${id}/pay`), 'دُفع. تجهّزه الصيدلية.'),
+  phReady: (id) => run(() => api('POST', `/api/pharmacy/orders/${id}/ready`), 'أُبلغ الزبون.'),
+  phRecv: (id) => confirm('استلمت طلبك كاملًا؟ يُحوَّل المال للصيدلية.') && run(() => api('POST', `/api/pharmacy/orders/${id}/received`), 'شكرًا.'),
+  phCancel: (id) => { const r = prompt('سبب الإلغاء'); if (r === null) return; return run(() => api('POST', `/api/pharmacy/orders/${id}/cancel`, { reason: r }), 'أُلغي، ورُدّ المدفوع إن وُجد.'); },
   bookCancel: (id) => confirm('تلغي هذا الحجز؟') && run(() => api('POST', `/api/bookings/${id}/cancel`), 'أُلغي الحجز.', () => route()),
   bookDel: (id) => confirm('حذف الحجز نهائيًا؟ العرض الذي نشأ منه، إن وُجد، يبقى.') && run(() => api('POST', `/api/bookings/${id}/delete`), 'حُذف الحجز.', () => route()),
   asDel: (id) => confirm('حذف المقيّم نهائيًا؟ حجوزاته التي لم تُقيَّم تعود إلى «تم الاتصال».') && run(() => api('POST', `/api/assessors/${id}/delete`), 'حُذف المقيّم.', () => route()),
