@@ -1,17 +1,16 @@
 // ٨) الشراء الجماعي للأعلاف: أهل القرية يجمعون طلباتهم في شاحنة كاملة بسعر الجملة شاملًا النقل.
-// ٦) حملات التلقيح الجماعية: طبيب بيطري معتمد يعلن حملة للقرية بسعر أقل للرأس.
+// ٦) حملات التلقيح الجماعية: يعلنها فريق البيزار للقرية بسعر أقل للرأس.
 // كل مشارك يدفع حصته فتُحجز لدى البيزار. إن بلغ المجموع الحد الأدنى في الموعد تُثبَّت الصفقة، وإلا يُرد المال لكل مشارك.
 import { tx } from './db.js';
 import * as d from './domain.js';
 import { one, all, run, fail, need, txt, isManage, isAdmin, CURS, isMoney, transfer } from './xcommon.js';
-import { feeBps } from './services.js';
 
 export const KINDS = { feed: 'شراء جماعي للأعلاف', vaccination: 'حملة تلقيح للقرية', other: 'شراء جماعي آخر' };
 export const STATUS = { open: 'مفتوحة للانضمام', confirmed: 'اكتمل العدد، ثابتة', failed: 'لم يكتمل العدد، رُدّ المال', delivered: 'سُلّمت', cancelled: 'ملغاة، رُدّ المال' };
 const deal = (db, id) => one(db, 'SELECT * FROM gd_deals WHERE id=?', id) ?? fail('NOT_FOUND', 'الصفقة غير موجودة', 404);
 const total = (db, id) => one(db, "SELECT COALESCE(SUM(units),0) n FROM gd_joins WHERE deal_id=? AND status<>'refunded'", id).n;
-// من ينظّم: التشغيل لأي صفقة، والطبيب البيطري المعتمد لحملات التلقيح فقط
-const canOrganize = (db, u, kind, gov) => isManage(u) || (kind === 'vaccination' && !!one(db, `SELECT 1 FROM svc_listings WHERE owner_id=? AND kind='vet' AND approved=1 AND active=1 ${gov ? 'AND governorate=?' : ''}`, u.id, ...(gov ? [gov] : [])));
+// من ينظّم: فريق البيزار (التشغيل والمدير)
+const canOrganize = (db, u) => isManage(u);
 
 export function saveDeal(db, user, id, b, now) {
   d.requireUser(user);
@@ -22,8 +21,7 @@ export function saveDeal(db, user, id, b, now) {
     const joined = total(db, id) > 0;
     // بعد انضمام أحد: لا يتغير السعر ولا الوحدة، ويُسمح بتمديد الموعد والوصف والحد الأقصى
     if (joined) need((b.unit_price ?? old.unit_price) === old.unit_price && (b.unit ?? old.unit) === old.unit && (b.currency ?? old.currency) === old.currency, 'BAD_STATE', 'انضم مشاركون. لا يتغير السعر أو الوحدة؛ ألغِ الصفقة وأعد إعلانها.');
-  } else if (b.kind === 'vaccination' && !isManage(user) && canOrganize(db, user, b.kind)) need(canOrganize(db, user, b.kind, b.governorate), 'OUT_OF_AREA', 'تعلن الحملة في محافظتك المسجلة في «البيطري المتنقل» فقط.');
-  else need(canOrganize(db, user, b.kind), 'FORBIDDEN', b.kind === 'vaccination' ? 'يعلن الحملة طبيب بيطري معتمد في «البيطري المتنقل» أو الإدارة.' : 'يعلن الشراء الجماعي فريق البيزار.', 403);
+  } else need(canOrganize(db, user), 'FORBIDDEN', 'يعلن الشراء الجماعي وحملات التلقيح فريق البيزار.', 403);
   const pick = (k) => (b[k] !== undefined ? b[k] : old?.[k]);
   const v = { kind: old?.kind ?? b.kind, title: txt(pick('title'), 100), governorate: pick('governorate'), village: txt(pick('village'), 80), unit: txt(pick('unit'), 20), unit_price: pick('unit_price'),
     currency: pick('currency'), min_units: +pick('min_units'), max_units: pick('max_units') == null || pick('max_units') === '' ? null : +pick('max_units'),
@@ -40,7 +38,7 @@ export function saveDeal(db, user, id, b, now) {
   if (old) run(db, 'UPDATE gd_deals SET title=?,governorate=?,village=?,unit=?,unit_price=?,currency=?,min_units=?,max_units=?,deadline=?,delivery_date=?,description=? WHERE id=?',
     v.title, v.governorate, v.village, v.unit, v.unit_price, v.currency, v.min_units, v.max_units, v.deadline, v.delivery_date, v.description, id);
   else id = Number(run(db, 'INSERT INTO gd_deals (kind,title,organizer_id,governorate,village,unit,unit_price,currency,min_units,max_units,deadline,delivery_date,description,fee_bps,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
-    v.kind, v.title, user.id, v.governorate, v.village, v.unit, v.unit_price, v.currency, v.min_units, v.max_units, v.deadline, v.delivery_date, v.description, v.kind === 'vaccination' && !isManage(user) ? feeBps(db, 'vet') : 0, now).lastInsertRowid);
+    v.kind, v.title, user.id, v.governorate, v.village, v.unit, v.unit_price, v.currency, v.min_units, v.max_units, v.deadline, v.delivery_date, v.description, 0, now).lastInsertRowid);
   d.audit(db, user, 'gd.save', 'gd_deal', id, { title: v.title }, now);
   return view(db, user, id);
 }
@@ -135,4 +133,4 @@ export function list(db, user, { governorate } = {}) {
   const rows = all(db, `SELECT id FROM gd_deals ${governorate ? 'WHERE governorate=?' : ''} ORDER BY (status='open') DESC, (status='confirmed') DESC, deadline`, ...(governorate ? [governorate] : []));
   return rows.map((r) => view(db, user, r.id)).filter((g) => g.status === 'open' || g.status === 'confirmed' || g.mine.length || g.can_manage);
 }
-export const canOrganizeAny = (db, u) => !!u && (isManage(u) || canOrganize(db, u, 'vaccination'));
+export const canOrganizeAny = (db, u) => !!u && canOrganize(db, u);

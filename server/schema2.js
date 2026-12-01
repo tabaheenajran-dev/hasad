@@ -47,7 +47,7 @@ CREATE TABLE IF NOT EXISTS herd_events (id INTEGER PRIMARY KEY, owner_id INTEGER
 CREATE INDEX IF NOT EXISTS herd_events_owner ON herd_events(owner_id, at);
 CREATE TABLE IF NOT EXISTS herd_reminded (event_id INTEGER PRIMARY KEY);
 
--- ٤) تأجير المعدات، ٥) العمالة الموسمية، ٦) البيطري المتنقل
+-- ٤) تأجير المعدات، ٥) العمالة الموسمية
 CREATE TABLE IF NOT EXISTS svc_listings (id INTEGER PRIMARY KEY, kind TEXT NOT NULL CHECK (kind IN ('equipment','labor','vet','agri')), owner_id INTEGER NOT NULL REFERENCES users(id),
   title TEXT NOT NULL, subtype TEXT NOT NULL, description TEXT, governorate TEXT NOT NULL, village TEXT, rate INTEGER NOT NULL CHECK (rate > 0), rate_unit TEXT NOT NULL,
   currency TEXT NOT NULL, with_operator INTEGER NOT NULL DEFAULT 0, license_no TEXT, phone TEXT, active INTEGER NOT NULL DEFAULT 1,
@@ -98,4 +98,6 @@ CREATE TABLE IF NOT EXISTS ph_items (id INTEGER PRIMARY KEY, order_id INTEGER NO
 CREATE TABLE IF NOT EXISTS live_msgs (id INTEGER PRIMARY KEY, channel INTEGER NOT NULL, user_id INTEGER NOT NULL REFERENCES users(id), text TEXT NOT NULL, hidden INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS live_msgs_ch ON live_msgs(channel, id);
 CREATE TABLE IF NOT EXISTS live_bans (user_id INTEGER PRIMARY KEY, by_id INTEGER, at INTEGER NOT NULL);
+UPDATE svc_listings SET active=0, approved=0 WHERE kind IN ('vet','agri');
+UPDATE svc_requests SET status='cancelled' WHERE status='open' AND kind IN ('vet','agri');
 `;

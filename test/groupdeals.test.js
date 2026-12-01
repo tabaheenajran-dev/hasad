@@ -4,7 +4,6 @@ import assert from 'node:assert/strict';
 import { openDb } from '../server/db.js';
 import * as d from '../server/domain.js';
 import * as GD from '../server/groupdeals.js';
-import * as SV from '../server/services.js';
 
 const DAY = 86_400_000, T0 = 1_800_000_000_000;
 const code = (fn, c) => assert.throws(fn, (e) => e.code === c, `expected ${c}`);
@@ -37,18 +36,16 @@ test('الشراء الجماعي: يكتمل فيُثبت ويُسلَّم وي
   GD.closeDue(s.db, T0 + 6 * DAY);
   assert.equal(d.balance(s.db, 13, 'USD'), 400_00); // رُد ثمن الحصة في الصفقة التي لم تكتمل
 });
-test('حملة التلقيح: يعلنها طبيب معتمد، ويأخذ المال بعد نسبة المنصة، والإلغاء يرد للجميع، والحذف للمدير', () => {
+test('حملة التلقيح يعلنها فريق البيزار وحده، والإلغاء يرد للجميع، والحذف للمدير', () => {
   const s = setup();
   const vac = { ...FEED, kind: 'vaccination', title: 'تلقيح جدري الأغنام لقرية الجبل', unit: 'رأس', unit_price: 50, min_units: 200, max_units: null };
   code(() => GD.saveDeal(s.db, s.vet, null, vac, T0), 'FORBIDDEN');
-  const l = SV.saveListing(s.db, s.vet, null, { kind: 'vet', title: 'د. سامر', subtype: 'vaccination', governorate: 'حلب', rate: 1_00, rate_unit: 'head', currency: 'USD', license_no: 'V-1' }, T0);
-  SV.approveListing(s.db, s.ops, l.id, true, T0); SV.setFees(s.db, s.acc, { vet: 1000 }, T0);
-  const g = GD.saveDeal(s.db, s.vet, null, vac, T0);
+  const g = GD.saveDeal(s.db, s.ops, null, vac, T0);
   GD.join(s.db, s.a, g.id, 150, T0); GD.join(s.db, s.b, g.id, 100, T0);
   GD.closeDue(s.db, T0 + 6 * DAY);
-  GD.deliver(s.db, s.vet, g.id, 'لُقّحت', T0 + 7 * DAY);
-  assert.equal(d.balance(s.db, 15, 'USD'), 112_50); assert.equal(d.balance(s.db, 2, 'USD'), 12_50);
-  const g2 = GD.saveDeal(s.db, s.vet, null, vac, T0);
+  GD.deliver(s.db, s.ops, g.id, 'لُقّحت', T0 + 7 * DAY);
+  assert.equal(d.balance(s.db, 2, 'USD'), 125_00);
+  const g2 = GD.saveDeal(s.db, s.ops, null, vac, T0);
   GD.join(s.db, s.a, g2.id, 10, T0);
   code(() => GD.deleteDeal(s.db, s.admin, g2.id, T0), 'BAD_STATE');
   GD.cancelDeal(s.db, s.admin, g2.id, 'تعذّر اللقاح', T0);

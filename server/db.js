@@ -457,6 +457,8 @@ export function openDb(path = ':memory:') {
   widenChecks(db, 'users', [["CHECK (account_type IN ('feed_trader','grain_trader','sheep_trader','breeder','butcher','buyer'))", "CHECK (account_type IN ('feed_trader','grain_trader','sheep_trader','breeder','butcher','buyer','vet','agri','vet_pharmacy','agri_pharmacy'))"],
     ["CHECK (account_type IN ('feed_trader','grain_trader','sheep_trader','breeder','butcher','buyer','vet','agri'))", "CHECK (account_type IN ('feed_trader','grain_trader','sheep_trader','breeder','butcher','buyer','vet','agri','vet_pharmacy','agri_pharmacy'))"],
     ["CHECK (account_type IN ('feed_trader','grain_trader','sheep_trader','breeder','butcher','buyer','vet'))", "CHECK (account_type IN ('feed_trader','grain_trader','sheep_trader','breeder','butcher','buyer','vet','agri','vet_pharmacy','agri_pharmacy'))"]]); // الطبيب البيطري والمهندس الزراعي
+  // حُذف الطبيب البيطري والمهندس الزراعي (قرار محمد 02-12-2026): حساباتهما تصير «مشتري»، وخدماتهما تُوقف
+  if (db.prepare("SELECT 1 FROM sqlite_master WHERE name='users'").get()) db.exec("UPDATE users SET account_type='buyer', kind='مشتري' WHERE account_type IN ('vet','agri')");
   widenChecks(db, 'svc_listings', [["CHECK (kind IN ('equipment','labor','vet'))", "CHECK (kind IN ('equipment','labor','vet','agri'))"]]);
   widenChecks(db, 'requests', [["CHECK (category IN ('grain','feed','livestock','meat'))", "CHECK (category IN ('grain','feed','livestock','meat','oil'))"], ["CHECK (unit IN ('head','carcass','bag','ton'))", "CHECK (unit IN ('head','carcass','bag','ton','tin'))"]]);
   widenChecks(db, 'bulletin_markets', [['name TEXT NOT NULL UNIQUE,', 'name TEXT NOT NULL,']]);

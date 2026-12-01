@@ -1,18 +1,14 @@
-// ٤) تأجير المعدات الزراعية، ٥) سوق العمالة الموسمية، ٦) البيطري المتنقل.
+// ٤) تأجير المعدات الزراعية، ٥) سوق العمالة الموسمية.
 // صاحب الخدمة يعرضها بسعره، والزبون يحجز، فيقبل صاحب الخدمة، ثم يدفع الزبون ويُحجز المال لدى البيزار حتى ينجز العمل ويؤكده الزبون.
-// نسبة المنصة لكل نوع تضعها الإدارة (فارغة = صفر). البيطري لا يظهر حتى تعتمد الإدارة ترخيصه.
+// نسبة المنصة لكل نوع تضعها الإدارة (فارغة = صفر).
 import { tx } from './db.js';
 import * as d from './domain.js';
 import { one, all, run, fail, need, txt, isManage, isAdmin, CURS, isMoney, DAY, transfer, setting, setSetting } from './xcommon.js';
 
-export const KINDS = { equipment: 'تأجير المعدات', labor: 'العمالة الموسمية', vet: 'البيطري المتنقل', agri: 'المهندس الزراعي' };
-// المهن المرخّصة: حساب من نوعها، ورقم ترخيص تعتمده الإدارة، والعمل في المحافظة المسجلة فقط
-export const LICENSED = { vet: { account: 'vet', who: 'طبيب بيطري', lic: 'رقم ترخيص مزاولة المهنة البيطرية' }, agri: { account: 'agri', who: 'مهندس زراعي', lic: 'رقم العضوية في نقابة المهندسين الزراعيين' } };
+export const KINDS = { equipment: 'تأجير المعدات', labor: 'العمالة الموسمية' };
 export const SUBTYPES = {
   equipment: { tractor: 'جرار', harvester: 'حصادة', baler: 'مكبس تبن', plough: 'محراث أو ديسك', seeder: 'بذّارة', sprayer: 'رشّاش', pump: 'مضخة ري', trailer: 'مقطورة أو صهريج', other: 'أخرى' },
   labor: { shepherd: 'راعٍ', harvester: 'حصّاد', shearer: 'جزّاز صوف', olive: 'قطاف زيتون', farmhand: 'عامل زراعي', driver: 'سائق', other: 'أخرى' },
-  vet: { visit: 'زيارة للمزرعة', vaccination: 'تلقيح', surgery: 'جراحة وولادة متعسرة', consult: 'استشارة' },
-  agri: { visit: 'زيارة ميدانية للأرض', soil: 'تحليل تربة وتوصية تسميد', pest: 'تشخيص آفات وأمراض ووصفة علاج', irrigation: 'تصميم شبكة ري', plan: 'خطة زراعة واستشارة', greenhouse: 'بيوت بلاستيكية' },
 };
 export const UNITS = { day: 'اليوم', hour: 'الساعة', head: 'الرأس', visit: 'الزيارة', dunum: 'الدونم' };
 export const STATUS = { requested: 'بانتظار موافقة صاحب الخدمة', accepted: 'مقبول، بانتظار الدفع', paid: 'مدفوع ومحجوز', done: 'أُنجز، بانتظار تأكيدك', completed: 'مكتمل', rejected: 'مرفوض', cancelled: 'ملغى', disputed: 'اعتراض عند الإدارة', resolved: 'حُسم الاعتراض' };
@@ -36,22 +32,18 @@ function listingData(b, old = {}) {
   need(v.title && v.title.length >= 3, 'INVALID', 'اكتب عنوانًا واضحًا.');
   need(d.GOVERNORATES.includes(v.governorate), 'INVALID', 'اختر المحافظة.');
   need(isMoney(v.rate) && v.rate_unit in UNITS && CURS.includes(v.currency), 'INVALID', 'اكتب سعرك والوحدة والعملة.');
-  need(!LICENSED[v.kind] || v.license_no, 'INVALID', `اكتب ${LICENSED[v.kind]?.lic}.`);
   return v;
 }
 export function saveListing(db, user, id, b, now) {
   d.requireUser(user);
-  const lk = LICENSED[id ? listing(db, id).kind : b.kind];
-  if (lk && !isManage(user)) need(user.account_type === lk.account, 'NOT_LICENSED', `هذه الخدمة لحساب «${lk.who}». غيّر نوع حسابك من «بياناتي» أو سجّل حسابًا جديدًا.`, 403);
   const old = id ? listing(db, id) : {};
   if (id) need(old.owner_id === user.id || isManage(user), 'FORBIDDEN', 'لصاحب الخدمة أو الإدارة.', 403);
   const v = listingData(b, old);
   if (id) {
-    const relicense = !!LICENSED[v.kind] && v.license_no !== old.license_no && !isManage(user); // ترخيص جديد يعود للمراجعة
     run(db, 'UPDATE svc_listings SET title=?,subtype=?,description=?,governorate=?,village=?,rate=?,rate_unit=?,currency=?,with_operator=?,license_no=?,phone=?,active=?,approved=? WHERE id=?',
-      v.title, v.subtype, v.description, v.governorate, v.village, v.rate, v.rate_unit, v.currency, v.with_operator, v.license_no, v.phone, v.active, relicense ? 0 : old.approved, id);
+      v.title, v.subtype, v.description, v.governorate, v.village, v.rate, v.rate_unit, v.currency, v.with_operator, v.license_no, v.phone, v.active, old.approved, id);
   } else id = Number(run(db, 'INSERT INTO svc_listings (kind,owner_id,title,subtype,description,governorate,village,rate,rate_unit,currency,with_operator,license_no,phone,active,approved,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
-    v.kind, user.id, v.title, v.subtype, v.description, v.governorate, v.village, v.rate, v.rate_unit, v.currency, v.with_operator, v.license_no, v.phone, v.active, LICENSED[v.kind] ? 0 : 1, now).lastInsertRowid);
+    v.kind, user.id, v.title, v.subtype, v.description, v.governorate, v.village, v.rate, v.rate_unit, v.currency, v.with_operator, v.license_no, v.phone, v.active, 1, now).lastInsertRowid);
   d.audit(db, user, 'svc.listing.save', 'svc_listing', id, { kind: v.kind }, now);
   return viewListing(db, id);
 }
@@ -225,11 +217,8 @@ export function makeOffer(db, user, id, b, now) {
   const r = req(db, id);
   need(r.status === 'open' && r.start_date > now - DAY, 'CLOSED', 'الطلب مغلق.');
   need(r.client_id !== user.id, 'INVALID', 'لا تعرض على طلبك.');
-  // البيطري يعرض على طلبات منطقته فقط: خدمة معتمدة في محافظة الطلب نفسها
-  const l = one(db, `SELECT * FROM svc_listings WHERE owner_id=? AND kind=? AND active=1 AND approved=1 ${LICENSED[r.kind] ? 'AND governorate=?' : ''} ORDER BY (governorate=?) DESC, (subtype=?) DESC, id LIMIT 1`,
-    user.id, r.kind, ...(LICENSED[r.kind] ? [r.governorate] : []), r.governorate, r.subtype);
-  if (!l && LICENSED[r.kind] && one(db, 'SELECT 1 FROM svc_listings WHERE owner_id=? AND kind=? AND approved=1', user.id, r.kind)) fail('OUT_OF_AREA', `هذا الطلب في ${r.governorate}، خارج منطقتك المسجلة.`);
-  need(l, 'NO_LISTING', LICENSED[r.kind] ? `يعرض السعر ${LICENSED[r.kind].who} معتمد. سجّل خدمتك وانتظر اعتماد ترخيصك.` : 'اعرض خدمتك أولًا في هذا القسم، ثم أرسل عروض الأسعار.');
+  const l = one(db, 'SELECT * FROM svc_listings WHERE owner_id=? AND kind=? AND active=1 AND approved=1 ORDER BY (governorate=?) DESC, (subtype=?) DESC, id LIMIT 1', user.id, r.kind, r.governorate, r.subtype);
+  need(l, 'NO_LISTING', 'اعرض خدمتك أولًا في هذا القسم، ثم أرسل عروض الأسعار.');
   need(isMoney(b.total), 'INVALID', 'اكتب سعرك الإجمالي للطلب كله.');
   const old = one(db, 'SELECT * FROM svc_offers WHERE request_id=? AND provider_id=?', id, user.id);
   if (old) { need(old.status === 'pending' || old.status === 'withdrawn', 'BAD_STATE', 'عرضك مقرَّر.'); run(db, "UPDATE svc_offers SET total=?, note=?, status='pending', listing_id=? WHERE id=?", b.total, txt(b.note, 300), l.id, old.id); }
@@ -287,11 +276,7 @@ function viewRequest(db, user, id) {
 // الطلبات: المزارع يرى طلباته، وصاحب الخدمة يرى الطلبات المفتوحة في قسمه، والإدارة ترى الكل
 export function listRequests(db, user, kind) {
   const mine = user ? all(db, 'SELECT id FROM svc_requests WHERE client_id=? ORDER BY id DESC LIMIT 100', user.id) : [];
-  // طلبات البيطري تظهر لأطباء المحافظة نفسها فقط، وللإدارة كلها
-  const govsOf = (k) => (user && !isManage(user) ? all(db, 'SELECT DISTINCT governorate g FROM svc_listings WHERE owner_id=? AND kind=? AND approved=1 AND active=1', user.id, k).map((x) => x.g) : null);
-  const mineGovs = Object.fromEntries(Object.keys(LICENSED).map((k) => [k, govsOf(k)]));
-  const open = all(db, `SELECT id, kind, governorate FROM svc_requests WHERE status='open' ${kind ? 'AND kind=?' : ''} ORDER BY start_date LIMIT 200`, ...(kind ? [kind] : []))
-    .filter((x) => !LICENSED[x.kind] || !user || !mineGovs[x.kind] || mineGovs[x.kind].includes(x.governorate));
+  const open = all(db, `SELECT id FROM svc_requests WHERE status='open' ${kind ? 'AND kind=?' : ''} ORDER BY start_date LIMIT 200`, ...(kind ? [kind] : []));
   const seen = new Set();
   return [...mine, ...open].filter((x) => !seen.has(x.id) && seen.add(x.id)).map((x) => viewRequest(db, user, x.id));
 }

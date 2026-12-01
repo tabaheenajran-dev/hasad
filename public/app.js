@@ -72,8 +72,6 @@ const TYPES = {
   breeder: ['مربّي', 'sheep', 'أضف مواشيك وبعها بالرأس أو بالكيلو قائمًا، واحجز علفك من المركز.'],
   butcher: ['جزار', 'meat', 'سجّل طلب ذبائح أسبوعيًا بالعدد ونطاق الوزن وموعد التسليم.'],
   buyer: ['مشتري', 'other', 'زايد، احجز علفًا، وشارك بحصة في دفعة أو قطيع.'],
-  vet: ['طبيب بيطري', 'vet', 'سجّل خدمتك في محافظتك، وتصلك طلبات الزيارة وحملات التلقيح من مربّي منطقتك.'],
-  agri: ['مهندس زراعي', 'leaf', 'سجّل خدمتك في محافظتك، وتصلك طلبات الزيارة الميدانية وتحليل التربة وتشخيص الآفات من مزارعي منطقتك.'],
   vet_pharmacy: ['صيدلية بيطرية', 'pharm', 'اعرض أدويتك ولقاحاتك ومستلزماتك البيطرية لمربّي محافظتك، واستلم الطلبات والوصفات.'],
   agri_pharmacy: ['صيدلية زراعية', 'pharm', 'اعرض مبيداتك وأسمدتك وبذورك لمزارعي محافظتك، واستلم الطلبات والوصفات.'],
 };
@@ -84,10 +82,8 @@ const START = {
   breeder: [['#/livestock/new', 'أضف مواشيك للبيع'], ['#/feed', 'احجز علفًا من مركز'], ['#/livestock', 'تصفح المواشي']],
   butcher: [['#/requests/new', 'اطلب مواشي أو ذبائح'], ['#/livestock', 'اشترِ مواشي'], ['#/mine', 'متابعة التسليم']],
   buyer: [['#/auctions', 'تصفح المزادات'], ['#/feed', 'مراكز العلف والحبوب'], ['#/opps', 'فرص الحصص']],
-  vet: [['#/services/vet', 'سجّل خدمتك البيطرية وترخيصك'], ['#/group', 'أعلن حملة تلقيح لقرية'], ['#/herd', 'دفتر المربّي']],
-  agri: [['#/services/agri', 'سجّل خدمتك ورقم عضويتك في النقابة'], ['#/calendar', 'تقويم المزارع'], ['#/warehouse', 'مختبر الحبوب']],
-  vet_pharmacy: [['#/pharmacy', 'سجّل صيدليتك وترخيصها'], ['#/pharmacy', 'أضف أصنافك'], ['#/services/vet', 'الأطباء البيطريون']],
-  agri_pharmacy: [['#/pharmacy', 'سجّل صيدليتك وترخيصها'], ['#/pharmacy', 'أضف أصنافك'], ['#/services/agri', 'المهندسون الزراعيون']],
+  vet_pharmacy: [['#/pharmacy', 'سجّل صيدليتك وترخيصها'], ['#/pharmacy', 'أضف أصنافك'], ['#/herd', 'دفتر المربّي']],
+  agri_pharmacy: [['#/pharmacy', 'سجّل صيدليتك وترخيصها'], ['#/pharmacy', 'أضف أصنافك'], ['#/calendar', 'تقويم المزارع']],
 };
 const unitOf = (x) => (x.unit === 'ton' ? 'طن' : 'كيس'), packOf = (x) => (x.unit === 'ton' ? 'بالطن' : `كيس <span class="num">${x.bag_kg}</span> كغ`);
 const FEED_ST = { reserved: ['محجوز بانتظار الاستلام', 'warn'], picked_up: ['استُلم', 'ok'], cancelled: ['ملغى', 'done'], expired: ['انتهت مهلة الاستلام', 'bad'] };
@@ -143,11 +139,11 @@ phone.addEventListener('change', () => { if ((location.hash || '') === '#/admin'
 const NAV = PANEL ? [
   ['التشغيل', [['#/admin', 'الإدارة والتسويات', 'shield'], ['#/ops', 'أكمل الشحنة', 'board'], ['#/supply', 'توريد المنصة', 'truck'], ['#/make', 'التصنيع والتعبئة', 'factory'], ['#/support', 'خدمة العملاء', 'slip']]],
   ['السوق والتمويل', [['#/auctions', 'العروض والاعتماد', 'gavel'], ['#/livestock', 'المواشي', 'sheep'], ['#/opps', 'فرص الحصص', 'shares'], ['#/farm', 'تمويل الموسم', 'leaf'], ['#/credit', 'الشراء بالأجل', 'slip'], ['#/feed', 'مراكز العلف والحبوب', 'feed'], ['#/requests', 'طلبات الشراء', 'slip'], ['#/prices', 'نشرة الأسعار', 'chart']]],
-  ['الأقسام الجديدة', [['#/sacrifice', 'أضحيتك من البيزار', 'sheep'], ['#/book', 'احجز بيعك', 'board'], ['#/warehouse', 'إيصال المستودع', 'feed'], ['#/herd', 'دفتر المربّي', 'slip'], ['#/services', 'المعدات والعمالة والبيطري والمهندس', 'truck'], ['#/pharmacy', 'الصيدليات البيطرية والزراعية', 'pharm'], ['#/group', 'الشراء الجماعي والحملات', 'feed'], ['#/live', 'بث مباشر', 'gavel'], ['#/byproducts', 'المنتجات الجانبية', 'board'], ['#/calendar', 'تقويم المزارع', 'leaf']]],
+  ['الأقسام الجديدة', [['#/sacrifice', 'أضحيتك من البيزار', 'sheep'], ['#/book', 'احجز بيعك', 'board'], ['#/warehouse', 'إيصال المستودع', 'feed'], ['#/herd', 'دفتر المربّي', 'slip'], ['#/services', 'المعدات والعمالة', 'truck'], ['#/pharmacy', 'الصيدليات البيطرية والزراعية', 'pharm'], ['#/group', 'الشراء الجماعي والحملات', 'feed'], ['#/live', 'بث مباشر', 'gavel'], ['#/byproducts', 'المنتجات الجانبية', 'board'], ['#/calendar', 'تقويم المزارع', 'leaf']]],
   ['النماذج', [['#/notary', 'توثيق العقود لدى الكاتب بالعدل', 'slip'], ['#/print/vet', 'نموذج الشهادة البيطرية', 'slip'], ['#/verify', 'التحقق من شهادة أو عقد', 'shield']]],
 ] : [
   ['السوق', [['#/', 'الرئيسية', 'home'], ['#/auctions', 'السوق والمزادات', 'gavel'], ['#/livestock', 'المواشي', 'sheep'], ['#/oil', 'زيت الزيتون', 'oil'], ['#/opps', 'فرص الحصص', 'shares'], ['#/mine', 'حصصي', 'slip'], ['#/record', 'سجل الأداء', 'chart'], ['#/requests', 'طلبات الشراء', 'slip'], ['#/urgent', 'بيع مستعجل', 'truck'], ['#/feed', 'مراكز العلف والحبوب', 'feed'], ['#/feed/mix', 'حاسبة خلطة العلف', 'feed'], ['#/credit', 'الشراء بالأجل', 'slip'], ['#/farm', 'تمويل الموسم', 'leaf'], ['#/prices', 'نشرة الأسعار', 'chart']]],
-  ['خدمات المزارع والمربّي', [['#/sacrifice', 'أضحيتك من البيزار', 'sheep'], ['#/book', 'احجز بيعك', 'board'], ['#/warehouse', 'إيصال المستودع', 'feed'], ['#/herd', 'دفتر المربّي', 'slip'], ['#/services', 'المعدات والعمالة والبيطري والمهندس', 'truck'], ['#/pharmacy', 'الصيدليات البيطرية والزراعية', 'pharm'], ['#/group', 'الشراء الجماعي والحملات', 'feed'], ['#/live', 'بث مباشر', 'gavel'], ['#/byproducts', 'المنتجات الجانبية', 'board'], ['#/calendar', 'تقويم المزارع', 'leaf']]],
+  ['خدمات المزارع والمربّي', [['#/sacrifice', 'أضحيتك من البيزار', 'sheep'], ['#/book', 'احجز بيعك', 'board'], ['#/warehouse', 'إيصال المستودع', 'feed'], ['#/herd', 'دفتر المربّي', 'slip'], ['#/services', 'المعدات والعمالة', 'truck'], ['#/pharmacy', 'الصيدليات البيطرية والزراعية', 'pharm'], ['#/group', 'الشراء الجماعي والحملات', 'feed'], ['#/live', 'بث مباشر', 'gavel'], ['#/byproducts', 'المنتجات الجانبية', 'board'], ['#/calendar', 'تقويم المزارع', 'leaf']]],
   ['قريبًا', [['#/veg', 'سوق الخضار', 'leaf'], ['#/fruits', 'سوق الفواكه والثمار', 'fruit'], ['#/export', 'التصدير', 'ship']]],
   ['عن التطبيق', [['#/scenario', 'كيف يعمل التطبيق', 'route']]],
 ];
@@ -904,7 +900,7 @@ V.herd = async () => {
 
 // ───────── ٤) المعدات، ٥) العمالة، ٦) البيطري ─────────
 const SV_ST = { requested: 'warn', accepted: 'info', paid: 'info', done: 'warn', completed: 'ok', rejected: 'bad', cancelled: 'bad', disputed: 'bad', resolved: '' };
-const LIC = { vet: 'رقم ترخيص مزاولة المهنة البيطرية', agri: 'رقم العضوية في نقابة المهندسين الزراعيين' };
+const LIC = {};
 const svListForm = (R, kind, l = {}) => `<form data-form="svListing" data-id="${l.id ?? ''}" data-kind="${kind}" class="f" style="margin-top:8px">
   <label>التصنيف<select name="subtype">${opts(R.subtypes[kind], l.subtype)}</select></label><label>العنوان<input name="title" required maxlength="80" value="${esc(l.title ?? '')}" placeholder="${kind === 'equipment' ? 'حصادة جون دير مع سائق' : kind === 'labor' ? 'فريق قطاف زيتون من 6 عمال' : kind === 'agri' ? 'م. فلان، زيارة ميدانية وتوصية تسميد' : 'د. فلان، زيارة ومعاينة'}"></label>
   <label>${LIC[kind] ? 'محافظة عملك (تصلك طلباتها فقط)' : 'المحافظة'}<select name="governorate" required>${govOpts(R.governorates, l.governorate)}</select></label><label>${LIC[kind] ? 'المناطق والقرى التي تغطيها' : 'القرية أو المنطقة'}<input name="village" maxlength="80" value="${esc(l.village ?? '')}"></label>
@@ -940,11 +936,11 @@ const svBookingCard = (b) => `<div class="card"><div class="row between"><b>حج
   ${can('admin') && b.status === 'disputed' ? `<button type="button" class="btn sm danger" data-act="svResolve" data-id="${b.id}" data-total="${b.total}">احسم الاعتراض</button>` : ''}</div></div>`;
 V.services = async () => {
   const k = S.svKind || 'equipment', R = await api('GET', `/api/services?kind=${k}${S.svGov ? `&gov=${encodeURIComponent(S.svGov)}` : ''}`);
-  const intro = { equipment: 'جرارات وحصادات ومكابس تبن وغيرها بالحجز اليومي في الموسم. أصحاب المعدات يعرضونها بسعرهم.', labor: 'رعاة وحصّادون وجزّازو صوف وعمال قطاف زيتون، بالأجرة اليومية والتقييم.', vet: 'احجز زيارة طبيب بيطري مرخّص لمزرعتك. لحملات التلقيح الجماعية للقرية افتح «الشراء الجماعي والحملات».', agri: 'احجز مهندسًا زراعيًا عضوًا في النقابة: زيارة ميدانية، تحليل تربة وتوصية تسميد، تشخيص آفات، تصميم شبكة ري.' }[k];
+  const intro = { equipment: 'جرارات وحصادات ومكابس تبن وغيرها بالحجز اليومي في الموسم. أصحاب المعدات يعرضونها بسعرهم.', labor: 'رعاة وحصّادون وجزّازو صوف وعمال قطاف زيتون، بالأجرة اليومية والتقييم.',  }[k];
   return `<div><h1 class="title">الخدمات الزراعية</h1><p class="lead">${intro} المال يُحجز لدى البيزار حتى تؤكد إنجاز العمل.</p></div>
   <div class="row tabs">${Object.entries(R.kinds).map(([x, t]) => `<button type="button" class="chip ${x === k ? 'on' : ''}" data-act="svKind" data-id="${x}">${t}</button>`).join('')}
     <select data-change="svGov" style="width:auto" aria-label="المحافظة"><option value="">كل المحافظات</option>${R.governorates.map((g) => `<option ${g === S.svGov ? 'selected' : ''}>${g}</option>`).join('')}</select></div>
-  ${S.me ? `<details class="card" ${S.svReqOpen ? 'open' : ''}><summary><b>${{ equipment: 'اطلب حصادة أو جرارًا أو أي معدّة', labor: 'اطلب عمالًا', vet: 'اطلب طبيبًا بيطريًا', agri: 'اطلب مهندسًا زراعيًا' }[k]}</b></summary>${svReqForm(R, k)}</details>` : ''}
+  ${S.me ? `<details class="card" ${S.svReqOpen ? 'open' : ''}><summary><b>${{ equipment: 'اطلب حصادة أو جرارًا أو أي معدّة', labor: 'اطلب عمالًا' }[k]}</b></summary>${svReqForm(R, k)}</details>` : ''}
   ${R.requests.filter((r) => r.kind === k).length ? `<h2>الطلبات${R.requests.some((r) => !r.mine && r.status === 'open' && r.kind === k) ? ' (أرسل عرض سعرك)' : ''}</h2>${R.requests.filter((r) => r.kind === k).map(svReqCard).join('')}` : ''}
   <h2>العروض المتاحة</h2>
   ${R.listings.length ? R.listings.map((l) => svCard(l, R)).join('') : '<div class="card empty">لا عروض هنا بعد.</div>'}
@@ -956,7 +952,7 @@ V.services = async () => {
 // ───────── ٦) حملات التلقيح و٨) الشراء الجماعي ─────────
 const GD_ST = { open: 'info', confirmed: 'ok', failed: 'bad', delivered: 'ok', cancelled: 'bad' };
 const gdForm = (R, g = {}) => `<form data-form="gdSave" data-id="${g.id ?? ''}" class="f" style="margin-top:8px">
-  ${g.id ? '' : `<label>النوع<select name="kind">${R.staff ? opts(R.kinds, 'feed') : '<option value="vaccination">حملة تلقيح للقرية</option>'}</select></label>`}
+  ${g.id ? '' : `<label>النوع<select name="kind">${opts(R.kinds, 'feed')}</select></label>`}
   <label class="full">العنوان والمواصفة<input name="title" required maxlength="100" value="${esc(g.title ?? '')}" placeholder="نخالة قمح، كيس 40 كغ، شاملًا النقل إلى القرية"></label>
   <label>المحافظة<select name="governorate" required>${govOpts(R.governorates, g.governorate)}</select></label><label>القرية<input name="village" maxlength="80" value="${esc(g.village ?? '')}"></label>
   <label>الوحدة<input name="unit" required maxlength="20" value="${esc(g.unit ?? '')}" placeholder="كيس، رأس، طن"></label><label>سعر الوحدة شاملًا النقل<input name="unit_price" type="number" min="0.01" step="0.01" required value="${g.unit_price ? g.unit_price / 100 : ''}"></label>
@@ -982,7 +978,7 @@ V.group = async () => {
   return `<div><h1 class="title">الشراء الجماعي وحملات التلقيح</h1><p class="lead">أهل القرية يجمعون طلباتهم في شاحنة كاملة بسعر الجملة شاملًا النقل، أو ينضمون إلى حملة تلقيح جماعية بسعر أقل للرأس. تدفع حصتك فتُحجز لدى البيزار؛ إن اكتمل العدد في الموعد ثبتت الصفقة، وإلا يُرد مالك كاملًا.</p></div>
   <div class="row"><select data-change="gdGov" style="width:auto" aria-label="المحافظة"><option value="">كل المحافظات</option>${R.governorates.map((g) => `<option ${g === S.gdGov ? 'selected' : ''}>${g}</option>`).join('')}</select></div>
   ${R.deals.length ? R.deals.map((g) => gdCard(g, R)).join('') : '<div class="card empty">لا صفقات مفتوحة في هذه المنطقة الآن.</div>'}
-  ${R.can_organize ? `<details class="card"><summary><b>${R.staff ? 'أعلن شراءً جماعيًا أو حملة' : 'أعلن حملة تلقيح لقرية'}</b></summary>${gdForm(R)}</details>` : S.me ? '<p class="small muted">الأطباء البيطريون المعتمدون في «البيطري المتنقل» يستطيعون إعلان حملات تلقيح من هنا.</p>' : ''}`;
+  ${R.can_organize ? `<details class="card"><summary><b>أعلن شراءً جماعيًا أو حملة تلقيح</b></summary>${gdForm(R)}</details>` : ''}`;
 };
 
 // ───────── ٧) المنتجات الجانبية ─────────
@@ -3112,8 +3108,6 @@ async function route() {
   else if (h === '/byproducts') view = V.byproducts();
   else if (h === '/group') view = V.group();
   else if (h === '/services') view = V.services();
-  else if (h === '/services/vet') { S.svKind = 'vet'; view = V.services(); }
-  else if (h === '/services/agri') { S.svKind = 'agri'; view = V.services(); }
   else if (h === '/herd') view = V.herd();
   else if (h === '/warehouse') view = V.warehouse();
   else if (h === '/sacrifice') view = V.sacrifice();
