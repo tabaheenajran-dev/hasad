@@ -15,6 +15,7 @@ import { SOON_SCHEMA, joinWaitlist, waitlist } from './soon.js';
 import * as FAT from './fatten.js';
 import { feedMix } from './feedmix.js';
 import * as SL from './salam.js';
+import * as BK from './bookings.js';
 import * as CR from './credit.js';
 import { OPPX_SCHEMA, listExtras, pageExtras, addStrategy, removeStrategy } from './oppx.js';
 import { CERT_SCHEMA, shareCertificate, verifyCertificate, assetDocument } from './certs.js';
@@ -236,7 +237,7 @@ export function createApp(db, { clock = () => Date.now(), uploads = process.env.
     ['GET', /^\/api\/auctions\/(\d+)$/, ({ user, m, now }) => {
       const a = d.viewAuction(db, +m[1], user);
       // غير المعتمد أو الملغى يراه البائع والموظفون فقط
-      if (['pending', 'cancelled'].includes(a.status) && !isStaff(user) && user?.id !== a.seller_id) throw new d.AppError('NOT_FOUND', 'العرض غير موجود', 404);
+      if (['pending', 'cancelled'].includes(a.status) && !isStaff(user) && user?.id !== a.seller_id && !d.isAssessorOf(db, user, a)) throw new d.AppError('NOT_FOUND', 'العرض غير موجود', 404);
       if (a.urgent) d.markUrgentOpened(db, user, a.id, now); return a; }],
     ['POST', /^\/api\/auctions$/, ({ user, b, now }) => { // كل بيع يُسلَّم من مركز تجميع
       if (user && !Number.isInteger(b.center_id)) throw new d.AppError('INVALID', 'اختر مركز التجميع الذي يُسلَّم منه.', 400);
@@ -364,6 +365,18 @@ export function createApp(db, { clock = () => Date.now(), uploads = process.env.
     ['GET', /^\/api\/admin\/fees$/, ({ user }) => { if (!isStaff(user)) throw new d.AppError('FORBIDDEN', 'للموظفين فقط', 403); return d.feeSchedule(db); }],
     ['POST', /^\/api\/admin\/fees$/, ({ user, b, now }) => d.setFeeSchedule(db, user, b, now)],
     ['POST', /^\/api\/auctions\/(\d+)\/feature$/, ({ user, m, now }) => d.featureAuction(db, user, +m[1], now)],
+    ['POST', /^\/api\/auctions\/(\d+)\/flags$/, ({ user, m, b, now }) => d.setAuctionFlags(db, user, +m[1], { stud: b.stud, yard: b.yard, featured: b.featured }, now)],
+    ['GET', /^\/api\/bookings$/, ({ user }) => BK.listBookings(db, user)],
+    ['POST', /^\/api\/bookings$/, ({ user, b, now }) => BK.createBooking(db, user, b, now)],
+    ['GET', /^\/api\/bookings\/(\d+)$/, ({ user, m }) => BK.getBooking(db, user, +m[1])],
+    ['POST', /^\/api\/bookings\/(\d+)$/, ({ user, m, b, now }) => BK.updateBooking(db, user, +m[1], b, now)],
+    ['POST', /^\/api\/bookings\/(\d+)\/cancel$/, ({ user, m, now }) => BK.cancelMyBooking(db, user, +m[1], now)],
+    ['POST', /^\/api\/bookings\/(\d+)\/delete$/, ({ user, m, now }) => BK.deleteBooking(db, user, +m[1], now)],
+    ['POST', /^\/api\/bookings\/(\d+)\/assess$/, ({ user, m, b, now }) => BK.submitAssessment(db, user, +m[1], b, now)],
+    ['GET', /^\/api\/assessors$/, ({ user }) => BK.listAssessors(db, user)],
+    ['POST', /^\/api\/assessors$/, ({ user, b, now }) => BK.createAssessor(db, user, b, now)],
+    ['POST', /^\/api\/assessors\/(\d+)$/, ({ user, m, b, now }) => BK.updateAssessor(db, user, +m[1], b, now)],
+    ['POST', /^\/api\/assessors\/(\d+)\/delete$/, ({ user, m, now }) => BK.deleteAssessor(db, user, +m[1], now)],
     ['POST', /^\/api\/auctions\/(\d+)\/yard$/, ({ user, m, b, now }) => d.setAuctionYard(db, user, +m[1], !!b.on, now)],
     ['GET', /^\/api\/orders\/(\d+)\/pay$/, ({ user, m }) => d.orderForPay(db, user, +m[1])],
     ['POST', /^\/api\/orders\/(\d+)\/cash$/, ({ user, m, now }) => d.payOrderCash(db, user, +m[1], now)],

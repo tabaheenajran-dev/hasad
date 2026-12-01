@@ -582,6 +582,16 @@ CREATE TABLE IF NOT EXISTS order_files (
       amount INTEGER NOT NULL, uses TEXT NOT NULL DEFAULT '[]', guarantee TEXT, note TEXT, status TEXT NOT NULL DEFAULT 'new' CHECK (status IN ('new','approved','rejected','funded')),
       review_note TEXT, opportunity_id INTEGER, created_at INTEGER NOT NULL, reviewed_at INTEGER);
     CREATE TABLE IF NOT EXISTS salam_settle (id INTEGER PRIMARY KEY, opportunity_id INTEGER NOT NULL REFERENCES opportunities(id), label TEXT NOT NULL, amount INTEGER NOT NULL CHECK (amount > 0), idem_key TEXT NOT NULL, created_at INTEGER NOT NULL, UNIQUE (opportunity_id, idem_key));`);
+  // «احجز بيعك»: المقيّمون المعتمدون، وطلبات حجز البيع التي يتابعها التشغيل ويعرضها المقيّم
+  db.exec(`CREATE TABLE IF NOT EXISTS assessors (id INTEGER PRIMARY KEY, name TEXT NOT NULL, cert_no TEXT NOT NULL UNIQUE, phone TEXT, governorate TEXT NOT NULL, area TEXT,
+      kinds TEXT NOT NULL DEFAULT '', user_id INTEGER UNIQUE REFERENCES users(id), active INTEGER NOT NULL DEFAULT 1, note TEXT, created_at INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS bookings (id INTEGER PRIMARY KEY, seller_id INTEGER REFERENCES users(id), seller_name TEXT NOT NULL, phone TEXT NOT NULL,
+      sale_type TEXT NOT NULL CHECK (sale_type IN ('commercial','stud','special','yard')), category TEXT NOT NULL, species TEXT, quantity TEXT NOT NULL,
+      governorate TEXT NOT NULL, village TEXT, preferred TEXT, note TEXT,
+      status TEXT NOT NULL DEFAULT 'new' CHECK (status IN ('new','contacted','assessing','assessed','cancelled')),
+      assessor_id INTEGER REFERENCES assessors(id), sale_date TEXT, auction_id INTEGER REFERENCES auctions(id), staff_note TEXT, cancel_reason TEXT,
+      created_by INTEGER, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+    CREATE INDEX IF NOT EXISTS bookings_status ON bookings(status);`);
   db.exec('CREATE TABLE IF NOT EXISTS opp_watch (user_id INTEGER NOT NULL, opportunity_id INTEGER NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY (user_id, opportunity_id))');
   const fc = db.prepare('PRAGMA table_info(feed_centers)').all().map((c) => c.name);
   for (const [c, t] of [['open_24h', 'INTEGER NOT NULL DEFAULT 1'], ['open_from', 'TEXT'], ['open_to', 'TEXT']]) if (!fc.includes(c)) db.exec(`ALTER TABLE feed_centers ADD COLUMN ${c} ${t}`);

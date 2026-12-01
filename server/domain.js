@@ -22,6 +22,7 @@ const ROLE = {
   manage: ['admin', 'ops'],
   weigh: ['admin', 'ops', 'warehouse'],
   money: ['admin', 'accountant'],
+  admin: ['admin'],
   staff: ['admin', 'ops', 'warehouse', 'accountant'],
 };
 export function requireRole(user, group) {
@@ -423,6 +424,17 @@ export function featureAuction(db, user, auctionId, now) {
     return getAuction(db, a.id);
   });
 }
+// تحكم الإدارة في علامات العرض: التربية، وسوق الحلال، وإلغاء التمييز (للمدير، ولا يُرد الرسم تلقائيًا)
+export function setAuctionFlags(db, actor, auctionId, f, now) {
+  requireRole(actor, 'manage');
+  const a = getAuction(db, auctionId);
+  if (f.stud !== undefined || f.yard !== undefined) need(a.category === 'livestock', 'INVALID', 'التربية وسوق الحلال للمواشي فقط.');
+  if (f.stud !== undefined) run(db, 'UPDATE auctions SET stud=? WHERE id=?', f.stud ? 1 : 0, a.id);
+  if (f.yard !== undefined) run(db, 'UPDATE auctions SET yard=? WHERE id=?', f.yard ? 1 : 0, a.id);
+  if (f.featured === false && a.featured_at) { requireRole(actor, 'admin'); run(db, 'UPDATE auctions SET featured_at=NULL WHERE id=?', a.id); }
+  audit(db, actor, 'auction.flags', 'auction', a.id, f, now);
+  return getAuction(db, a.id);
+}
 // البيع من سوق حلال مربوط بالتطبيق: يحدده مسؤول التشغيل، ويسري على الأوامر التي تنشأ بعده
 export function setAuctionYard(db, actor, auctionId, on, now) {
   requireRole(actor, 'manage');
@@ -700,7 +712,7 @@ function oilFields(d) {
   const txt = (v, n) => { const t = String(v ?? '').trim(); need(t.length <= n, 'INVALID', 'النص طويل.'); return t || null; };
   return { oil_grade: d.oil_grade, oil_season: txt(d.oil_season, 20), oil_acidity: d.oil_acidity === '' ? null : d.oil_acidity ?? null, oil_press: txt(d.oil_press, 60), oil_age: d.oil_age };
 }
-function insertAuction(db, sellerId, d, status, now) {
+export function insertAuction(db, sellerId, d, status, now) {
   if (d.category === 'livestock') d = { ...d, unit: 'رأس' };
   if (d.category === 'oil' && d.price_basis === 'bag') d = { ...d, unit: d.unit || 'تنكة', bag_weight_kg: d.bag_weight_kg ?? 16 };
   const lv = livestockFields(d), oil = oilFields(d);
@@ -788,7 +800,7 @@ const missingDocs = (db, a) => requiredDocs(a).filter((k) => !one(db, 'SELECT id
 export function auctionDocSlot(db, user, auctionId, meta, now = Date.now()) {
   requireUser(user);
   const a = getAuction(db, auctionId);
-  need(a.seller_id === user.id || ROLE.manage.includes(user.role), 'FORBIDDEN', 'يرفع الوثيقة البائع أو الإدارة', 403);
+  need(a.seller_id === user.id || ROLE.manage.includes(user.role) || isAssessorOf(db, user, a), 'FORBIDDEN', 'يرفع الوثيقة البائع أو الإدارة', 403);
   need(['pending', 'open'].includes(a.status), 'BAD_STATE', 'العرض مغلق');
   need(DOC_KINDS[meta.kind], 'INVALID', 'نوع الوثيقة غير معروف');
   const no = String(meta.cert_no ?? '').trim(), issuer = String(meta.issuer ?? '').trim(), date = String(meta.date ?? '').trim();
@@ -2043,7 +2055,9 @@ export function setVideoMaxSeconds(db, actor, seconds, now) {
   return { video_max_s: seconds };
 }
 const mediaCount = (db, auctionId, kind) => one(db, 'SELECT COUNT(*) n FROM media WHERE auction_id=? AND kind=?', auctionId, kind).n;
-const mediaGuard = (db, user, a) => need(a.seller_id === user.id || ROLE.manage.includes(user.role), 'FORBIDDEN', 'الصور والفيديو يرفعها صاحب العرض أو الإدارة.', 403);
+// المقيّم المعتمد الذي أعدّ العرض من حجز «احجز بيعك» يرفع صوره ووثائقه كصاحبه
+export const isAssessorOf = (db, user, a) => !!user && !!one(db, 'SELECT 1 FROM bookings b JOIN assessors s ON s.id=b.assessor_id WHERE b.auction_id=? AND s.user_id=? AND s.active=1', a.id, user.id);
+const mediaGuard = (db, user, a) => need(a.seller_id === user.id || ROLE.manage.includes(user.role) || isAssessorOf(db, user, a), 'FORBIDDEN', 'الصور والفيديو يرفعها صاحب العرض أو الإدارة.', 403);
 export function mediaSlot(db, user, auctionId, mime) {
   requireUser(user);
   const a = getAuction(db, auctionId); mediaGuard(db, user, a);
@@ -2074,8 +2088,8 @@ export function addMedia(db, user, auctionId, m, now) {
 }
 export function listMedia(db, user, auctionId) {
   const a = getAuction(db, auctionId);
-  if (a.status === 'pending' || a.status === 'cancelled') need(user && (a.seller_id === user.id || ROLE.staff.includes(user.role)), 'NOT_FOUND', 'المزاد غير موجود', 404); // غير المعتمد لا يُعرض للعموم
-  const inside = !!user && (a.seller_id === user.id || ROLE.staff.includes(user.role)); // غير المعتمد يراه صاحبه والموظفون فقط
+  if (a.status === 'pending' || a.status === 'cancelled') need(user && (a.seller_id === user.id || ROLE.staff.includes(user.role) || isAssessorOf(db, user, a)), 'NOT_FOUND', 'المزاد غير موجود', 404); // غير المعتمد لا يُعرض للعموم
+  const inside = !!user && (a.seller_id === user.id || ROLE.staff.includes(user.role) || isAssessorOf(db, user, a)); // غير المعتمد يراه صاحبه والموظفون فقط
   return all(db, "SELECT id, kind, mime, size, status, '/media/' || file AS url FROM media WHERE auction_id=? ORDER BY (kind='video'), id", auctionId).filter((m) => inside || m.status === 'approved');
 }
 export const mediaByFile = (db, file) => one(db, 'SELECT m.mime, m.file, m.status, a.seller_id FROM media m JOIN auctions a ON a.id=m.auction_id WHERE m.file=?', file);

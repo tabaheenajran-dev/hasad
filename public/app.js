@@ -135,7 +135,7 @@ const NAV = PANEL ? [
   ['السوق والتمويل', [['#/auctions', 'العروض والاعتماد', 'gavel'], ['#/livestock', 'المواشي', 'sheep'], ['#/opps', 'فرص الحصص', 'shares'], ['#/farm', 'تمويل الموسم', 'leaf'], ['#/credit', 'الشراء بالأجل', 'slip'], ['#/feed', 'مراكز العلف والحبوب', 'feed'], ['#/requests', 'طلبات الشراء', 'slip'], ['#/prices', 'نشرة الأسعار', 'chart']]],
   ['النماذج', [['#/notary', 'توثيق العقود لدى الكاتب بالعدل', 'slip'], ['#/print/vet', 'نموذج الشهادة البيطرية', 'slip'], ['#/verify', 'التحقق من شهادة أو عقد', 'shield']]],
 ] : [
-  ['السوق', [['#/', 'الرئيسية', 'home'], ['#/auctions', 'السوق والمزادات', 'gavel'], ['#/livestock', 'المواشي', 'sheep'], ['#/oil', 'زيت الزيتون', 'oil'], ['#/opps', 'فرص الحصص', 'shares'], ['#/mine', 'حصصي', 'slip'], ['#/record', 'سجل الأداء', 'chart'], ['#/requests', 'طلبات الشراء', 'slip'], ['#/urgent', 'بيع مستعجل', 'truck'], ['#/feed', 'مراكز العلف والحبوب', 'feed'], ['#/feed/mix', 'حاسبة خلطة العلف', 'feed'], ['#/credit', 'الشراء بالأجل', 'slip'], ['#/farm', 'تمويل الموسم', 'leaf'], ['#/prices', 'نشرة الأسعار', 'chart']]],
+  ['السوق', [['#/', 'الرئيسية', 'home'], ['#/auctions', 'السوق والمزادات', 'gavel'], ['#/livestock', 'المواشي', 'sheep'], ['#/oil', 'زيت الزيتون', 'oil'], ['#/opps', 'فرص الحصص', 'shares'], ['#/mine', 'حصصي', 'slip'], ['#/record', 'سجل الأداء', 'chart'], ['#/requests', 'طلبات الشراء', 'slip'], ['#/urgent', 'بيع مستعجل', 'truck'], ['#/book', 'احجز بيعك', 'board'], ['#/feed', 'مراكز العلف والحبوب', 'feed'], ['#/feed/mix', 'حاسبة خلطة العلف', 'feed'], ['#/credit', 'الشراء بالأجل', 'slip'], ['#/farm', 'تمويل الموسم', 'leaf'], ['#/prices', 'نشرة الأسعار', 'chart']]],
   ['قريبًا', [['#/veg', 'سوق الخضار', 'leaf'], ['#/fruits', 'سوق الفواكه والثمار', 'fruit'], ['#/export', 'التصدير', 'ship']]],
   ['عن التطبيق', [['#/scenario', 'كيف يعمل التطبيق', 'route']]],
 ];
@@ -726,6 +726,61 @@ V.livestockNew = async () => {
   </form>`;
 };
 
+// ───────── «احجز بيعك» ─────────
+const STG_TONE = { new: 'warn', contacted: 'info', assessing: 'info', assessed: 'info', listed: 'ok', sold: 'ok', unsold: '', cancelled: 'bad' };
+const opts = (o, sel) => Object.entries(o).map(([k, v]) => `<option value="${k}" ${k === sel ? 'selected' : ''}>${v}</option>`).join('');
+const govOpts = (gs, sel) => `<option value="">اختر</option>${gs.map((g) => `<option ${g === sel ? 'selected' : ''}>${g}</option>`).join('')}`;
+const bookFields = (r, b = {}) => `<label>نوع البيع<select name="sale_type" required>${opts(r.sale_types, b.sale_type)}</select></label>
+    <label>ماذا تبيع<select name="category" required>${opts(r.categories, b.category ?? 'livestock')}</select></label>
+    <label>نوع المواشي (للمواشي)<select name="species"><option value="">—</option>${opts(SPECIES, b.species)}</select></label>
+    <label>العدد أو الكمية<input name="quantity" required maxlength="60" value="${esc(b.quantity ?? '')}" placeholder="مثال: 120 رأسًا، أو 30 طنًا"></label>
+    <label>المحافظة<select name="governorate" required>${govOpts(r.governorates, b.governorate)}</select></label>
+    <label>القرية أو المنطقة<input name="village" maxlength="80" value="${esc(b.village ?? '')}"></label>
+    <label>الموعد الذي تفضله<input name="preferred" maxlength="80" value="${esc(b.preferred ?? '')}" placeholder="مثال: بعد العيد، أو أي يوم صباحًا"></label>
+    <label class="full">ملاحظات<input name="note" maxlength="500" value="${esc(b.note ?? '')}" placeholder="السلالة، الحالة، أي شيء يفيد المقيّم"></label>`;
+const bookBody = (f) => ({ sale_type: f.sale_type.value, category: f.category.value, species: f.species.value || null, quantity: f.quantity.value, governorate: f.governorate.value,
+  village: f.village.value, preferred: f.preferred.value, note: f.note.value, ...(f.seller_name ? { seller_name: f.seller_name.value, phone: f.phone.value } : {}) });
+const bookLine = (b) => `<div class="row between"><b>حجز رقم ${b.id}: ${esc(b.sale_type_label)}</b><span class="tag ${STG_TONE[b.stage] || ''}">${b.stage_label}</span></div>
+  <div class="small" style="margin-top:4px">${esc(b.category_label)}${b.species ? `، ${SPECIES[b.species]}` : ''}، ${esc(b.quantity)}، ${esc(b.governorate)}${b.village ? `، ${esc(b.village)}` : ''}</div>
+  <div class="small muted">${esc(b.seller_name)}، <bdi dir="ltr">${esc(b.phone)}</bdi>${b.preferred ? `، يفضّل: ${esc(b.preferred)}` : ''}</div>
+  ${b.assessor_name ? `<div class="small">المقيّم: <b>${esc(b.assessor_name)}</b> (${esc(b.assessor_cert)})${b.assessor_phone ? `، <bdi dir="ltr">${esc(b.assessor_phone)}</bdi>` : ''}</div>` : ''}
+  ${b.sale_date ? `<div class="small">موعد البيع: <b>${esc(b.sale_date)}</b></div>` : ''}${b.note ? `<div class="small muted">${esc(b.note)}</div>` : ''}
+  ${b.cancel_reason ? `<div class="small muted">سبب الإلغاء: ${esc(b.cancel_reason)}</div>` : ''}${b.auction_id ? `<div class="small"><a href="#/auctions/${b.auction_id}">صفحة العرض رقم ${b.auction_id}</a></div>` : ''}`;
+const assessForm = (b, dcs) => { const live = b.category === 'livestock';
+  return `<details class="card" style="margin-top:8px" open><summary><b>ارفع بيانات المعاينة</b></summary><form data-form="bookAssess" data-id="${b.id}" data-cat="${b.category}" class="f" style="margin-top:8px">
+    <label class="full">عنوان العرض<input name="title" required maxlength="80" placeholder="مثال: كباش عواس للتربية"></label>
+    <label>طريقة البيع<select name="mode"><option value="fixed">سعر ثابت</option><option value="auction">مزاد</option></select></label>
+    <label>التسعير<select name="price_basis">${live ? '<option value="head">بالرأس</option><option value="kg">بالكيلو قائمًا</option><option value="lot">الدفعة كاملة</option>' : '<option value="ton">بالطن</option><option value="bag">بالكيس</option><option value="lot">الدفعة كاملة</option>'}</select></label>
+    <label>${live ? 'عدد الرؤوس' : 'الكمية'}<input name="quantity" type="number" min="${live ? 1 : 0.001}" step="${live ? 1 : 0.001}" required></label>
+    ${live ? `<label>السلالة<input name="breed" maxlength="40"></label><label>الجنس<select name="sex">${opts(SEX, 'mixed')}</select></label>
+      <label>العمر بالأشهر<input name="age_months" type="number" min="1" max="300"></label><label>متوسط وزن الرأس (كغ)<input name="avg_weight_kg" type="number" min="1" max="1500"></label>
+      <label class="full">الحالة الصحية والتحصين<input name="health_note" maxlength="200"></label>` : '<label>الوحدة<input name="unit" required maxlength="20" placeholder="طن، كيس، قطعة"></label><label>وزن الكيس (كغ، للكيس)<input name="bag_weight_kg" type="number" min="1"></label>'}
+    <label>العملة<select name="currency"><option>USD</option><option>SYP</option></select></label>
+    <label>السعر الذي طلبه البائع (أو سعر البدء)<input name="start_price" type="number" min="0.01" step="0.01" required></label>
+    <label>الزيادة في المزاد<input name="min_increment" type="number" min="0.01" step="0.01"></label>
+    <label>المدة<select name="hours"><option value="24">٢٤ ساعة</option><option value="72" selected>٣ أيام</option><option value="168">أسبوع</option></select></label>
+    <label>مركز التسليم<select name="center_id">${dcs.map((c) => `<option value="${c.id}">${esc(c.name)}</option>`).join('')}</select></label>
+    <label>مكان البضاعة للمعاينة<input name="location" required value="${esc([b.village, b.governorate].filter(Boolean).join('، '))}"></label>
+    <label>موعد المعاينة<input name="inspection_at" required placeholder="مثال: يوميًا بعد العصر"></label>
+    <p class="full small muted">يُنشأ العرض باسم البائع وينتظر اعتماد التشغيل. بعدها ارفع الصور والفيديو والشهادة البيطرية أو شهادة الميزان من صفحة العرض. واملأ نموذج التقييم الورقي المناسب وصوّره مع الوثائق.</p>
+    <div class="full"><button class="btn">أنشئ العرض</button></div></form></details>`; };
+
+V.book = async () => {
+  if (!S.me) return needLogin('سجّل الدخول لتحجز بيعك');
+  const r = await api('GET', '/api/bookings'), as = r.assessor;
+  const dcs = as || can('admin', 'ops') ? (await api('GET', '/api/feed/centers')).filter((c) => !c.owner_id) : [];
+  const mine = r.bookings.filter((b) => b.seller_id === S.me.id), jobs = r.bookings.filter((b) => b.mine_as_assessor);
+  return `<div><h1>احجز بيعك</h1><p class="lead">لا تعرف كيف تعرض، أو عندك قطيع كبير؟ احجز، ونتصل بك، ويعاين مقيّم معتمد بضاعتك ويعرضها عنك. ${can('admin', 'ops') ? '<a href="#/admin" data-act="admTab" data-id="bookings">كل الحجوزات في الإدارة</a>' : ''}</p></div>
+  ${jobs.length ? `<h2>حجوزات أُسندت إليك (${esc(as?.name || '')}، اعتماد ${esc(as?.cert_no || '')})</h2>${jobs.map((b) => `<div class="card">${bookLine(b)}${b.stage === 'assessing' ? assessForm(b, dcs) : ''}</div>`).join('')}` : ''}
+  <form data-form="bookNew" class="card f"><h2 class="full" style="margin:0">طلب حجز جديد</h2>
+    <label>اسمك<input name="seller_name" required maxlength="80" value="${esc(S.me.name || '')}"></label>
+    <label>جوالك ليتصل بك الفريق<input name="phone" required maxlength="30" value="${esc(S.me.phone || '')}" dir="ltr"></label>
+    ${bookFields(r)}
+    <p class="full small muted">التربية وسوق الحلال للمواشي فقط. الرسوم حسب <a href="#/fees">جدول الرسوم</a> ونوع البيع، ولا تُدفع إلا إذا بيعت بضاعتك.</p>
+    <div class="full"><button class="btn">أرسل الحجز</button></div></form>
+  <h2>حجوزاتي</h2>${mine.length ? mine.map((b) => `<div class="card">${bookLine(b)}${['new', 'contacted', 'assessing'].includes(b.stage) ? `<button type="button" class="btn sm ghost" style="margin-top:8px" data-act="bookCancel" data-id="${b.id}">ألغِ الحجز</button>` : ''}</div>`).join('') : '<div class="card empty">لا حجوزات بعد.</div>'}`;
+};
+
 V.fees = async () => {
   const f = await api('GET', '/api/fees'), s = f.schedule, mk = f.market_bps;
   const mkLine = mk == null ? 'نسبة السوق' : `نسبة السوق <span class="num">${nf.format(mk / 100)}%</span>`;
@@ -803,7 +858,8 @@ V.auction = async (id) => {
   const feeCard = (isMine || can('admin', 'ops')) && (a.stud || a.yard || a.featured_at || (isMine && live && featFee != null) || (can('admin', 'ops') && a.category === 'livestock' && live)) ? `<div class="card"><h2 style="margin-bottom:8px">الرسوم والتمييز</h2>
     <div class="row">${a.featured_at ? `<span class="tag ok">مميّز منذ ${dt(a.featured_at)}</span>` : ''}${a.stud ? '<span class="tag info">للتربية والسلالات</span>' : ''}${a.yard ? '<span class="tag info">بيع من سوق حلال مربوط</span>' : ''}</div>
     ${isMine && live && !a.featured_at && featFee != null ? `<p class="small muted" style="margin:8px 0">ميّز عرضك ليظهر أول القائمة. الرسم ${money(featFee, a.currency)} يُخصم من محفظتك الآن ولا يُرد، ولا ينتقل التمييز إلى إعادة الطرح.</p><button type="button" class="btn sm" data-act="featureAuc" data-id="${a.id}">ميّز عرضي</button>` : ''}
-    ${can('admin', 'ops') && a.category === 'livestock' && live ? `<form data-form="yardSet" data-id="${a.id}" class="row" style="margin-top:8px"><label class="row" style="margin:0;gap:6px"><input type="checkbox" name="on" ${a.yard ? 'checked' : ''} style="width:20px;height:20px"> يُباع من سوق حلال مربوط بالتطبيق (رسم سوق الحلال)</label><button class="btn sm ghost">احفظ</button></form>` : ''}
+    ${can('admin', 'ops') && a.category === 'livestock' && live ? `<form data-form="auFlags" data-id="${a.id}" class="row" style="margin-top:8px"><label class="row" style="margin:0;gap:6px"><input type="checkbox" name="stud" ${a.stud ? 'checked' : ''} style="width:20px;height:20px"> للتربية والسلالات</label><label class="row" style="margin:0;gap:6px"><input type="checkbox" name="yard" ${a.yard ? 'checked' : ''} style="width:20px;height:20px"> يُباع من سوق حلال مربوط</label><button class="btn sm ghost">احفظ</button><span class="small muted">يسري على الأوامر التي تنشأ بعد الحفظ.</span></form>` : ''}
+    ${can('admin') && a.featured_at ? `<button type="button" class="btn sm danger" style="margin-top:8px" data-act="unfeature" data-id="${a.id}">ألغِ التمييز</button>` : ''}
     <p class="small muted" style="margin:8px 0 0"><a href="#/fees">جدول الرسوم</a></p></div>` : '';
   const near = a.urgent && S.me && (S.me.id === a.seller_id || isStaff()) ? await api('GET', `/api/auctions/${id}/nearby`).catch(() => []) : [];
   const waN = (r) => { let p = String(r.phone || '').replace(/\D/g, ''); if (p.startsWith('00')) p = p.slice(2); else if (p.startsWith('0')) p = '963' + p.slice(1); return p ? `https://wa.me/${p}?text=${encodeURIComponent(`مرحبًا ${r.name}، معك إدارة البيزار. عندنا بيع مستعجل: ${a.title}.`)}` : ''; };
@@ -2172,7 +2228,7 @@ V.admin = async () => {
   if (phone.matches) return '<div><h1>الإدارة والتسويات</h1><p class="lead">هذه الصفحة تُدار من الكمبيوتر.</p></div><div class="card empty">افتح البيزار من متصفح الكمبيوتر لإدارة كل الأقسام. من الهاتف يبقى لك «أكمل الشحنة» لتسجيل الوزن والاستلام والتسليم.</div>';
   const tab = S.admTab || 'overview', money$ = can('admin', 'accountant'), manage = can('admin', 'ops');
   const [d, st, ob] = await Promise.all([api('GET', '/api/admin/overview'), api('GET', '/api/admin/stats'), api('GET', '/api/admin/outbox')]);
-  const TABS = [['overview', 'نظرة عامة'], ['listings', `العروض والمواشي${st.listings_pending ? ` (${st.listings_pending})` : ''}`], ['bidders', 'المزايدون'], ['orders', 'الأوامر والتسويات'], ['centers', 'المراكز والتجار'], ['opps', 'الحصص'], ['transport', 'النقل'], ['branches', 'الفروع والموظفون'], ['users', 'المستخدمون'], ...(can('admin', 'ops') ? [['bulletin', 'نشرة الأسعار']] : []), ['settings', 'الإعدادات'], ['audit', 'سجل التدقيق']];
+  const TABS = [['overview', 'نظرة عامة'], ['listings', `العروض والمواشي${st.listings_pending ? ` (${st.listings_pending})` : ''}`], ['bidders', 'المزايدون'], ['orders', 'الأوامر والتسويات'], ['centers', 'المراكز والتجار'], ['opps', 'الحصص'], ['transport', 'النقل'], ['branches', 'الفروع والموظفون'], ['users', 'المستخدمون'], ...(can('admin', 'ops') ? [['bulletin', 'نشرة الأسعار'], ['bookings', 'احجز بيعك والمقيّمون']] : []), ['settings', 'الإعدادات'], ['audit', 'سجل التدقيق']];
   const ord = (k) => st.orders.find((o) => o.status === k) || { n: 0, total: 0 };
   const usd = (ws) => ws.find((w) => w.currency === 'USD')?.balance ?? 0;
   const kpi = (label, value, sub, go) => `<button type="button" class="card kpi" data-act="admTab" data-id="${go}"><span class="muted small">${label}</span><b class="big">${value}</b><span class="small muted">${sub}</span></button>`;
@@ -2328,6 +2384,35 @@ V.admin = async () => {
         <div class="full"><button class="btn sm">أضف الصنف</button></div></form></details></section>`).join('')}
     <datalist id="bulUnits"><option value="طن"><option value="كغ"><option value="كغ قائم"><option value="رأس"><option value="كيس"><option value="تنكة"></datalist>
     <form data-form="bulMarketAdd" class="card row"><label style="margin:0">سوق جديد<input name="name" required minlength="2" maxlength="60" placeholder="مثال: سوق الباب للمواشي" style="width:260px"></label><label style="margin:0">المحافظة<select name="governorate" required><option value="">اختر</option>${b.governorates.map((g) => `<option>${g}</option>`).join('')}</select></label><button class="btn sm">أضف السوق</button></form>`;
+  } else if (tab === 'bookings' && manage) {
+    const [r, ass] = await Promise.all([api('GET', '/api/bookings'), api('GET', '/api/assessors')]), adm = can('admin');
+    const asOpts = (sel) => `<option value="">بلا مقيّم</option>${ass.filter((a) => a.active || a.id === sel).map((a) => `<option value="${a.id}" ${a.id === sel ? 'selected' : ''}>${esc(a.name)}، ${esc(a.governorate)}${a.area ? `، ${esc(a.area)}` : ''}</option>`).join('')}`;
+    const ST = { new: 'جديد', contacted: 'تم الاتصال', assessing: 'عند المقيّم', assessed: 'قُيّم', cancelled: 'ملغى' };
+    const editB = (b) => `<details style="margin-top:8px"><summary class="small">عدّل الحجز</summary><form data-form="bookEdit" data-id="${b.id}" class="f" style="margin-top:8px">
+      <label>اسم البائع<input name="seller_name" required value="${esc(b.seller_name)}"></label><label>الجوال<input name="phone" required value="${esc(b.phone)}" dir="ltr"></label>
+      <label>رقم حساب البائع في البيزار<input name="seller_id" type="number" min="1" value="${b.seller_id ?? ''}" placeholder="فارغ للبائع الورقي"></label>
+      ${bookFields(r, b)}
+      <label>الحالة<select name="status">${opts(ST, b.status)}</select></label><label>المقيّم<select name="assessor_id">${asOpts(b.assessor_id)}</select></label>
+      <label>موعد البيع<input name="sale_date" maxlength="40" value="${esc(b.sale_date ?? '')}"></label><label>سبب الإلغاء<input name="cancel_reason" maxlength="200" value="${esc(b.cancel_reason ?? '')}"></label>
+      <label class="full">ملاحظة داخلية<input name="staff_note" maxlength="500" value="${esc(b.staff_note ?? '')}"></label>
+      <div class="full row"><button class="btn sm">احفظ</button>${adm ? `<button type="button" class="btn sm danger" data-act="bookDel" data-id="${b.id}">احذف الحجز</button>` : ''}</div></form></details>`;
+    const asForm = (a = {}) => `<label>الاسم<input name="name" required maxlength="80" value="${esc(a.name ?? '')}"></label><label>رقم الاعتماد<input name="cert_no" required maxlength="30" value="${esc(a.cert_no ?? '')}"></label>
+      <label>الجوال<input name="phone" maxlength="30" value="${esc(a.phone ?? '')}" dir="ltr"></label><label>المحافظة<select name="governorate" required>${govOpts(r.governorates, a.governorate)}</select></label>
+      <label>المنطقة<input name="area" maxlength="80" value="${esc(a.area ?? '')}"></label><label>يقيّم<input name="kinds" maxlength="120" value="${esc(a.kinds ?? '')}" placeholder="أغنام، أبقار، معدات"></label>
+      <label>رقم حسابه في البيزار (ليدخل ويرفع التقييم)<input name="user_id" type="number" min="1" value="${a.user_id ?? ''}"></label>
+      <label class="row" style="margin:0;gap:6px"><input type="checkbox" name="active" ${a.active === 0 ? '' : 'checked'} style="width:20px;height:20px"> فعّال</label>
+      <label class="full">ملاحظة<input name="note" maxlength="300" value="${esc(a.note ?? '')}"></label>`;
+    body = `<h2>طلبات «احجز بيعك»</h2><p class="small muted">اتصل بالبائع، ثم أسند الحجز إلى مقيّم معتمد من منطقته وثبّت موعد البيع. يرفع المقيّم البيانات فيصير الحجز عرضًا ينتظر اعتمادك في «العروض والمواشي». ${adm ? 'بصفتك المدير تعدّل وتحذف كل شيء.' : 'الحذف للمدير.'}</p>
+    ${r.bookings.length ? r.bookings.map((b) => `<div class="card">${bookLine(b)}${b.seller_id ? '' : '<div class="small"><span class="tag warn">بائع ورقي بلا حساب</span> اربط حسابه قبل التقييم (BZ-R01).</div>'}${b.staff_note ? `<div class="small muted">داخلي: ${esc(b.staff_note)}</div>` : ''}${editB(b)}</div>`).join('') : '<div class="card empty">لا حجوزات بعد.</div>'}
+    <details class="card"><summary><b>احجز عن بائع</b> (بالهاتف أو الورق)</summary><form data-form="bookNew" data-staff="1" class="f" style="margin-top:8px">
+      <label>اسم البائع<input name="seller_name" required maxlength="80"></label><label>جواله<input name="phone" required maxlength="30" dir="ltr"></label>
+      <label>رقم حسابه في البيزار (اختياري)<input name="seller_id" type="number" min="1"></label>${bookFields(r)}<div class="full"><button class="btn sm">أضف الحجز</button></div></form></details>
+    <h2>المقيّمون المعتمدون</h2>
+    ${ass.map((a) => `<div class="card"><div class="row between"><b>${esc(a.name)}</b><span class="row">${a.active ? '<span class="tag ok">فعّال</span>' : '<span class="tag">موقوف</span>'}</span></div>
+      <div class="small">اعتماد ${esc(a.cert_no)}، ${esc(a.governorate)}${a.area ? `، ${esc(a.area)}` : ''}${a.phone ? `، <bdi dir="ltr">${esc(a.phone)}</bdi>` : ''}${a.kinds ? `، يقيّم: ${esc(a.kinds)}` : ''}</div>
+      <div class="small muted">${a.user_name ? `الحساب: ${esc(a.user_name)} (${a.user_id})` : 'بلا حساب: لا يرفع التقييم بنفسه'}، عنده ${a.open_jobs} حجز، وأنجز ${a.done_jobs}</div>
+      <details style="margin-top:6px"><summary class="small">عدّل</summary><form data-form="asEdit" data-id="${a.id}" class="f" style="margin-top:8px">${asForm(a)}<div class="full row"><button class="btn sm">احفظ</button>${adm ? `<button type="button" class="btn sm danger" data-act="asDel" data-id="${a.id}">احذف المقيّم</button>` : ''}</div></form></details></div>`).join('') || '<div class="card empty">لا مقيّمين بعد.</div>'}
+    <form data-form="asNew" class="card f"><h3 class="full" style="margin:0">أضف مقيّمًا معتمدًا</h3>${asForm()}<div class="full"><button class="btn sm">أضف</button></div></form>`;
   } else if (tab === 'settings') {
     const [mc, cfg, fx, fxh, ms] = await Promise.all([api('GET', '/api/market/commission'), api('GET', '/api/feed/settings'), api('GET', '/api/fx'), api('GET', '/api/admin/fx'), api('GET', '/api/media/settings')]), mfee = mc.bps, mvis = mc.visible, pend = can('admin', 'ops') ? await api('GET', '/api/admin/media') : [];
     const [fsch, fpub] = await Promise.all([api('GET', '/api/admin/fees'), api('GET', '/api/fees')]), feeEdit = can('admin', 'accountant');
@@ -2345,7 +2430,7 @@ V.admin = async () => {
         <div class="row"><span class="small" style="width:120px">من سوق حلال مربوط</span>${curIns(`${g}_yard`, fsch.live[g].yard)}</div></fieldset>`).join('')}
       <fieldset class="full card" style="margin:0"><legend><b>الحبوب والأعلاف والزيت والذبائح والمعدات</b>: نسبة عند البيع فقط</legend>
         ${Object.entries(fpub.goods).map(([k, name]) => `<div class="row" style="margin-bottom:4px"><span class="small" style="width:120px">${name}</span><label style="margin:0">النسبة %<input name="g_${k}_pct" type="number" min="0" max="30" step="0.01" value="${fsch.goods[k].bps == null ? '' : fsch.goods[k].bps / 100}" placeholder="فارغ" style="width:80px"${feeEdit ? '' : ' disabled'}></label><span class="small muted">بحد أدنى</span>${curIns(`g_${k}_min`, fsch.goods[k].min)}</div>`).join('')}</fieldset>
-      ${feeEdit ? '<div class="full row"><button class="btn sm">احفظ جدول الرسوم</button><a class="small" href="#/fees">كما يراه البائع</a></div>' : '<p class="full small muted">التعديل للمدير والمحاسب.</p>'}</form>`;
+      ${feeEdit ? `<div class="full row"><button class="btn sm">احفظ جدول الرسوم</button>${can('admin') ? '<button type="button" class="btn sm danger" data-act="feeClear">امسح الجدول كله</button>' : ''}<a class="small" href="#/fees">كما يراه البائع</a></div>` : '<p class="full small muted">التعديل للمدير والمحاسب.</p>'}</form>`;
     body = `<h2>صور وفيديو العروض</h2>${can('admin') ? `<form data-form="mediaReview" class="card row"><label class="row" style="margin:0;gap:6px"><input type="checkbox" name="on" ${ms.review ? 'checked' : ''} style="width:20px;height:20px"> راجع صور وفيديوهات البائعين قبل ظهورها للعموم</label><button class="btn sm">احفظ</button><span class="small muted">ما ترفعه الإدارة يظهر مباشرة. ${ms.compress ? 'ضغط الفيديو يعمل على هذا الخادم.' : 'ضغط الفيديو متوقف: برنامج ffmpeg غير موجود على الخادم.'}</span></form>` : ''}
     ${pend.length ? `<div class="card"><b>${pend.length} ملف ينتظر المراجعة</b><div class="gallery" style="margin-top:10px">${pend.map((m) => `<figure>${m.kind === 'video' ? `<video controls preload="metadata" playsinline src="${m.url}"></video>` : `<a href="${m.url}" target="_blank" rel="noopener"><img loading="lazy" src="${m.url}" alt="صورة من ${esc(m.title)}"></a>`}<a class="small" href="#/auctions/${m.auction_id}">${esc(m.title)}</a><span class="small muted">${esc(m.uploader)}</span><span class="row" style="gap:6px"><button type="button" class="btn sm" data-act="mediaOk" data-id="${m.id}">اعتمد</button><button type="button" class="btn sm danger" data-act="mediaDel" data-id="${m.id}">احذف</button></span></figure>`).join('')}</div></div>` : ''}
     ${can('admin') ? `<form data-form="videoMax" class="card row"><label style="margin:0">أقصى مدة للفيديو (ثانية)</label><input name="secs" type="number" min="5" max="600" step="1" value="${ms.video_max_s}" style="width:110px" required aria-label="أقصى مدة للفيديو بالثواني"><button class="btn sm">احفظ</button><span class="small muted">يسري على ما يُرفع بعد الحفظ. الفيديوهات المرفوعة من قبل تبقى.</span></form>` : `<div class="card">أقصى مدة للفيديو <b class="num">${ms.video_max_s}</b> ثانية. <span class="small muted">يغيّرها المدير فقط.</span></div>`}
@@ -2563,6 +2648,7 @@ async function route() {
   else if (h === '/more') view = V.more();
   else if (h === '/prices') view = V.prices();
   else if (h === '/fees') view = V.fees();
+  else if (h === '/book') view = V.book();
   else if (h === '/support') view = V.support();
   else if (h === '/veg' || h === '/fruits' || h === '/export') view = V.soon(h.slice(1));
   else if (h === '/account') view = V.account();
@@ -2612,6 +2698,8 @@ async function run(fn, okMsg, after) {
 // مدة الفيديو قبل الرفع، حتى لا يُرفع ملف طويل ثم يُرفض. الخادم يتحقق منها أيضًا
 const videoDuration = (file) => new Promise((res) => { const v = document.createElement('video'), u = URL.createObjectURL(file), done = (x) => { URL.revokeObjectURL(u); res(x); }; v.preload = 'metadata'; v.onloadedmetadata = () => done(Number.isFinite(v.duration) ? v.duration : null); v.onerror = () => done(null); setTimeout(() => done(null), 8000); v.src = u; });
 const hours = (f) => +f.hours.value * 3600 * 1000;
+const asBody = (f) => ({ name: f.name.value, cert_no: f.cert_no.value, phone: f.phone.value, governorate: f.governorate.value, area: f.area.value, kinds: f.kinds.value,
+  user_id: f.user_id.value ? +f.user_id.value : null, active: f.active.checked, note: f.note.value });
 const milli = (v) => Math.round(parseFloat(v) * 1000);
 
 const upFiles = async (url, files, btn, label) => { let i = 0; for (const file of files) { btn.textContent = `يرفع ${++i} من ${files.length}`; let r; try { r = await fetch(url, { method: 'POST', headers: { 'Content-Type': file.type || 'application/octet-stream' }, body: file }); } catch { throw new Error('انقطع الاتصال أثناء الرفع. أعد المحاولة.'); } const j = await r.json(); if (!j.ok) throw new Error(`${file.name}: ${j.message}`); } btn.textContent = label; };
@@ -2697,7 +2785,19 @@ const FORMS = {
   mediaReview: (f) => run(() => api('POST', '/api/media/review', { on: f.on.checked }), 'حُفظ.'),
   homeSearch: (f) => { S.mktQ = f.q.value.trim(); S.mkt = 'all'; S.mktCat = 'all'; location.hash = '#/auctions'; },
   profile: (f) => run(async () => { await api('POST', '/api/me/profile', { name: f.name.value, account_type: f.account_type?.value }); await api('POST', '/api/me/location', { governorate: f.governorate.value || null, village_id: f.village_id.value ? +f.village_id.value : null }); S.users = await api('GET', '/api/demo-users'); }, 'حُفظت بياناتك.', () => (location.hash = '#/account')),
-  yardSet: (f) => run(() => api('POST', `/api/auctions/${f.dataset.id}/yard`, { on: f.on.checked }), 'حُفظ. يسري على الأوامر التي تنشأ بعد الآن.'),
+  bookNew: (f) => run(() => api('POST', '/api/bookings', { ...bookBody(f), seller_name: f.seller_name.value, phone: f.phone.value, ...(f.dataset.staff && f.seller_id.value ? { seller_id: +f.seller_id.value } : {}) }), 'أُرسل الحجز. سيتصل بك فريق البيزار.', () => route()),
+  bookEdit: (f) => run(() => api('POST', `/api/bookings/${f.dataset.id}`, { ...bookBody(f), seller_name: f.seller_name.value, phone: f.phone.value, seller_id: f.seller_id.value ? +f.seller_id.value : null,
+    status: f.status.value, assessor_id: f.assessor_id.value ? +f.assessor_id.value : null, sale_date: f.sale_date.value, cancel_reason: f.cancel_reason.value, staff_note: f.staff_note.value }), 'حُفظ الحجز.', () => route()),
+  bookAssess: (f) => run(() => { const live = f.dataset.cat === 'livestock', q = parseFloat(f.quantity.value);
+    return api('POST', `/api/bookings/${f.dataset.id}/assess`, { mode: f.mode.value, title: f.title.value.trim(), price_basis: f.price_basis.value, quantity_milli: Math.round(q * 1000),
+      unit: live ? 'رأس' : f.unit.value.trim(), bag_weight_kg: !live && f.bag_weight_kg.value ? +f.bag_weight_kg.value : null,
+      breed: live ? f.breed.value.trim() : null, sex: live ? f.sex.value : null, age_months: live && f.age_months.value ? +f.age_months.value : null, avg_weight_kg: live && f.avg_weight_kg.value ? +f.avg_weight_kg.value : null,
+      health_note: live ? f.health_note.value.trim() : null, currency: f.currency.value, start_price: toMinor(f.start_price.value), min_increment: f.min_increment.value ? toMinor(f.min_increment.value) : 1,
+      duration_ms: hours(f), center_id: f.center_id.value ? +f.center_id.value : null, location: f.location.value.trim(), inspection_at: f.inspection_at.value.trim() }); },
+    'أُنشئ العرض وينتظر الاعتماد. ارفع الصور والوثائق من صفحته.', () => route()),
+  asNew: (f) => run(() => api('POST', '/api/assessors', asBody(f)), 'أُضيف المقيّم.', () => route()),
+  asEdit: (f) => run(() => api('POST', `/api/assessors/${f.dataset.id}`, asBody(f)), 'حُفظ المقيّم.', () => route()),
+  auFlags: (f) => run(() => api('POST', `/api/auctions/${f.dataset.id}/flags`, { stud: f.stud.checked, yard: f.yard.checked }), 'حُفظ. يسري على الأوامر التي تنشأ بعد الآن.', () => route()),
   feeSched: (f) => run(() => {
     const v = (n) => f.elements[n]?.value, cur = (p) => Object.fromEntries(FEE_CUR.map((c) => [c, optMinor(v(`${p}_${c}`))]));
     const live = {};
@@ -2856,6 +2956,11 @@ const ACTS = {
   rqAccept: (v) => { const [rid, oid] = v.split(':'); return run(() => api('POST', `/api/requests/${rid}/accept`, { offer_id: +oid }), 'قُبل العرض وأُنشئ أمر التسليم. سدِّد من «حصصي».'); },
   mediaDel: (id) => run(() => api('POST', `/api/media/${id}/delete`), 'حُذف الملف.'),
   urgF: (id) => { S.urgF = +id; route(); },
+  bookCancel: (id) => confirm('تلغي هذا الحجز؟') && run(() => api('POST', `/api/bookings/${id}/cancel`), 'أُلغي الحجز.', () => route()),
+  bookDel: (id) => confirm('حذف الحجز نهائيًا؟ العرض الذي نشأ منه، إن وُجد، يبقى.') && run(() => api('POST', `/api/bookings/${id}/delete`), 'حُذف الحجز.', () => route()),
+  asDel: (id) => confirm('حذف المقيّم نهائيًا؟ حجوزاته التي لم تُقيَّم تعود إلى «تم الاتصال».') && run(() => api('POST', `/api/assessors/${id}/delete`), 'حُذف المقيّم.', () => route()),
+  unfeature: (id) => confirm('إلغاء تمييز هذا العرض؟ الرسم لا يُرد تلقائيًا.') && run(() => api('POST', `/api/auctions/${id}/flags`, { featured: false }), 'أُلغي التمييز.', () => route()),
+  feeClear: () => confirm('مسح جدول الرسوم كله؟ تعود نسبة السوق وحدها كما كانت.') && run(() => api('POST', '/api/admin/fees', {}), 'مُسح الجدول.', () => route()),
   featureAuc: (id) => confirm('يُخصم رسم التمييز من محفظتك الآن ولا يُرد. تتابع؟') && run(() => api('POST', `/api/auctions/${id}/feature`), 'ميّزنا عرضك، وسيظهر أول القائمة.'),
   mediaOk: (id) => run(() => api('POST', `/api/media/${id}/approve`), 'اعتُمد الملف وظهر للجميع.'),
   rqStop: (id) => run(() => api('POST', `/api/requests/${id}/stop-repeat`), 'أُوقف التكرار الأسبوعي.'),
