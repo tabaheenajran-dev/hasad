@@ -252,7 +252,7 @@ export function createApp(db, { clock = () => Date.now(), uploads = process.env.
     ['POST', /^\/api\/auctions\/(\d+)\/buy$/, ({ user, m, b, now }) => d.buyFixed(db, user, +m[1], b.quantity_milli, b.idem, now)],
     ['POST', /^\/api\/auctions\/(\d+)\/relist$/, ({ user, m, b, now }) => ({ id: d.relistAuction(db, user, +m[1], b, now) })],
 
-    ['GET', /^\/api\/opportunities$/, ({ user, now }) => d.listOpportunities(db, now, { includeDrafts: !!user && ['admin', 'ops', 'accountant'].includes(user.role) }).map((o) => ({ ...withValue(db, o, now), ...listExtras(db, o), watching: isWatching(db, user, o.id) }))],
+    ['GET', /^\/api\/opportunities$/, ({ user, now }) => d.listOpportunities(db, now, { includeDrafts: !!user && ['admin', 'ops', 'accountant'].includes(user.role) }).map((o) => ({ ...withValue(db, o, now), ...listExtras(db, o), salam: !!SL.salamInfo(db, o.id), watching: isWatching(db, user, o.id) }))],
     ['GET', /^\/api\/opportunities\/(\d+)$/, ({ user, m, now }) => {
       const o = d.viewOpportunity(db, +m[1], now);
       if (o.status === 'draft' && !(user && ['admin', 'ops', 'accountant'].includes(user.role))) throw new d.AppError('NOT_FOUND', 'الفرصة غير موجودة', 404);

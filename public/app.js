@@ -125,10 +125,10 @@ const phone = matchMedia('(max-width: 860px)'); // صفحة الإدارة لل�
 phone.addEventListener('change', () => { if ((location.hash || '') === '#/admin') route(); });
 const NAV = PANEL ? [
   ['التشغيل', [['#/admin', 'الإدارة والتسويات', 'shield'], ['#/ops', 'أكمل الشحنة', 'board'], ['#/supply', 'توريد المنصة', 'truck'], ['#/make', 'التصنيع والتعبئة', 'factory'], ['#/support', 'خدمة العملاء', 'slip']]],
-  ['السوق والتمويل', [['#/auctions', 'العروض والاعتماد', 'gavel'], ['#/livestock', 'المواشي', 'sheep'], ['#/opps', 'فرص الحصص', 'shares'], ['#/farm', 'تمويل المزارعين', 'leaf'], ['#/credit', 'الشراء بالأجل', 'slip'], ['#/feed', 'مراكز العلف والحبوب', 'feed'], ['#/requests', 'طلبات الشراء', 'slip'], ['#/prices', 'نشرة الأسعار', 'chart']]],
+  ['السوق والتمويل', [['#/auctions', 'العروض والاعتماد', 'gavel'], ['#/livestock', 'المواشي', 'sheep'], ['#/opps', 'فرص الحصص', 'shares'], ['#/farm', 'تمويل الموسم', 'leaf'], ['#/credit', 'الشراء بالأجل', 'slip'], ['#/feed', 'مراكز العلف والحبوب', 'feed'], ['#/requests', 'طلبات الشراء', 'slip'], ['#/prices', 'نشرة الأسعار', 'chart']]],
   ['النماذج', [['#/notary', 'توثيق العقود لدى الكاتب بالعدل', 'slip'], ['#/print/vet', 'نموذج الشهادة البيطرية', 'slip'], ['#/verify', 'التحقق من شهادة أو عقد', 'shield']]],
 ] : [
-  ['السوق', [['#/', 'الرئيسية', 'home'], ['#/auctions', 'السوق والمزادات', 'gavel'], ['#/livestock', 'المواشي', 'sheep'], ['#/oil', 'زيت الزيتون', 'oil'], ['#/opps', 'فرص الحصص', 'shares'], ['#/mine', 'حصصي', 'slip'], ['#/record', 'سجل الأداء', 'chart'], ['#/requests', 'طلبات الشراء', 'slip'], ['#/urgent', 'بيع مستعجل', 'truck'], ['#/feed', 'مراكز العلف والحبوب', 'feed'], ['#/feed/mix', 'حاسبة خلطة العلف', 'feed'], ['#/credit', 'الشراء بالأجل', 'slip'], ['#/farm', 'تمويل المزارعين', 'leaf'], ['#/prices', 'نشرة الأسعار', 'chart']]],
+  ['السوق', [['#/', 'الرئيسية', 'home'], ['#/auctions', 'السوق والمزادات', 'gavel'], ['#/livestock', 'المواشي', 'sheep'], ['#/oil', 'زيت الزيتون', 'oil'], ['#/opps', 'فرص الحصص', 'shares'], ['#/mine', 'حصصي', 'slip'], ['#/record', 'سجل الأداء', 'chart'], ['#/requests', 'طلبات الشراء', 'slip'], ['#/urgent', 'بيع مستعجل', 'truck'], ['#/feed', 'مراكز العلف والحبوب', 'feed'], ['#/feed/mix', 'حاسبة خلطة العلف', 'feed'], ['#/credit', 'الشراء بالأجل', 'slip'], ['#/farm', 'تمويل الموسم', 'leaf'], ['#/prices', 'نشرة الأسعار', 'chart']]],
   ['قريبًا', [['#/veg', 'سوق الخضار', 'leaf'], ['#/fruits', 'سوق الفواكه والثمار', 'fruit'], ['#/export', 'التصدير', 'ship']]],
   ['عن التطبيق', [['#/scenario', 'كيف يعمل التطبيق', 'route']]],
 ];
@@ -225,7 +225,7 @@ function oppCard(o) {
   const val = live ? v.per_share : o.share_price, done = ['sold', 'distributed'].includes(o.status);
   const deal = o.discount_bps > 100 && !done ? `<span class="oc-deal">أقل من سعر السوق ${pctB(o.discount_bps, false)}</span>` : '';
   return `<a class="card opp ocard" href="#/opps/${o.id}">
-    <div class="oc-img"><img src="${o.cover || catImg(o)}" alt="" loading="lazy">${o.cover ? '' : '<span class="oc-ill">صورة توضيحية</span>'}<span class="oc-st">${tag(O_ST[o.status])}</span>${deal}${o.salam ? '<span class="oc-salam">سَلَم: تمويل مزارع</span>' : ''}${o.watching ? '<span class="star on" title="تتابعها" aria-label="تتابعها">★</span>' : ''}</div>
+    <div class="oc-img"><img src="${o.cover || catImg(o)}" alt="" loading="lazy">${o.cover ? '' : '<span class="oc-ill">صورة توضيحية</span>'}<span class="oc-st">${tag(O_ST[o.status])}</span>${deal}${o.salam ? '<span class="oc-salam">ادعم مزارعًا</span>' : ''}${o.watching ? '<span class="star on" title="تتابعها" aria-label="تتابعها">★</span>' : ''}</div>
     <div class="oc-body">
     <div class="oc-t"><h3>${esc(o.title)}</h3><div class="muted small"><span class="num" dir="ltr">${esc(o.asset.code)}</span>، ${esc(o.asset.location || '')}</div></div>
     <div class="oc-p"><div class="ostrip bar1" role="img" aria-label="${conf} حصة مؤكدة من ${n}"><i class="c" style="width:${pct}%"></i></div>
@@ -833,20 +833,20 @@ const OCATS = [['all', 'الكل', ''], ['sheep', 'مواشٍ', '/assets/cat/she
 V.opps = async () => {
   const [list, pf, rec] = await Promise.all([api('GET', '/api/opportunities'), S.me ? api('GET', '/api/portfolio/summary').catch(() => null) : null, api('GET', '/api/track-record').catch(() => null)]);
   const strip = pf && pf.totals.invested ? `<a class="sum pfsum" href="#/mine"><div><span>قيمة حصصك اليوم</span><strong>${money(pf.totals.value)}</strong></div><div><span>ربحك أو خسارتك</span><strong>${pnlChip(pf.totals.pnl_bps, pf.totals.pnl)}</strong></div><div><span>حصص قائمة</span><strong class="num">${pf.holdings.filter((h) => h.state === 'confirmed' && h.payout == null).length}</strong></div><div><span>تتابعها</span><strong class="num">${list.filter((o) => o.watching).length}</strong></div></a>` : '';
-  const f = S.oppF || 'all', cat = S.oppCat || 'all', FILT = [['all', 'الكل'], ['open', 'المتوفرة'], ['live', 'المموّلة'], ['done', 'المنتهية'], ['watch', 'أتابعها']];
+  const f = S.oppF || 'all', cat = S.oppCat || 'all', FILT = [['all', 'الكل'], ['open', 'المتوفرة'], ['farm', 'ادعم مزارعًا'], ['live', 'المموّلة'], ['done', 'المنتهية'], ['watch', 'أتابعها']];
   const live = ['funded', 'asset_purchased', 'holding', 'listed'], done = ['sold', 'distributed', 'cancelled'];
   const inCat = (o) => cat === 'all' || o.asset.kind === cat;
-  const inF = (o, k) => k === 'all' || (k === 'open' && o.status === 'open') || (k === 'live' && live.includes(o.status)) || (k === 'done' && done.includes(o.status)) || (k === 'watch' && o.watching);
+  const inF = (o, k) => k === 'all' || (k === 'open' && o.status === 'open') || (k === 'live' && live.includes(o.status)) || (k === 'done' && done.includes(o.status)) || (k === 'watch' && o.watching) || (k === 'farm' && o.salam && o.status === 'open');
   const shown = list.filter((o) => inCat(o) && inF(o, f)), sm = rec?.summary;
   const hero = `<section class="ohero"><img src="/assets/cat/barley.webp" alt="" aria-hidden="true"><div class="ohero-in">
     <span class="tag" style="background:var(--lime);color:var(--pine)">حبوب · مواشٍ · أعلاف · زيت زيتون</span>
     <h1>امتلك حصة من محصول البلد وقطيعه</h1><p>شارك في دفعة شعير أو قطيع عواس أو زيت زيتون. المركز يشتري ويرعى ويبيع، وأنت ترى الأوزان والشهادات، وتستلم نصيبك من صافي البيع، ربحًا أو خسارة.</p>
-    <div class="row" style="gap:10px;flex-wrap:wrap"><a class="btn lime-b" href="#/record">سجل الأداء</a>${S.me ? '<a class="btn ghost-w" href="#/mine">حصصي</a>' : ''}</div>
+    <div class="row" style="gap:10px;flex-wrap:wrap"><a class="btn lime-b" href="#/record">سجل الأداء</a><button type="button" class="btn ghost-w" data-act="oppF" data-id="farm">ادعم مزارعًا</button>${S.me ? '<a class="btn ghost-w" href="#/mine">حصصي</a>' : ''}</div>
     ${sm?.completed ? `<div class="ohero-n"><div><b class="num">${sm.completed}</b><span>فرص مكتملة</span></div><div><b class="num">${sm.profitable} من ${sm.completed}</b><span>انتهت بربح</span></div>${sm.avg_days ? `<div><b>${daysTxt(sm.avg_days)}</b><span>متوسط مدة الفرصة</span></div>` : ''}</div>` : ''}</div></section>`;
   return `${hero}${strip}
     <div class="ocats" role="group" aria-label="القسم">${OCATS.map(([k, t, img]) => `<button type="button" class="ocat ${cat === k ? 'on' : ''}" aria-pressed="${cat === k}" data-act="oppCat" data-id="${k}">${img ? `<img src="${img}" alt="">` : ''}<span>${t}</span><span class="num">${list.filter((o) => k === 'all' || o.asset.kind === k).length}</span></button>`).join('')}</div>
     <div class="mchips" role="group" aria-label="الحالة">${FILT.filter(([k]) => k !== 'watch' || S.me).map(([k, t]) => `<button type="button" class="chip ${f === k ? 'on' : ''}" aria-pressed="${f === k}" data-act="oppF" data-id="${k}">${t} <span class="num">${list.filter((o) => inCat(o) && inF(o, k)).length}</span></button>`).join('')}</div>
-    <div class="grid g3">${shown.map(oppCard).join('') || `<div class="card empty">${f === 'watch' ? 'لا تتابع أي فرصة بعد. افتح فرصة واضغط «تابع».' : 'لا فرص في هذا القسم الآن.'}</div>`}</div>
+    <div class="grid g3">${shown.map(oppCard).join('') || `<div class="card empty">${f === 'watch' ? 'لا تتابع أي فرصة بعد. افتح فرصة واضغط «تابع».' : f === 'farm' ? 'لا مزارع ينتظر تمويل موسمه الآن. تابعنا، تُنشر الفرص هنا حين تُعتمد.' : 'لا فرص في هذا القسم الآن.'}</div>`}</div>
     <section class="card ohow"><h2>كيف يعمل البيزار</h2><div class="ohow-g">
       <div><img src="/assets/cat/barley.webp" alt="" loading="lazy"><b>اختر فرصة واشترك</b><span>تصلك شهادة ملكية الحصص فور التأكيد.</span></div>
       <div><img src="/assets/cat/corn.webp" alt="" loading="lazy"><b>نشتري ونخزّن</b><span>بفاتورة وشهادة ميزان، في مستودع المركز.</span></div>
@@ -940,7 +940,7 @@ V.opp = async (id) => {
   const facts = `<div class="ofacts"><div><span>الأصل</span><b>${qty(a.quantity_milli, a.unit)}</b></div><div><span>المكان</span><b>${esc(a.location || '—')}</b></div><div><span>من يدير الأصل</span><b>${esc(o.manager || '—')}</b></div><div><span>رسوم المنصة</span><b><span class="num">${nf.format(o.fee_bps / 100)}%</span> من البيع</b></div><div><span>البيع</span><b>${esc(o.sale_method ? o.sale_method.split(/[،,.]/)[0] : 'مزاد في السوق')}</b></div></div>`;
   const F = o.fatten;
   const fat = F ? fattenCard(o, F) : '', sal = o.salam ? salamCard(o, o.salam) : '';
-  const TABS = [['o-how', 'آلية العمل'], ['o-strat', 'الاستراتيجية'], ...(o.salam ? [['o-salam', 'عقد السلم']] : []), ...(F ? [['o-fat', 'التسمين والنفوق']] : []), ['o-value', 'القيمة'], ['o-proof', 'إثبات الأصل'], ['o-docs', 'المستندات'], ['o-about', 'التفاصيل'], ['o-faq', 'أسئلة شائعة']];
+  const TABS = [['o-how', 'آلية العمل'], ['o-strat', 'الاستراتيجية'], ...(o.salam ? [['o-salam', 'اشترِ المحصول قبل حصاده']] : []), ...(F ? [['o-fat', 'التسمين والنفوق']] : []), ['o-value', 'القيمة'], ['o-proof', 'إثبات الأصل'], ['o-docs', 'المستندات'], ['o-about', 'التفاصيل'], ['o-faq', 'أسئلة شائعة']];
   const nav = `<nav class="otabs" aria-label="أقسام الفرصة">${TABS.map(([k, t], i) => `<button type="button" class="${i ? '' : 'on'}" data-act="oppTab" data-id="${k}">${t}</button>`).join('')}</nav>`;
   const HOW = o.salam ? [['open', 'التمويل', 'تشترك بالحصص، وتصلك شهادة ملكية.'], ['asset_purchased', 'ثمن السلم للمزارع', 'يُدفع للمزارع كاملًا ليزرع أرضه.'], ['holding', 'الموسم والتسليم', 'زيارات حقلية، ثم تسليم المحصول بالمواصفة ووزنه في المركز.'], ['sold', 'البيع', 'مزاد في سوق المنصة بعد الحصاد.'], ['distributed', 'التوزيع', 'صافي البيع إلى محفظتك بنسبة حصصك، ربحًا أو خسارة.']] : [['open', 'التمويل', 'تشترك بعدد الحصص الذي تريده، وتصلك شهادة ملكية الحصص.'], ['asset_purchased', 'شراء الأصل', 'يشتري المركز الأصل بفاتورة ووزن وشهادة بيطرية عند الحاجة.'], ['holding', 'الحفظ والرعاية', 'تُنشر الأوزان والصور والمصاريف هنا أولًا بأول.'], ['sold', 'البيع', 'مزاد في سوق المنصة، والمال محجوز حتى يؤكد المشتري الاستلام.'], ['distributed', 'التوزيع', 'يُحوَّل صافي البيع إلى محفظتك بنسبة حصصك، ربحًا أو خسارة.']];
   const how = `<section class="card" id="o-how"><h2>آلية العمل</h2><ol class="ohow2">${HOW.map(([st, t, d]) => { const k = FLOW.indexOf(st), stt = o.status === 'cancelled' ? '' : idx > k || (st === 'distributed' && o.status === 'distributed') ? 'done' : idx === k || (idx > k - 1 && idx < k) ? 'now' : '';
@@ -1022,7 +1022,7 @@ V.opp = async (id) => {
   <div class="split osplit"><div class="grid">${how}${sal}${strat}${fat}${price}${stats}<div id="o-proof">${proofCard(o, pf)}</div>${docs}${about}${boxes}${faq}${log}</div>
   <aside class="side osidebar">${trade}${mine}${shares}</aside></div>`;
 };
-// ===== تمويل المزارعين بالسلم =====
+// ===== تمويل الموسم (عقد السَّلَم) — للمشارك: «اشترِ المحصول قبل حصاده» و«ادعم مزارعًا»، والسعر «حجز محصول مقدّمًا» =====
 const SAL_CROPS = ['قمح قاسٍ', 'قمح طري', 'شعير', 'ذرة صفراء', 'عدس', 'حمص', 'قطن', 'زيتون للعصر'];
 const USE_COLORS = ['#235641', '#b57a12', '#8fae6d', '#4d7a60', '#d2a54a', '#2f6f8f'];
 const ymd = (ms) => new Date(ms).toLocaleDateString('ar', { numberingSystem: 'latn', day: 'numeric', month: 'long', year: 'numeric' });
@@ -1033,9 +1033,10 @@ function salamCard(o, L) {
   const admin = can('admin', 'ops', 'warehouse', 'accountant') ? `${o.status === 'funded' && can('admin', 'ops', 'warehouse') ? `<button type="button" class="btn sm" data-act="salamPay" data-id="${o.id}">ادفع ثمن السلم للمزارع</button>` : ''}
     ${['asset_purchased', 'holding'].includes(o.status) && L.paid_at && can('admin', 'ops', 'warehouse') && L.delivered_milli < L.contracted_milli ? `<details class="admlink"><summary>للمركز: سجّل تسليم المحصول</summary><form class="ffm" data-form="salamDeliver" data-id="${o.id}"><label>الوزن القائم كغ<input name="gross" type="number" min="1" required></label><label>الفارغ كغ<input name="tare" type="number" min="0" required></label><label style="flex:3">نتيجة الفحص<input name="note" required maxlength="200" placeholder="رطوبة، شوائب، وزن الهكتوليتر"></label><button class="btn sm">سجّل التسليم</button></form></details>` : ''}
     ${L.shortfall_milli > 0 && L.refund_paid < L.refund_due && can('admin', 'accountant') ? `<form class="ffm" data-form="salamSettle" data-id="${o.id}"><span>ردّ ثمن النقص: المستحق ${money(L.refund_due - L.refund_paid, c)}</span><label>المبلغ $<input name="amount" type="number" step="0.01" min="0" value="${(L.refund_due - L.refund_paid) / 100}"></label><label>من<select name="by"><option value="farmer">المزارع</option><option value="guarantor">الكفيل</option></select></label><button class="btn sm">سجّل الاستلام</button></form>` : ''}` : '';
-  return `<section class="card scard2" id="o-salam"><div class="row between" style="flex-wrap:wrap;gap:8px"><h2>عقد السلم</h2><span class="tag" style="background:#fbf1dc;color:#7a5a00">تمويل مزارع قبل الحصاد</span></div>
+  return `<section class="card scard2" id="o-salam"><div class="row between" style="flex-wrap:wrap;gap:8px"><h2>اشترِ المحصول قبل حصاده</h2><span class="tag" style="background:#fbf1dc;color:#7a5a00">حجز محصول مقدّمًا</span></div>
+    <p class="small muted" style="margin:4px 0 8px">عقد سَلَم: تدفع ثمن المحصول اليوم، ويسلّمه المزارع في المركز عند الحصاد. بيع بثمن، لا قرض بفائدة.</p>
     <p class="muted" style="margin:2px 0 14px">يدفع المشاركون اليوم ثمن <b class="num">${nf.format(tons)}</b> طن من ${esc(L.crop)} بسعر متفق عليه، فيزرع بها المزارع أرضه، ويسلّم المحصول بالمواصفة في موعده ومكانه. ثم يُباع ويوزَّع صافيه على المشاركين.</p>
-    <div class="slk"><div><span>سعر السلم للطن</span><b>${money(L.unit_price, c)}</b>${mkt ? `<small>سعر النشرة اليوم ${moneyShort(mkt, c)}</small>` : ''}</div><div><span>الكمية المتعاقد عليها</span><b><span class="num">${nf.format(tons)}</span> طن</b>${L.expected_tons ? `<small>الإنتاج المتوقع للأرض نحو <span class="num">${nf.format(L.expected_tons)}</span> طن</small>` : ''}</div>
+    <div class="slk"><div><span>سعر الحجز المقدّم للطن</span><b>${money(L.unit_price, c)}</b>${mkt ? `<small>سعر النشرة اليوم ${moneyShort(mkt, c)}</small>` : ''}</div><div><span>الكمية المتعاقد عليها</span><b><span class="num">${nf.format(tons)}</span> طن</b>${L.expected_tons ? `<small>الإنتاج المتوقع للأرض نحو <span class="num">${nf.format(L.expected_tons)}</span> طن</small>` : ''}</div>
       <div><span>موعد التسليم</span><b>${ymd(L.delivery_from)}</b><small>حتى ${ymd(L.delivery_to)}</small></div></div>
     <dl class="sldl"><div><dt>المزارع</dt><dd>${esc(L.farmer_name)}${L.village ? `، ${esc(L.village)}` : ''}</dd></div>${L.area_dunum ? `<div><dt>الأرض</dt><dd><span class="num">${nf.format(L.area_dunum)}</span> دونم${L.yield_kg_dunum ? `، إنتاج متوقع <span class="num">${L.yield_kg_dunum}</span> كغ للدونم` : ''}</dd></div>` : ''}
       <div><dt>المواصفة</dt><dd>${esc(L.grade)}</dd></div><div><dt>مكان التسليم</dt><dd>${esc(L.delivery_place)}</dd></div><div><dt>الضمان</dt><dd>${esc(L.guarantee_name)}${L.guarantee_note ? `. ${esc(L.guarantee_note)}` : ''}</dd></div></dl>
@@ -1045,11 +1046,11 @@ function salamCard(o, L) {
       <p class="small" style="margin:6px 0 0">دُفع الثمن للمزارع في ${ymd(L.paid_at)}. ${L.delivered_milli ? `سُلّم <b class="num">${nf.format(delivered)}</b> من <b class="num">${nf.format(tons)}</b> طن${L.grade_note ? `، الفحص: ${esc(L.grade_note)}` : ''}.` : 'لم يُسلَّم شيء بعد.'}
       ${L.shortfall_milli > 0 ? ` النقص <b class="num">${nf.format(L.shortfall_milli / 1000)}</b> طن، يردّ المزارع ثمنه ${money(L.refund_due, c)}، رُدّ منه ${money(L.refund_paid, c)}.` : ''}</p>` : ''}
     <div class="slrules"><div><h3>ماذا لو</h3><ul>
-      <li><b>نقص المحصول</b>يردّ المزارع ثمن النقص بسعر السلم، والضمان يكفل ذلك، ويُضاف المبلغ إلى حساب الفرصة.</li>
+      <li><b>نقص المحصول</b>يردّ المزارع ثمن النقص بسعر الحجز المقدّم، والضمان يكفل ذلك، ويُضاف المبلغ إلى حساب الفرصة.</li>
       <li><b>انتهى موعد التسليم</b>ما لم يُسلَّم حتى نهاية مدة التسليم يُعامَل نقصًا يُردّ ثمنه.</li>
       <li><b>زاد المحصول</b>الزيادة للمزارع. العقد على الكمية والمواصفة المحددتين فقط.</li>
-      <li><b>تغيّر سعر السوق</b>إن ارتفع سعر ${esc(L.crop)} عند الحصاد ربح المشاركون، وإن انخفض عن سعر السلم خسروا. سعر السلم لا يتغيّر.</li></ul></div>
-      <div><h3>شروط السلم</h3><ul class="slok"><li>الثمن يُدفع كاملًا عند العقد</li><li>الكمية والمواصفة معلومتان</li><li>موعد التسليم ومكانه محددان</li><li>بيع بثمن، لا قرض بفائدة</li></ul></div></div>
+      <li><b>تغيّر سعر السوق</b>إن ارتفع سعر ${esc(L.crop)} عند الحصاد ربح المشاركون، وإن انخفض عن سعر الحجز المقدّم خسروا. سعر الحجز لا يتغيّر.</li></ul></div>
+      <div><h3>شروط العقد (سَلَم)</h3><ul class="slok"><li>الثمن يُدفع كاملًا عند العقد</li><li>الكمية والمواصفة معلومتان</li><li>موعد التسليم ومكانه محددان</li><li>بيع بثمن، لا قرض بفائدة</li></ul></div></div>
     ${admin}</section>`;
 }
 V.farm = async () => {
@@ -1066,17 +1067,18 @@ V.farm = async () => {
       <td>${money(r.amount)}<small class="muted" style="display:block">${r.uses.map(([l, v]) => `${esc(l)} ${moneyShort(v)}`).join('، ')}</small></td><td>${esc(r.guarantee || '—')}</td><td>${tag(RS[r.status])}</td>
       <td>${r.status === 'new' ? `<button type="button" class="btn sm" data-act="salamReview" data-id="${r.id}:approved">اقبل</button> <button type="button" class="btn sm ghost" data-act="salamReview" data-id="${r.id}:rejected">ارفض</button>` : r.status === 'approved' ? `<button type="button" class="btn sm" data-act="salamDraft" data-id="${r.id}">أنشئ فرصة السلم</button>` : r.opportunity_id ? `<a href="#/opps/${r.opportunity_id}">الفرصة</a>` : ''}</td></tr>`).join('')}</table></div>` : '<p class="muted">لا طلبات بعد.</p>'}
       ${S.salamDraft ? salamCreateForm(S.salamDraft) : `<p style="margin:10px 0 0"><button type="button" class="btn ghost sm" data-act="salamDraft" data-id="0">أنشئ فرصة سلم بلا طلب</button></p>`}</section>` : '';
-  return `<section class="farmhero"><img src="/assets/cat/barley.webp" alt=""><div><span class="pkick">تمويل المزارعين</span><h1>ثمن محصولك اليوم،<br>وتسلّمه عند الحصاد.</h1>
-      <p>تحتاج بذارًا وسمادًا وحراثة قبل أن تزرع؟ يدفع لك مشاركو البيزار ثمن جزء من محصولك مقدمًا بسعر يُتفق عليه اليوم، وتسلّمه في المركز عند الحصاد. بيع سَلَم بلا فائدة.</p></div></section>
+  return `<section class="farmhero"><img src="/assets/cat/barley.webp" alt=""><div><span class="pkick">تمويل الموسم</span><h1>ثمن محصولك اليوم،<br>وتسلّمه عند الحصاد.</h1>
+      <p>تحتاج بذارًا وسمادًا وحراثة قبل أن تزرع؟ يدفع لك مشاركو البيزار ثمن جزء من محصولك مقدمًا بسعر يُتفق عليه اليوم، وتسلّمه في المركز عند الحصاد. بيع سَلَم بلا فائدة.</p>
+      <p style="margin-top:10px">تريد أن تموّل موسم مزارع؟ <button type="button" class="btn sm lime-b" data-act="supportFarmer">ادعم مزارعًا</button></p></div></section>
     <ol class="ssteps farmsteps">${[['اطلب', 'اكتب أرضك ومحصولك وما تحتاجه وضمانك.'], ['نعاين ونتفق', 'يعاين المركز الأرض، ونتفق على الكمية والمواصفة والسعر.'], ['تستلم الثمن', 'حين يكتمل تمويل الفرصة يُدفع لك الثمن كاملًا.'], ['تسلّم المحصول', 'في موعده في المركز، ويُوزن ويُفحص أمامك.']].map(([t, d], i) => `<li><span class="sn"><span class="num">${i + 1}</span></span><b>${t}</b><span>${d}</span></li>`).join('')}</ol>
-    <div class="farmgrid">${staff ? adminList : `${form}<div class="grid">${mine}<section class="card farmq"><h2>قبل أن تطلب</h2><ul><li>العقد على كمية أقل من إنتاجك المتوقع، ليبقى لك هامش إن ضعف الموسم.</li><li>إن نقص محصولك عن الكمية تردّ ثمن النقص بسعر السلم، فلا تتعاقد على أكثر مما تقدر.</li><li>الزيادة على الكمية لك، تبيعها لمن تشاء.</li><li>يلزم ضمان: كفيل، أو رهن، أو تأمين محصول.</li></ul></section></div>`}</div>`;
+    <div class="farmgrid">${staff ? adminList : `${form}<div class="grid">${mine}<section class="card farmq"><h2>قبل أن تطلب</h2><ul><li>العقد على كمية أقل من إنتاجك المتوقع، ليبقى لك هامش إن ضعف الموسم.</li><li>إن نقص محصولك عن الكمية تردّ ثمن النقص بسعر الحجز المقدّم، فلا تتعاقد على أكثر مما تقدر.</li><li>الزيادة على الكمية لك، تبيعها لمن تشاء.</li><li>يلزم ضمان: كفيل، أو رهن، أو تأمين محصول.</li></ul></section></div>`}</div>`;
 };
 function salamCreateForm(r) {
   const t = (n) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
   return `<form class="farmf" data-form="salamCreate" data-req="${r.id || ''}" style="margin-top:14px"><h3>فرصة سلم جديدة${r.id ? ` من طلب رقم ${r.id}` : ''}</h3>
     <div class="farmr"><label>المزارع<input name="farmer_name" required value="${esc(r.name || '')}"></label><label>القرية<input name="village" value="${esc(r.village || '')}"></label><label>المحصول<select name="crop">${SAL_CROPS.map((c) => `<option ${c === r.crop ? 'selected' : ''}>${c}</option>`).join('')}</select></label>
       <label>المساحة دونم<input name="area" type="number" step="0.5" value="${r.area_dunum || ''}"></label><label>إنتاج الدونم كغ<input name="yield" type="number" value="${r.yield_kg_dunum || ''}"></label><label>الكمية المتعاقد عليها (طن)<input name="qty" type="number" step="0.5" min="0.5" required></label>
-      <label>سعر السلم للطن $<input name="unit_price" type="number" step="1" min="1" required></label><label>السعر المتوقع عند الحصاد $<input name="est" type="number" step="1" min="1"></label><label>الحصص<input name="shares" type="number" min="5" value="50"></label>
+      <label>سعر الحجز المقدّم للطن $<input name="unit_price" type="number" step="1" min="1" required></label><label>السعر المتوقع عند الحصاد $<input name="est" type="number" step="1" min="1"></label><label>الحصص<input name="shares" type="number" min="5" value="50"></label>
       <label>التسليم من<input name="from" type="date" value="${t(180)}" required></label><label>حتى<input name="to" type="date" value="${t(210)}" required></label><label>مكان التسليم<input name="place" value="مركز حصاد البلد، منبج" required></label></div>
     <label>المواصفة<input name="grade" required placeholder="رطوبة لا تزيد على 12٪، شوائب لا تزيد على 2٪..."></label>
     <div class="farmr"><label>الضمان<select name="gk"><option value="guarantor">كفيل</option><option value="pledge">رهن</option><option value="insurance">تأمين محصول</option></select></label><label style="grid-column:span 2">تفاصيل الضمان<input name="gn" value="${esc(r.guarantee || '')}"></label></div>
@@ -2757,6 +2759,7 @@ const ACTS = {
   cancelListing: (id) => run(() => api('POST', `/api/share-listings/${id}/cancel`), 'أُلغي العرض.'),
   planSet: (id, b) => run(() => api('POST', `/api/invest-plans/${id}/${b.dataset.to}`), b.dataset.to === 'deleted' ? 'حُذفت الخطة.' : b.dataset.to === 'paused' ? 'أُوقفت الخطة.' : 'استُؤنفت الخطة.'),
   oppF: (k) => { S.oppF = k; route(); },
+  supportFarmer: () => { S.oppF = 'farm'; S.oppCat = 'all'; if (location.hash === '#/opps') route(); else location.hash = '#/opps'; },
   oppWatch: (id) => run(() => api('POST', `/api/opportunities/${id}/watch`), null).then((r) => r && toast(r.watching ? 'تتابعها الآن، ويصلك إشعار بكل مرحلة.' : 'أوقفت المتابعة.')),
   soonJump: () => { $('#soonjoin')?.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); $('#soonjoin input[name=phone]')?.focus({ preventScroll: true }); },
   supportDone: (id) => run(() => api('POST', `/api/support/${id}/done`), 'أُغلق الطلب.').then(route),
