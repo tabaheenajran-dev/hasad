@@ -10,7 +10,7 @@ const code = (fn, c) => assert.throws(fn, (e) => e.code === c, `expected ${c}`);
 function setup() {
   const db = openDb();
   const ins = db.prepare('INSERT INTO users (id,name,role) VALUES (?,?,?)');
-  ins.run(1, 'أمانات', 'system'); ins.run(2, 'إيرادات', 'system'); ins.run(10, 'مدير', 'admin'); ins.run(11, 'محاسب', 'accountant'); ins.run(12, 'تشغيل', 'ops'); ins.run(13, 'صاحب جرار', 'user'); ins.run(14, 'مزارع', 'user'); ins.run(15, 'طبيب', 'user');
+  ins.run(1, 'أمانات', 'system'); ins.run(2, 'إيرادات', 'system'); ins.run(10, 'مدير', 'admin'); ins.run(11, 'محاسب', 'accountant'); ins.run(12, 'تشغيل', 'ops'); ins.run(13, 'صاحب جرار', 'user'); ins.run(14, 'مزارع', 'user'); ins.run(15, 'طبيب', 'user'); db.prepare("UPDATE users SET account_type='vet' WHERE id=15").run();
   const u = (id) => db.prepare('SELECT * FROM users WHERE id=?').get(id);
   d.topUpDemo(db, 14, 'USD', 1_000_00, 'a', T0);
   return { db, admin: u(10), acc: u(11), ops: u(12), owner: u(13), farmer: u(14), vet: u(15) };

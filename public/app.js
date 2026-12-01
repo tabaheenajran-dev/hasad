@@ -47,6 +47,7 @@ const IC = {
   board: '<path d="M9 4h6v3H9zM9 5.5H5V20h14V5.5h-4M8.5 13.5l2.5 2.5 4.5-5"/>',
   factory: '<path d="M3 20V10l6 4v-4l6 4V5h4v15zM7 17h2M12 17h2"/>',
   shield: '<path d="M12 3l7 3v6c0 4-3 7-7 9-4-2-7-5-7-9V6zM9 12l2 2 4-4"/>',
+  vet: '<path d="M6 3v5a4 4 0 0 0 8 0V3"/><path d="M10 12v3a4 4 0 0 0 8 0v-2"/><circle cx="18" cy="11" r="2"/><path d="M5 3h2M13 3h2"/>',
   route: '<path d="M6 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM18 9a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM8 17h6a3 3 0 0 0 0-6h-4a3 3 0 0 1 0-6h6"/>',
   grain: '<path d="M12 21V8M12 8c-1.8-.8-2.8-2.6-2.8-4.8C11 3.4 12 5.4 12 8zM12 8c1.8-.8 2.8-2.6 2.8-4.8C13 3.4 12 5.4 12 8zM12 13c-1.6-1.6-3.6-1.8-5.2-3.4 2.4-.8 4.4.4 5.2 3.4zM12 13c1.6-1.6 3.6-1.8 5.2-3.4-2.4-.8-4.4.4-5.2 3.4zM12 18c-1.6-1.6-3.6-1.8-5.2-3.4 2.4-.8 4.4.4 5.2 3.4zM12 18c1.6-1.6 3.6-1.8 5.2-3.4-2.4-.8-4.4.4-5.2 3.4z"/>',
   feed: '<path d="M8 3.5h8L14.5 7h-5zM9.5 7C6.2 9 5 12.8 5 16a4 4 0 0 0 4 4h6a4 4 0 0 0 4-4c0-3.2-1.2-7-4.5-9M9 13.5h6"/>',
@@ -70,6 +71,7 @@ const TYPES = {
   breeder: ['مربّي', 'sheep', 'أضف مواشيك وبعها بالرأس أو بالكيلو قائمًا، واحجز علفك من المركز.'],
   butcher: ['جزار', 'meat', 'سجّل طلب ذبائح أسبوعيًا بالعدد ونطاق الوزن وموعد التسليم.'],
   buyer: ['مشتري', 'other', 'زايد، احجز علفًا، وشارك بحصة في دفعة أو قطيع.'],
+  vet: ['طبيب بيطري', 'vet', 'سجّل خدمتك في محافظتك، وتصلك طلبات الزيارة وحملات التلقيح من مربّي منطقتك.'],
 };
 const START = {
   feed_trader: [['#/feed', 'افتح مخزونك وأضف أصنافك'], ['#/auctions/new', 'اعرض علفًا في المزاد'], ['#/requests/new', 'اطلب حبوبًا للتصنيع']],
@@ -78,6 +80,7 @@ const START = {
   breeder: [['#/livestock/new', 'أضف مواشيك للبيع'], ['#/feed', 'احجز علفًا من مركز'], ['#/livestock', 'تصفح المواشي']],
   butcher: [['#/requests/new', 'اطلب مواشي أو ذبائح'], ['#/livestock', 'اشترِ مواشي'], ['#/mine', 'متابعة التسليم']],
   buyer: [['#/auctions', 'تصفح المزادات'], ['#/feed', 'مراكز العلف والحبوب'], ['#/opps', 'فرص الحصص']],
+  vet: [['#/services/vet', 'سجّل خدمتك البيطرية وترخيصك'], ['#/group', 'أعلن حملة تلقيح لقرية'], ['#/herd', 'دفتر المربّي']],
 };
 const unitOf = (x) => (x.unit === 'ton' ? 'طن' : 'كيس'), packOf = (x) => (x.unit === 'ton' ? 'بالطن' : `كيس <span class="num">${x.bag_kg}</span> كغ`);
 const FEED_ST = { reserved: ['محجوز بانتظار الاستلام', 'warn'], picked_up: ['استُلم', 'ok'], cancelled: ['ملغى', 'done'], expired: ['انتهت مهلة الاستلام', 'bad'] };
@@ -2962,6 +2965,7 @@ async function route() {
   else if (h === '/byproducts') view = V.byproducts();
   else if (h === '/group') view = V.group();
   else if (h === '/services') view = V.services();
+  else if (h === '/services/vet') { S.svKind = 'vet'; view = V.services(); }
   else if (h === '/herd') view = V.herd();
   else if (h === '/warehouse') view = V.warehouse();
   else if (h === '/sacrifice') view = V.sacrifice();

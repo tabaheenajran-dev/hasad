@@ -38,6 +38,7 @@ function listingData(b, old = {}) {
 }
 export function saveListing(db, user, id, b, now) {
   d.requireUser(user);
+  if ((id ? listing(db, id).kind : b.kind) === 'vet' && !isManage(user)) need(user.account_type === 'vet', 'NOT_VET', 'الخدمة البيطرية لحساب «طبيب بيطري». غيّر نوع حسابك من «بياناتي» أو سجّل حسابًا جديدًا.', 403);
   const old = id ? listing(db, id) : {};
   if (id) need(old.owner_id === user.id || isManage(user), 'FORBIDDEN', 'لصاحب الخدمة أو الإدارة.', 403);
   const v = listingData(b, old);
