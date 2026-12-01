@@ -18,6 +18,7 @@ import * as SL from './salam.js';
 import * as BK from './bookings.js';
 import * as SAC from './sacrifice.js';
 import * as WR from './warehouse.js';
+import * as HB from './herd.js';
 import { xfileSlot, addXFile, listXFiles, xfileForServe, removeXFile } from './xfiles.js';
 import * as CR from './credit.js';
 import { OPPX_SCHEMA, listExtras, pageExtras, addStrategy, removeStrategy } from './oppx.js';
@@ -62,6 +63,7 @@ export function createApp(db, { clock = () => Date.now(), uploads = process.env.
     d.runInvestPlans(db, now);  // الاستثمار الشهري التلقائي في يومه
     d.releaseDue(db, now);
     SAC.remindDue(db, now); // تذكير أقساط الأضاحي
+    HB.remindDue(db, now);  // مواعيد اللقاحات في دفتر المربّي
     CR.runCredit(db, now);       // الأجل الذي حلّ موعده: يوقف الشراء بالأجل ويُبلَّغ الكفيل، بلا غرامة      // ثمن ما سُلِّم ومرّت مهلة اعتراضه يُحوَّل للبائع
   }
   const isStaff = (u) => !!u && ['admin', 'ops', 'warehouse', 'accountant'].includes(u.role);
@@ -409,6 +411,14 @@ export function createApp(db, { clock = () => Date.now(), uploads = process.env.
     ['POST', /^\/api\/warehouse\/scale$/, ({ user, b, now }) => WR.addScaleTicket(db, user, b, now)],
     ['POST', /^\/api\/warehouse\/(lab|scale)\/(\d+)\/void$/, ({ user, m, now }) => WR.voidDoc(db, user, m[1], +m[2], now)],
     ['GET', /^\/api\/verify-doc\/([A-Za-z0-9-]+)$/, ({ m, now }) => WR.verify(db, m[1], now)],
+    // ٣) دفتر المربّي
+    ['GET', /^\/api\/herd$/, ({ user, url, now }) => HB.herd(db, user, url.searchParams.get('user') ? +url.searchParams.get('user') : null, now)],
+    ['GET', /^\/api\/herd\/stats$/, ({ user }) => HB.herdStats(db, user)],
+    ['POST', /^\/api\/herd\/animals$/, ({ user, b, now }) => HB.addAnimal(db, user, b, now)],
+    ['POST', /^\/api\/herd\/animals\/(\d+)$/, ({ user, m, b, now }) => HB.editAnimal(db, user, +m[1], b, now)],
+    ['POST', /^\/api\/herd\/animals\/(\d+)\/delete$/, ({ user, m, now }) => HB.deleteAnimal(db, user, +m[1], now)],
+    ['POST', /^\/api\/herd\/events$/, ({ user, b, now }) => HB.addEvent(db, user, b, now)],
+    ['POST', /^\/api\/herd\/events\/(\d+)\/delete$/, ({ user, m, now }) => HB.deleteEvent(db, user, +m[1], now)],
     ['GET', /^\/api\/bookings$/, ({ user }) => BK.listBookings(db, user)],
     ['POST', /^\/api\/bookings$/, ({ user, b, now }) => BK.createBooking(db, user, b, now)],
     ['GET', /^\/api\/bookings\/(\d+)$/, ({ user, m }) => BK.getBooking(db, user, +m[1])],

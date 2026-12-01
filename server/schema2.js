@@ -37,4 +37,13 @@ CREATE TABLE IF NOT EXISTS lab_tests (id INTEGER PRIMARY KEY, code TEXT NOT NULL
 CREATE TABLE IF NOT EXISTS scale_tickets (id INTEGER PRIMARY KEY, code TEXT NOT NULL UNIQUE, center_id INTEGER NOT NULL, customer_id INTEGER, customer_name TEXT NOT NULL,
   plate TEXT, load TEXT, gross_kg INTEGER NOT NULL, tare_kg INTEGER NOT NULL, net_kg INTEGER NOT NULL,
   fee INTEGER NOT NULL DEFAULT 0, currency TEXT, paid TEXT NOT NULL DEFAULT 'none' CHECK (paid IN ('none','wallet','cash')), by_id INTEGER, at INTEGER NOT NULL, void INTEGER NOT NULL DEFAULT 0);
+
+-- ٣) دفتر المربّي
+CREATE TABLE IF NOT EXISTS herd_animals (id INTEGER PRIMARY KEY, owner_id INTEGER NOT NULL REFERENCES users(id), tag TEXT NOT NULL, name TEXT, species TEXT NOT NULL,
+  sex TEXT, breed TEXT, birth_date INTEGER, dam_tag TEXT, sire_tag TEXT, origin TEXT NOT NULL DEFAULT 'born', status TEXT NOT NULL DEFAULT 'alive' CHECK (status IN ('alive','sold','dead')),
+  note TEXT, created_at INTEGER NOT NULL, UNIQUE (owner_id, tag));
+CREATE TABLE IF NOT EXISTS herd_events (id INTEGER PRIMARY KEY, owner_id INTEGER NOT NULL REFERENCES users(id), animal_id INTEGER, kind TEXT NOT NULL, at INTEGER NOT NULL,
+  head_count INTEGER, weight_g INTEGER, product TEXT, dose TEXT, qty_kg INTEGER, cost INTEGER, currency TEXT, next_due INTEGER, withdrawal_until INTEGER, note TEXT, created_at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS herd_events_owner ON herd_events(owner_id, at);
+CREATE TABLE IF NOT EXISTS herd_reminded (event_id INTEGER PRIMARY KEY);
 `;

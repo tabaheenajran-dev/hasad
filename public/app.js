@@ -135,7 +135,7 @@ const NAV = PANEL ? [
   ['السوق والتمويل', [['#/auctions', 'العروض والاعتماد', 'gavel'], ['#/livestock', 'المواشي', 'sheep'], ['#/opps', 'فرص الحصص', 'shares'], ['#/farm', 'تمويل الموسم', 'leaf'], ['#/credit', 'الشراء بالأجل', 'slip'], ['#/feed', 'مراكز العلف والحبوب', 'feed'], ['#/requests', 'طلبات الشراء', 'slip'], ['#/prices', 'نشرة الأسعار', 'chart']]],
   ['النماذج', [['#/notary', 'توثيق العقود لدى الكاتب بالعدل', 'slip'], ['#/print/vet', 'نموذج الشهادة البيطرية', 'slip'], ['#/verify', 'التحقق من شهادة أو عقد', 'shield']]],
 ] : [
-  ['السوق', [['#/', 'الرئيسية', 'home'], ['#/auctions', 'السوق والمزادات', 'gavel'], ['#/livestock', 'المواشي', 'sheep'], ['#/oil', 'زيت الزيتون', 'oil'], ['#/opps', 'فرص الحصص', 'shares'], ['#/mine', 'حصصي', 'slip'], ['#/record', 'سجل الأداء', 'chart'], ['#/requests', 'طلبات الشراء', 'slip'], ['#/urgent', 'بيع مستعجل', 'truck'], ['#/book', 'احجز بيعك', 'board'], ['#/warehouse', 'إيصال المستودع', 'feed'], ['#/sacrifice', 'أضحيتك من البيزار', 'sheep'], ['#/feed', 'مراكز العلف والحبوب', 'feed'], ['#/feed/mix', 'حاسبة خلطة العلف', 'feed'], ['#/credit', 'الشراء بالأجل', 'slip'], ['#/farm', 'تمويل الموسم', 'leaf'], ['#/prices', 'نشرة الأسعار', 'chart']]],
+  ['السوق', [['#/', 'الرئيسية', 'home'], ['#/auctions', 'السوق والمزادات', 'gavel'], ['#/livestock', 'المواشي', 'sheep'], ['#/oil', 'زيت الزيتون', 'oil'], ['#/opps', 'فرص الحصص', 'shares'], ['#/mine', 'حصصي', 'slip'], ['#/record', 'سجل الأداء', 'chart'], ['#/requests', 'طلبات الشراء', 'slip'], ['#/urgent', 'بيع مستعجل', 'truck'], ['#/book', 'احجز بيعك', 'board'], ['#/herd', 'دفتر المربّي', 'slip'], ['#/warehouse', 'إيصال المستودع', 'feed'], ['#/sacrifice', 'أضحيتك من البيزار', 'sheep'], ['#/feed', 'مراكز العلف والحبوب', 'feed'], ['#/feed/mix', 'حاسبة خلطة العلف', 'feed'], ['#/credit', 'الشراء بالأجل', 'slip'], ['#/farm', 'تمويل الموسم', 'leaf'], ['#/prices', 'نشرة الأسعار', 'chart']]],
   ['قريبًا', [['#/veg', 'سوق الخضار', 'leaf'], ['#/fruits', 'سوق الفواكه والثمار', 'fruit'], ['#/export', 'التصدير', 'ship']]],
   ['عن التطبيق', [['#/scenario', 'كيف يعمل التطبيق', 'route']]],
 ];
@@ -853,6 +853,38 @@ V.warehouse = async () => {
       ${p.status === 'requested' ? `<form data-form="wrDecide" data-id="${p.id}" class="row" style="margin-top:6px"><input name="amount" type="number" min="0.01" step="0.01" value="${p.amount / 100}" style="width:130px"><input name="note" placeholder="ملاحظة" style="flex:1"><button class="btn sm">وافق واصرف</button><button type="button" class="btn sm danger" data-act="wrReject" data-id="${p.id}">ارفض</button></form>
         <p class="small muted">يُصرف من إيرادات المنصة. حدد المبلغ بحسب قيمة الإيصال اليوم ونسبة التمويل القصوى ${st.wr_pledge_max_bps ? `${st.wr_pledge_max_bps / 100}%` : ''}.</p>` : ''}
       ${p.status === 'active' ? `<button type="button" class="btn sm ghost" data-act="wrRepay" data-id="${p.id}">سجّل السداد من محفظة صاحبه</button>` : ''}</div>`).join('') : ''}` : ''}`;
+};
+
+// ───────── ٣) دفتر المربّي ─────────
+V.herd = async () => {
+  if (!S.me) return needLogin('سجّل الدخول لتفتح دفتر قطيعك');
+  const uq = isStaff() && S.herdUser ? `?user=${S.herdUser}` : '', h = await api('GET', `/api/herd${uq}`), mine = h.owner.id === S.me.id;
+  const stats = isStaff() && !uq ? await api('GET', '/api/herd/stats') : null, sm = h.summary;
+  const aOpts = `<option value="">القطيع كله أو مجموعة</option>${h.animals.filter((a) => a.status === 'alive').map((a) => `<option value="${a.id}">${esc(a.tag)}${a.name ? ` ${esc(a.name)}` : ''}، ${h.species_map[a.species]}</option>`).join('')}`;
+  return `<div><h1>دفتر المربّي</h1><p class="lead">${mine ? 'سجّل ما يحدث في قطيعك: الولادات واللقاحات والأوزان والعلف والعلاج والنفوق. يصلك تذكير قبل كل موعد لقاح أو جرعة. الدفتر مجاني، وبياناتك لا يراها إلا أنت وإدارة البيزار.' : `دفتر ${esc(h.owner.name)} (للاطلاع)`}</p></div>
+  ${uq ? '<button type="button" class="btn sm ghost" data-act="herdUser" data-id="">عُد إلى الإجماليات</button>' : ''}
+  <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr))">${[['رأس حي', sm.alive], ['ولادة هذا العام', sm.births], ['نفوق هذا العام', sm.deaths], ['بيع هذا العام', sm.sales], ['علف هذا العام كغ', sm.feed_kg]].map(([l, v]) => `<div class="card kpi"><span class="muted small">${l}</span><b class="big num">${nf.format(v)}</b></div>`).join('')}</div>
+  ${Object.keys(sm.by_species).length ? `<p class="small">${Object.entries(sm.by_species).map(([k, n]) => `${h.species_map[k]} <b class="num">${n}</b>`).join('، ')}${sm.costs.length ? `. المصاريف المسجلة هذا العام: ${sm.costs.map((c) => money(c.total, c.currency)).join(' و')}` : ''}</p>` : ''}
+  ${h.upcoming.length ? `<div class="card"><h2 style="margin-bottom:6px">المواعيد القادمة</h2>${h.upcoming.map((e) => `<div class="tk"><span>${esc(h.events_map[e.kind])}${e.product ? `: ${esc(e.product)}` : ''}، ${e.tag ? `الرأس ${esc(e.tag)}` : e.head_count ? `${e.head_count} رأسًا` : 'القطيع'}</span><b>${dOnly(e.next_due)}</b></div>`).join('')}</div>` : ''}
+  ${mine ? `<details class="card" open><summary><b>سجّل حدثًا</b></summary><form data-form="herdEvent" class="f" style="margin-top:8px">
+    <label>الحدث<select name="kind">${opts(h.events_map, 'vaccine')}</select></label><label>الرأس<select name="animal_id">${aOpts}</select></label><label>عدد الرؤوس (للحدث الجماعي)<input name="head_count" type="number" min="1"></label>
+    <label>التاريخ<input name="at" type="date" value="${dateIn(Date.now())}"></label><label>اللقاح أو الدواء أو العلف<input name="product" maxlength="80"></label><label>الجرعة<input name="dose" maxlength="40"></label>
+    <label>الوزن كغ (للوزن)<input name="weight_kg" type="number" step="0.1" min="0"></label><label>كمية العلف كغ<input name="qty_kg" type="number" min="0"></label>
+    <label>التكلفة<input name="cost" type="number" step="0.01" min="0"></label><label>العملة<select name="currency"><option>USD</option><option>SYP</option></select></label>
+    <label>الموعد التالي (يصلك تذكير)<input name="next_due" type="date"></label><label>نهاية فترة السحب<input name="withdrawal_until" type="date"></label>
+    <label>رقم المولود (للولادة)<input name="newborn_tag" maxlength="30"></label><label>جنس المولود<select name="newborn_sex"><option value="">—</option><option value="male">ذكر</option><option value="female">أنثى</option></select></label>
+    <label class="full">ملاحظة<input name="note" maxlength="300"></label><div class="full"><button class="btn sm">سجّل</button></div></form></details>
+  <details class="card"><summary><b>أضف رأسًا</b></summary><form data-form="herdAnimal" class="f" style="margin-top:8px">
+    <label>رقم الأذن أو العلامة<input name="tag" required maxlength="30"></label><label>اسم (اختياري)<input name="name" maxlength="40"></label><label>النوع<select name="species">${opts(h.species_map, 'sheep')}</select></label>
+    <label>الجنس<select name="sex"><option value="">—</option><option value="female">أنثى</option><option value="male">ذكر</option></select></label><label>السلالة<input name="breed" maxlength="40"></label><label>تاريخ الولادة<input name="birth_date" type="date"></label>
+    <label>رقم الأم<input name="dam_tag" maxlength="30"></label><label>رقم الأب<input name="sire_tag" maxlength="30"></label><label>المصدر<select name="origin"><option value="born">مولود عندي</option><option value="bought">مشترى</option></select></label>
+    <div class="full"><button class="btn sm">أضف</button></div></form></details>` : ''}
+  <h2>القطيع (${h.animals.length})</h2>${h.animals.length ? `<div class="scroll"><table><tr><th>الرقم</th><th>النوع</th><th>الجنس</th><th>العمر</th><th>آخر وزن</th><th>الحالة</th><th></th></tr>${h.animals.map((a) => `<tr${a.status !== 'alive' ? ' style="opacity:.55"' : ''}><td><b>${esc(a.tag)}</b>${a.name ? ` <span class="small">${esc(a.name)}</span>` : ''}${a.dam_tag ? `<div class="small muted">الأم ${esc(a.dam_tag)}</div>` : ''}</td><td>${h.species_map[a.species]}${a.breed ? `، ${esc(a.breed)}` : ''}</td><td>${a.sex === 'male' ? 'ذكر' : a.sex === 'female' ? 'أنثى' : '—'}</td><td class="small">${a.birth_date ? ageOf(Math.max(0, Math.round((Date.now() - a.birth_date) / (30 * 86_400_000)))) : '—'}</td><td class="small">${a.last_weight ? `<span class="num">${a.last_weight.weight_g / 1000}</span> كغ، ${dOnly(a.last_weight.at)}` : '—'}</td><td>${{ alive: 'حي', sold: 'بيع', dead: 'نفق' }[a.status]}${a.withdrawal ? `<div class="tag warn small">سحب حتى ${dOnly(a.withdrawal)}</div>` : ''}</td><td>${mine || can('admin') ? `<button type="button" class="btn sm ghost" data-act="herdAnimalDel" data-id="${a.id}">احذف</button>` : ''}</td></tr>`).join('')}</table></div>` : '<div class="card empty">لا رؤوس بعد. أضف رؤوسك، أو سجّل أحداثًا جماعية بعدد الرؤوس.</div>'}
+  <h2>السجل</h2>${h.events.length ? h.events.map((e) => `<div class="card" style="padding:10px 14px"><div class="row between"><b>${esc(h.events_map[e.kind])}${e.product ? `: ${esc(e.product)}` : ''}</b><span class="small muted">${dOnly(e.at)}</span></div>
+    <div class="small">${e.tag ? `الرأس ${esc(e.tag)}` : e.head_count ? `${e.head_count} رأسًا` : 'القطيع'}${e.weight_g ? `، الوزن <span class="num">${e.weight_g / 1000}</span> كغ` : ''}${e.dose ? `، الجرعة ${esc(e.dose)}` : ''}${e.qty_kg ? `، <span class="num">${nf.format(e.qty_kg)}</span> كغ` : ''}${e.cost != null ? `، ${money(e.cost, e.currency)}` : ''}${e.next_due ? `، الموعد التالي ${dOnly(e.next_due)}` : ''}${e.withdrawal_until ? `، سحب حتى ${dOnly(e.withdrawal_until)}` : ''}${e.note ? `<br>${esc(e.note)}` : ''}</div>
+    ${xGallery(e.files, true)}${mine ? `<div class="row">${xUpForm('herd_event', e.id, 'أرفق صورة')}<button type="button" class="btn sm ghost" data-act="herdEventDel" data-id="${e.id}">احذف الحدث</button></div>` : can('admin') ? `<button type="button" class="btn sm ghost" data-act="herdEventDel" data-id="${e.id}">احذف الحدث</button>` : ''}</div>`).join('') : '<div class="card empty">لا أحداث بعد.</div>'}
+  ${stats ? `<h2>دفاتر المربّين (للإدارة)</h2><p class="small muted">تُستخدم لمراجعة طلبات العلف بالأجل ولمشروع الهوية الرقمية للأغنام. ${stats.by_species.map((x) => `${h.species_map[x.species] || x.species} <b class="num">${x.n}</b>`).join('، ')}</p>
+    ${stats.books.length ? `<div class="scroll"><table><tr><th>المربّي</th><th>المحافظة</th><th>رؤوس حية</th><th>آخر تسجيل</th><th></th></tr>${stats.books.map((b) => `<tr><td>${esc(b.name)}</td><td>${esc(b.governorate || '—')}</td><td class="num">${b.alive}</td><td class="small">${b.last_at ? dOnly(b.last_at) : '—'}</td><td><button type="button" class="btn sm ghost" data-act="herdUser" data-id="${b.id}">افتح الدفتر</button></td></tr>`).join('')}</table></div>` : '<div class="card empty">لا دفاتر بعد.</div>'}` : ''}`;
 };
 
 // ───────── «احجز بيعك» ─────────
@@ -2778,6 +2810,7 @@ async function route() {
   else if (h === '/prices') view = V.prices();
   else if (h === '/fees') view = V.fees();
   else if (h === '/book') view = V.book();
+  else if (h === '/herd') view = V.herd();
   else if (h === '/warehouse') view = V.warehouse();
   else if (h === '/sacrifice') view = V.sacrifice();
   else if (h === '/support') view = V.support();
@@ -2934,6 +2967,8 @@ const FORMS = {
   wrEdit: (f) => run(() => api('POST', `/api/warehouse/receipts/${f.dataset.id}/edit`, { grade: f.grade.value, commodity_note: f.commodity_note.value, qty_kg: +f.qty_kg.value, note: f.note.value }), 'حُفظ.'),
   wrSettings: (f) => run(() => { const b = {}; for (const el of f.elements) if (el.name) b[el.name] = el.value === '' ? null : toMinor(el.value); return api('POST', '/api/warehouse/settings', b); }, 'حُفظت الأجور.'),
   wrDecide: (f) => confirm('تصرف التمويل الآن من إيرادات المنصة؟') && run(() => api('POST', `/api/warehouse/pledges/${f.dataset.id}/decide`, { approve: true, amount: toMinor(f.amount.value), note: f.note.value }), 'صُرف التمويل.'),
+  herdEvent: (f) => run(() => api('POST', '/api/herd/events', { kind: f.kind.value, animal_id: f.animal_id.value ? +f.animal_id.value : null, head_count: f.head_count.value || null, at: dateMs(f.at.value), product: f.product.value, dose: f.dose.value, weight_kg: f.weight_kg.value, qty_kg: f.qty_kg.value, cost: f.cost.value ? toMinor(f.cost.value) : null, currency: f.currency.value, next_due: dateMs(f.next_due.value), withdrawal_until: dateMs(f.withdrawal_until.value), newborn_tag: f.newborn_tag.value || null, newborn_sex: f.newborn_sex.value || null, note: f.note.value }), 'سُجّل.'),
+  herdAnimal: (f) => run(() => api('POST', '/api/herd/animals', { tag: f.tag.value, name: f.name.value, species: f.species.value, sex: f.sex.value, breed: f.breed.value, birth_date: dateMs(f.birth_date.value), dam_tag: f.dam_tag.value, sire_tag: f.sire_tag.value, origin: f.origin.value }), 'أُضيف الرأس.'),
   bookNew: (f) => run(() => api('POST', '/api/bookings', { ...bookBody(f), seller_name: f.seller_name.value, phone: f.phone.value, ...(f.dataset.staff && f.seller_id.value ? { seller_id: +f.seller_id.value } : {}) }), 'أُرسل الحجز. سيتصل بك فريق البيزار.', () => route()),
   bookEdit: (f) => run(() => api('POST', `/api/bookings/${f.dataset.id}`, { ...bookBody(f), seller_name: f.seller_name.value, phone: f.phone.value, seller_id: f.seller_id.value ? +f.seller_id.value : null,
     status: f.status.value, assessor_id: f.assessor_id.value ? +f.assessor_id.value : null, sale_date: f.sale_date.value, cancel_reason: f.cancel_reason.value, staff_note: f.staff_note.value }), 'حُفظ الحجز.', () => route()),
@@ -3120,6 +3155,9 @@ const ACTS = {
   wrReject: (id) => { const note = prompt('سبب الرفض'); if (note === null) return; return run(() => api('POST', `/api/warehouse/pledges/${id}/decide`, { approve: false, note }), 'رُفض الطلب.'); },
   wrCancel: (id) => { const reason = prompt('سبب إلغاء الإيصال'); if (!reason) return; return run(() => api('POST', `/api/warehouse/receipts/${id}/cancel`, { reason }), 'أُلغي الإيصال.'); },
   docVoid: (id) => confirm('إلغاء هذه الوثيقة؟ يظهر إلغاؤها لمن يتحقق منها.') && run(() => api('POST', `/api/warehouse/${id}/void`), 'أُلغيت.'),
+  herdUser: (id) => { S.herdUser = id ? +id : null; route(); },
+  herdAnimalDel: (id) => confirm('حذف الرأس وكل أحداثه؟') && run(() => api('POST', `/api/herd/animals/${id}/delete`), 'حُذف.'),
+  herdEventDel: (id) => confirm('حذف الحدث؟') && run(() => api('POST', `/api/herd/events/${id}/delete`), 'حُذف.'),
   bookCancel: (id) => confirm('تلغي هذا الحجز؟') && run(() => api('POST', `/api/bookings/${id}/cancel`), 'أُلغي الحجز.', () => route()),
   bookDel: (id) => confirm('حذف الحجز نهائيًا؟ العرض الذي نشأ منه، إن وُجد، يبقى.') && run(() => api('POST', `/api/bookings/${id}/delete`), 'حُذف الحجز.', () => route()),
   asDel: (id) => confirm('حذف المقيّم نهائيًا؟ حجوزاته التي لم تُقيَّم تعود إلى «تم الاتصال».') && run(() => api('POST', `/api/assessors/${id}/delete`), 'حُذف المقيّم.', () => route()),
