@@ -17,7 +17,7 @@ Delivery: punchy and clear, short sentences with brief pauses before key numbers
 Language: Arabic with a light Levantine (Syrian) accent, like «الدلال», a trusted market broker from Manbij talking to a customer.`;
 // أصوات فريق البيزار: لكل عضو صوت. يمكن تغيير أي صوت بـ TTS_VOICE_SEC / TTS_VOICE_VET / TTS_VOICE_AGRI / TTS_VOICE_DALLAL
 // (وفي ElevenLabs: ELEVENLABS_VOICE_ID_SEC ...). الدلال يبقى على الصوت القديم نفسه.
-const DEF = { azure: { sec: 'ar-SY-AmanyNeural', vet: 'ar-SY-LaithNeural', agri: 'ar-SY-LaithNeural' }, openai: { sec: 'coral', vet: 'ash', agri: 'echo' } };
+const DEF = { azure: { sec: 'ar-SY-AmanyNeural', vet: 'ar-LB-RamiNeural', agri: 'ar-JO-TaimNeural' }, openai: { sec: 'coral', vet: 'ash', agri: 'echo' } };
 const PROSODY = { sec: 'rate="-2%"', vet: 'rate="-6%" pitch="-4%"', agri: 'rate="-2%" pitch="+4%"', dallal: 'rate="-4%"' };
 const STYLES = {
   sec: `Voice: warm, friendly young woman, a polite receptionist. Tone: welcoming and helpful, smiling. Delivery: clear, gentle, medium pace.
@@ -55,7 +55,7 @@ export function makeTTS(cfg = ttsConfig(), { fetchImpl = fetch } = {}) {
     const { provider, env } = cfg, { voice, style, prosody } = voiceFor(cfg, member);
     let r;
     if (provider === 'azure') {
-      const ssml = `<speak version="1.0" xml:lang="ar-SY" xmlns="http://www.w3.org/2001/10/synthesis" xmlns:mstts="http://www.w3.org/2001/mstts"><voice name="${xml(voice)}"><prosody ${prosody}>${xml(text)}</prosody></voice></speak>`;
+      const ssml = `<speak version="1.0" xml:lang="${xml(voice.slice(0, 5))}" xmlns="http://www.w3.org/2001/10/synthesis" xmlns:mstts="http://www.w3.org/2001/mstts"><voice name="${xml(voice)}"><prosody ${prosody}>${xml(text)}</prosody></voice></speak>`;
       r = await fetchImpl(`https://${T(env.AZURE_SPEECH_REGION)}.tts.speech.microsoft.com/cognitiveservices/v1`, { method: 'POST', headers: { 'Ocp-Apim-Subscription-Key': T(env.AZURE_SPEECH_KEY), 'Content-Type': 'application/ssml+xml', 'X-Microsoft-OutputFormat': 'audio-24khz-48kbitrate-mono-mp3', 'User-Agent': 'albizar' }, body: ssml });
     } else if (provider === 'openai') {
       r = await fetchImpl('https://api.openai.com/v1/audio/speech', { method: 'POST', headers: { authorization: `Bearer ${T(env.OPENAI_API_KEY)}`, 'content-type': 'application/json' },
