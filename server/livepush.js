@@ -41,11 +41,13 @@ export function createLiveHub(db, { ffmpeg, spawn = nodeSpawn, fetchFn = (...a) 
     for (const [k, v] of Object.entries(params)) u.searchParams.set(k, v);
     return fetchFn(u, { method: 'POST' }).then(async (r) => { const j = await r.json().catch(() => ({})); if (!r.ok || j.error) throw new d.AppError('FACEBOOK', `فيسبوك رفض الطلب: ${j.error?.message || r.status}`, 502); return j; });
   };
-  async function start(user, auctionId) {
+  // auctionId = 0 هو البث العام من زر «بث مباشر»: السوق كله، غير مربوط بعرض واحد
+  async function start(user, auctionId, title) {
     d.requireRole(user, 'manage');
     need(ffmpeg, 'UNAVAILABLE', 'البث يحتاج برنامج ffmpeg على الخادم.');
-    const a = d.getAuction(db, auctionId), mode = get(db, 'live_fb_mode') || 'off';
-    need(a.category === 'livestock' && ['pending', 'open'].includes(a.status), 'BAD_STATE', 'البث لعروض المواشي المفتوحة.');
+    const general = auctionId === 0, mode = get(db, 'live_fb_mode') || 'off';
+    const a = general ? { id: 0, title: txt(title, 120) || 'بث مباشر من سوق البيزار' } : d.getAuction(db, auctionId);
+    if (!general) need(a.category === 'livestock' && ['pending', 'open'].includes(a.status), 'BAD_STATE', 'البث لعروض المواشي المفتوحة.');
     need(mode !== 'off', 'UNAVAILABLE', 'الربط بفيسبوك غير مضبوط. يضبطه المدير من الإعدادات.');
     const old = sessions.get(auctionId);
     if (old) { need(clock() - old.lastAt > 20_000, 'BUSY', 'بث آخر يعمل على هذا العرض.'); stopSession(auctionId); }
@@ -53,7 +55,7 @@ export function createLiveHub(db, { ffmpeg, spawn = nodeSpawn, fetchFn = (...a) 
     if (mode === 'auto') {
       const page = get(db, 'live_fb_page_id'), token = get(db, 'live_fb_token');
       need(page && token, 'UNAVAILABLE', 'أكمل رقم الصفحة ورمز الوصول في إعدادات البث.');
-      const lv = await graph(`${page}/live_videos`, { status: 'LIVE_NOW', title: `مزاد البيزار: ${a.title}`.slice(0, 250), description: `زايد من تطبيق البيزار: https://albizar.com/#/auctions/${a.id}`, access_token: token });
+      const lv = await graph(`${page}/live_videos`, { status: 'LIVE_NOW', title: (general ? a.title : `مزاد البيزار: ${a.title}`).slice(0, 250), description: general ? 'زايد واشترِ من تطبيق البيزار: https://albizar.com/#/live' : `زايد من تطبيق البيزار: https://albizar.com/#/auctions/${a.id}`, access_token: token });
       target = lv.secure_stream_url || lv.stream_url; fbId = lv.id;
       need(target, 'FACEBOOK', 'لم يُرجع فيسبوك رابط البث.');
       permalink = `https://www.facebook.com/${page}/videos/${lv.id}/`;
@@ -66,10 +68,11 @@ export function createLiveHub(db, { ffmpeg, spawn = nodeSpawn, fetchFn = (...a) 
       '-vf', "scale='min(1280,iw)':-2", '-r', '30', '-g', '60', '-b:v', '2500k', '-maxrate', '2500k', '-bufsize', '5000k', '-c:a', 'aac', '-ar', '44100', '-b:a', '128k', '-f', 'flv', target], { stdio: ['pipe', 'ignore', 'pipe'] });
     const s = { token: randomUUID(), proc, lastAt: clock(), fbId, by: user.id, bytes: 0, err: '' };
     proc.stderr?.on('data', (c) => { s.err = (s.err + c).slice(-500); });
-    proc.on('exit', () => { if (sessions.get(auctionId) === s) { sessions.delete(auctionId); run(db, 'UPDATE auctions SET live_push=NULL WHERE id=?', auctionId); } });
+    proc.on('exit', () => { if (sessions.get(auctionId) === s) { sessions.delete(auctionId); clearMark(auctionId); } });
     proc.stdin.on('error', () => {});
     sessions.set(auctionId, s);
-    run(db, 'UPDATE auctions SET live_push=?, live_url=COALESCE(?, live_url) WHERE id=?', clock(), permalink, auctionId);
+    if (general) { put(db, 'live_general_title', a.title); put(db, 'live_general_at', String(clock())); if (permalink) put(db, 'live_general_url', permalink); }
+    else run(db, 'UPDATE auctions SET live_push=?, live_url=COALESCE(?, live_url) WHERE id=?', clock(), permalink, auctionId);
     d.audit(db, user, 'live.start', 'auction', auctionId, { mode, fb: fbId }, clock());
     return { token: s.token, mode, permalink };
   }
@@ -89,8 +92,9 @@ export function createLiveHub(db, { ffmpeg, spawn = nodeSpawn, fetchFn = (...a) 
     try { s.proc.stdin.end(); } catch {}
     setTimeout(() => { try { s.proc.kill('SIGKILL'); } catch {} }, 5000).unref?.();
     if (s.fbId && get(db, 'live_fb_token')) graph(s.fbId, { end_live_video: 'true', access_token: get(db, 'live_fb_token') }).catch(() => {});
-    run(db, 'UPDATE auctions SET live_push=NULL WHERE id=?', auctionId);
+    clearMark(auctionId);
   }
+  const clearMark = (id) => (id === 0 ? put(db, 'live_general_at', '') : run(db, 'UPDATE auctions SET live_push=NULL WHERE id=?', id));
   function stop(user, auctionId) {
     d.requireRole(user, 'manage');
     stopSession(auctionId);
@@ -101,4 +105,18 @@ export function createLiveHub(db, { ffmpeg, spawn = nodeSpawn, fetchFn = (...a) 
   function sweep() { for (const [id, s] of sessions) if (clock() - s.lastAt > 20_000) stopSession(id); }
   const status = (auctionId) => { const s = sessions.get(auctionId); return s ? { live: true, since: s.lastAt, bytes: s.bytes } : { live: false }; };
   return { start, chunk, stop, sweep, status, sessions };
+}
+
+// البث العام: هل يعمل الآن، وعنوانه ورابطه على فيسبوك (للعرض داخل التطبيق)
+export function general(db) {
+  const at = get(db, 'live_general_at');
+  return { live: !!at, since: at ? +at : null, title: get(db, 'live_general_title'), url: get(db, 'live_general_url'), page_url: get(db, 'live_fb_page_url') };
+}
+// الرابط اليدوي للبث العام: يلصقه الموظف إن كان الربط يدويًا
+export function setGeneralUrl(db, actor, url, now) {
+  d.requireRole(actor, 'manage');
+  const u = txt(url, 300);
+  need(!u || /^https:\/\/[^\s<>"']+$/.test(u), 'INVALID', 'الرابط يبدأ بـ https://');
+  put(db, 'live_general_url', u); d.audit(db, actor, 'live.general.url', 'settings', null, { url: u }, now);
+  return general(db);
 }

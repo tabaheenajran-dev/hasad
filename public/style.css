@@ -1102,3 +1102,11 @@ body.auth .wrap{min-height:0;background:none}
 .bzc.speaking #bzc-spk{animation:bzSpeak 1.1s ease-in-out infinite}
 @keyframes bzSpeak{50%{box-shadow:0 0 0 6px #c9e26533}}
 @media (prefers-reduced-motion:reduce){.bzc.speaking #bzc-spk{animation:none;outline:2px solid #c9e265}}
+
+/* زر «بث مباشر» المستقل في أعلى التطبيق */
+.livebtn{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:999px;border:1.5px solid #c0392b;color:#c0392b;font-weight:700;font-size:13px;text-decoration:none;background:#fff;white-space:nowrap}
+.livebtn i,.livedot{width:9px;height:9px;border-radius:50%;background:#c0392b;display:inline-block;opacity:.45}
+.livebtn.on{background:#c0392b;color:#fff}.livebtn.on i{background:#fff;opacity:1;animation:lvpulse 1.2s infinite}
+.livedot.on{opacity:1;animation:lvpulse 1.2s infinite}
+@keyframes lvpulse{0%,100%{transform:scale(1);opacity:1}50%{transform:scale(1.5);opacity:.5}}
+@media (prefers-reduced-motion:reduce){.livebtn.on i,.livedot.on{animation:none}}

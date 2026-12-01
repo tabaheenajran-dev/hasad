@@ -143,14 +143,17 @@ phone.addEventListener('change', () => { if ((location.hash || '') === '#/admin'
 const NAV = PANEL ? [
   ['التشغيل', [['#/admin', 'الإدارة والتسويات', 'shield'], ['#/ops', 'أكمل الشحنة', 'board'], ['#/supply', 'توريد المنصة', 'truck'], ['#/make', 'التصنيع والتعبئة', 'factory'], ['#/support', 'خدمة العملاء', 'slip']]],
   ['السوق والتمويل', [['#/auctions', 'العروض والاعتماد', 'gavel'], ['#/livestock', 'المواشي', 'sheep'], ['#/opps', 'فرص الحصص', 'shares'], ['#/farm', 'تمويل الموسم', 'leaf'], ['#/credit', 'الشراء بالأجل', 'slip'], ['#/feed', 'مراكز العلف والحبوب', 'feed'], ['#/requests', 'طلبات الشراء', 'slip'], ['#/prices', 'نشرة الأسعار', 'chart']]],
-  ['الأقسام الجديدة', [['#/sacrifice', 'أضحيتك من البيزار', 'sheep'], ['#/book', 'احجز بيعك', 'board'], ['#/warehouse', 'إيصال المستودع', 'feed'], ['#/herd', 'دفتر المربّي', 'slip'], ['#/services', 'المعدات والعمالة والبيطري والمهندس', 'truck'], ['#/pharmacy', 'الصيدليات البيطرية والزراعية', 'pharm'], ['#/group', 'الشراء الجماعي والحملات', 'feed'], ['#/live', 'مزاد مباشر', 'gavel'], ['#/byproducts', 'المنتجات الجانبية', 'board'], ['#/calendar', 'تقويم المزارع', 'leaf']]],
+  ['الأقسام الجديدة', [['#/sacrifice', 'أضحيتك من البيزار', 'sheep'], ['#/book', 'احجز بيعك', 'board'], ['#/warehouse', 'إيصال المستودع', 'feed'], ['#/herd', 'دفتر المربّي', 'slip'], ['#/services', 'المعدات والعمالة والبيطري والمهندس', 'truck'], ['#/pharmacy', 'الصيدليات البيطرية والزراعية', 'pharm'], ['#/group', 'الشراء الجماعي والحملات', 'feed'], ['#/live', 'بث مباشر', 'gavel'], ['#/byproducts', 'المنتجات الجانبية', 'board'], ['#/calendar', 'تقويم المزارع', 'leaf']]],
   ['النماذج', [['#/notary', 'توثيق العقود لدى الكاتب بالعدل', 'slip'], ['#/print/vet', 'نموذج الشهادة البيطرية', 'slip'], ['#/verify', 'التحقق من شهادة أو عقد', 'shield']]],
 ] : [
   ['السوق', [['#/', 'الرئيسية', 'home'], ['#/auctions', 'السوق والمزادات', 'gavel'], ['#/livestock', 'المواشي', 'sheep'], ['#/oil', 'زيت الزيتون', 'oil'], ['#/opps', 'فرص الحصص', 'shares'], ['#/mine', 'حصصي', 'slip'], ['#/record', 'سجل الأداء', 'chart'], ['#/requests', 'طلبات الشراء', 'slip'], ['#/urgent', 'بيع مستعجل', 'truck'], ['#/feed', 'مراكز العلف والحبوب', 'feed'], ['#/feed/mix', 'حاسبة خلطة العلف', 'feed'], ['#/credit', 'الشراء بالأجل', 'slip'], ['#/farm', 'تمويل الموسم', 'leaf'], ['#/prices', 'نشرة الأسعار', 'chart']]],
-  ['خدمات المزارع والمربّي', [['#/sacrifice', 'أضحيتك من البيزار', 'sheep'], ['#/book', 'احجز بيعك', 'board'], ['#/warehouse', 'إيصال المستودع', 'feed'], ['#/herd', 'دفتر المربّي', 'slip'], ['#/services', 'المعدات والعمالة والبيطري والمهندس', 'truck'], ['#/pharmacy', 'الصيدليات البيطرية والزراعية', 'pharm'], ['#/group', 'الشراء الجماعي والحملات', 'feed'], ['#/live', 'مزاد مباشر', 'gavel'], ['#/byproducts', 'المنتجات الجانبية', 'board'], ['#/calendar', 'تقويم المزارع', 'leaf']]],
+  ['خدمات المزارع والمربّي', [['#/sacrifice', 'أضحيتك من البيزار', 'sheep'], ['#/book', 'احجز بيعك', 'board'], ['#/warehouse', 'إيصال المستودع', 'feed'], ['#/herd', 'دفتر المربّي', 'slip'], ['#/services', 'المعدات والعمالة والبيطري والمهندس', 'truck'], ['#/pharmacy', 'الصيدليات البيطرية والزراعية', 'pharm'], ['#/group', 'الشراء الجماعي والحملات', 'feed'], ['#/live', 'بث مباشر', 'gavel'], ['#/byproducts', 'المنتجات الجانبية', 'board'], ['#/calendar', 'تقويم المزارع', 'leaf']]],
   ['قريبًا', [['#/veg', 'سوق الخضار', 'leaf'], ['#/fruits', 'سوق الفواكه والثمار', 'fruit'], ['#/export', 'التصدير', 'ship']]],
   ['عن التطبيق', [['#/scenario', 'كيف يعمل التطبيق', 'route']]],
 ];
+// زر «بث مباشر» في أعلى التطبيق: يحمرّ وينبض حين يعمل بث من السوق
+async function liveTick() { try { const g = await api('GET', '/api/live/general'), l = await api('GET', '/api/live'); const on = g.live || l.some((a) => a.live_push); if (on !== !!S.liveOn) { S.liveOn = on; document.querySelectorAll('.livebtn').forEach((b) => b.classList.toggle('on', on)); } } catch {} }
+setTimeout(liveTick, 1500); setInterval(liveTick, 30_000);
 function chrome() {
   const h = location.hash || '#/';
   const hrefs = NAV.flatMap(([, l]) => l.map(([x]) => x)).filter((x) => x !== '#/' && h.startsWith(x)), act = hrefs.sort((a, b) => b.length - a.length)[0];
@@ -166,7 +169,7 @@ function chrome() {
   $('#tabbar').innerHTML = TABS5.map(([href, t, i]) => `<a class="${href === '#/more' ? (inTabs ? '' : 'on') : on(href)}" href="${href}">${glyph(i)}<span>${t}</span></a>`).join('');
   $('#crumb').textContent = groups.flatMap(([, l]) => l).find(([href]) => on(href))?.[1] || 'البيزار';
   const usd = S.wallets.find((w) => w.currency === 'USD')?.balance ?? 0;
-  $('#who').innerHTML = `${S.fx?.rate ? `<span class="fxchip" title="سعر الصرف الذي حددته الإدارة">الدولار <b class="num">${nf.format(S.fx.rate / 100)}</b> ل.س</span>` : ''}${S.me ? '' : PANEL ? '' : '<a class="btn sm" href="#/register">سجّل حسابًا</a>'}${S.me ? `<a class="bell" href="#/notifications" aria-label="الإشعارات${S.unread ? `، ${S.unread} جديدة` : ''}"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20a2 2 0 0 0 4 0"/></svg>${S.unread ? `<b class="num">${S.unread}</b>` : ''}</a>` : ''}${S.me ? `<span class="muted wl">رصيد تجريبي</span><span class="wallet">${money(usd)}</span>` : ''}
+  $('#who').innerHTML = `<a class="livebtn ${S.liveOn ? 'on' : ''}" href="#/live" aria-label="بث مباشر${S.liveOn ? '، يعمل الآن' : ''}"><i></i>بث مباشر</a>${S.fx?.rate ? `<span class="fxchip" title="سعر الصرف الذي حددته الإدارة">الدولار <b class="num">${nf.format(S.fx.rate / 100)}</b> ل.س</span>` : ''}${S.me ? '' : PANEL ? '' : '<a class="btn sm" href="#/register">سجّل حسابًا</a>'}${S.me ? `<a class="bell" href="#/notifications" aria-label="الإشعارات${S.unread ? `، ${S.unread} جديدة` : ''}"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20a2 2 0 0 0 4 0"/></svg>${S.unread ? `<b class="num">${S.unread}</b>` : ''}</a>` : ''}${S.me ? `<span class="muted wl">رصيد تجريبي</span><span class="wallet">${money(usd)}</span>` : ''}
     ${S.me ? '<button type="button" class="btn sm ghost" data-act="logout">خروج</button>' : ''}${S.users.length ? `<select id="userSel" aria-label="تبديل الحساب التجريبي"><option value="">${PANEL ? 'خروج' : 'زائر'}</option>
     ${S.users.map((u) => `<option value="${u.id}" ${S.me?.id === u.id ? 'selected' : ''}>${esc(u.name)} — ${esc(u.kind || '')}</option>`).join('')}</select>` : ''}`;
   document.body.classList.toggle('panel', PANEL);
@@ -1002,10 +1005,18 @@ V.byproducts = async () => {
 // ───────── ١١) المزاد المباشر من سوق الغنم ─────────
 const liveFrame = (a) => (a.live_embed ? `<div style="position:relative;padding-top:56.25%;border-radius:12px;overflow:hidden;background:#000"><iframe src="${esc(a.live_embed)}" title="بث مباشر من السوق" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen style="position:absolute;inset:0;width:100%;height:100%;border:0"></iframe></div>` : a.live_url ? `<a class="btn sm" href="${esc(a.live_url)}" target="_blank" rel="noopener">افتح البث المباشر</a>` : '');
 V.live = async () => {
-  const list = await api('GET', '/api/live');
-  return `<div><h1 class="title">مزاد مباشر من سوق الغنم</h1><p class="lead">بث فيديو من «نقطة السوق»، والمزايدة من التطبيق لمن لا يستطيع الحضور. المزايدة نفسها في صفحة العرض، وبحماية البيزار المعتادة: المال محجوز حتى الاستلام.</p></div>
-  ${list.length ? list.map((a) => `<div class="card">${liveFrame(a)}<div class="row between" style="margin-top:10px"><b>${esc(a.title)}</b><span class="tag warn">مباشر</span></div><div class="small">${qty(a.quantity_milli, a.unit)}، ${esc(a.location || '')}، ينتهي ${countdown(a.ends_at)}</div><div class="tk"><span>أعلى عرض</span><b>${a.top_amount ? money(a.top_amount, a.currency) : 'لا عروض بعد'}</b></div><a class="btn" href="#/auctions/${a.id}">زايد الآن</a></div>`).join('') : '<div class="card empty">لا بث مباشر الآن. تُعلن المزادات المباشرة قبل يوم السوق.</div>'}
-  ${isOps() ? '<p class="small muted">لإضافة بث: افتح صفحة عرض المواشي، والصق رابط البث (يوتيوب أو فيسبوك أو غيرهما) في «البث المباشر».</p>' : ''}`;
+  const [list, g] = await Promise.all([api('GET', '/api/live'), api('GET', '/api/live/general')]), ops = S.me && isOps(), me = LV.on && LV.id === 0;
+  const gFrame = g.embed ? `<div style="position:relative;padding-top:56.25%;border-radius:12px;overflow:hidden;background:#000"><iframe src="${esc(g.embed)}" title="بث مباشر من السوق" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen style="position:absolute;inset:0;width:100%;height:100%;border:0"></iframe></div>` : g.url ? `<a class="btn" href="${esc(g.url)}" target="_blank" rel="noopener">شاهد البث على فيسبوك</a>` : g.page_url ? `<a class="btn" href="${esc(g.page_url)}" target="_blank" rel="noopener">شاهد البث على صفحتنا في فيسبوك</a>` : '';
+  return `<div><h1 class="title"><span class="livedot ${g.live ? 'on' : ''}"></span> بث مباشر</h1><p class="lead">بث فيديو من سوق الغنم ومراكز البيزار، على التطبيق وعلى صفحتنا في فيسبوك. شاهد المواشي وزايد عليها من التطبيق لو لم تستطع الحضور، والمال محجوز لدى البيزار حتى الاستلام.</p></div>
+  ${g.live ? `<div class="card"><div class="row between"><b>${esc(g.title || 'بث مباشر من السوق')}</b><span class="tag bad">● مباشر الآن</span></div><div style="margin-top:8px">${gFrame || '<p class="small muted">يبدأ عرض البث هنا خلال لحظات.</p>'}</div></div>` : !ops ? '<div class="card empty">لا بث الآن. تابع صفحتنا، ويصلك البث هنا حين يبدأ.</div>' : ''}
+  ${ops ? `<div class="card"><h2 style="margin-bottom:6px">${me ? 'أنت تبث الآن' : 'ابدأ بثًا مباشرًا'}</h2>
+    <video id="lvPrev" muted playsinline autoplay style="width:100%;max-height:360px;border-radius:12px;background:#000;${me ? '' : 'display:none'}"></video>
+    ${me ? `<div class="row" style="margin-top:8px"><span class="tag bad" id="lvState">● مباشر</span><button type="button" class="btn danger" data-act="lvStop" data-id="0">أوقف البث</button></div>`
+    : g.live && g.pushing ? '<p class="small"><span class="tag warn">يُبث الآن من جهاز آخر</span></p>'
+    : `<div class="row" style="margin-top:6px"><input id="lvTitle" maxlength="120" placeholder="عنوان البث: سوق منبج صباح الجمعة" style="flex:1;min-width:200px"><button type="button" class="btn" data-act="lvStart" data-id="0"><span class="livedot on"></span> ابدأ البث من هذا الهاتف</button></div>
+      <p class="small muted">يُبث من كاميرا هاتفك إلى صفحة البيزار في فيسبوك ويظهر هنا. أبقِ الصفحة مفتوحة والهاتف موصولًا بالشحن والإنترنت. لبث عرض بعينه افتح صفحة العرض.</p>`}
+    ${g.live ? `<form data-form="lvGenUrl" class="row" style="margin-top:8px"><input name="url" value="${esc(g.url || '')}" placeholder="رابط البث على فيسبوك (للربط اليدوي)" dir="ltr" style="flex:1"><button class="btn sm ghost">احفظ الرابط</button></form>` : ''}</div>` : ''}
+  ${list.length ? `<h2>عروض تُبث الآن</h2>${list.map((a) => `<div class="card">${liveFrame(a)}<div class="row between" style="margin-top:10px"><b>${esc(a.title)}</b><span class="tag warn">مباشر</span></div><div class="small">${qty(a.quantity_milli, a.unit)}، ${esc(a.location || '')}، ينتهي ${countdown(a.ends_at)}</div><div class="tk"><span>أعلى عرض</span><b>${a.top_amount ? money(a.top_amount, a.currency) : 'لا عروض بعد'}</b></div><a class="btn" href="#/auctions/${a.id}">زايد الآن</a></div>`).join('')}` : ''}`;
 };
 // ───────── ١٢) تقويم المزارع ─────────
 const MONTHS = ['كانون الثاني', 'شباط', 'آذار', 'نيسان', 'أيار', 'حزيران', 'تموز', 'آب', 'أيلول', 'تشرين الأول', 'تشرين الثاني', 'كانون الأول'];
@@ -1105,7 +1116,7 @@ async function lvStart(id) {
   try { stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 } }, audio: true }); }
   catch { return toast('اسمح للتطبيق باستخدام الكاميرا والميكروفون.', true); }
   let r;
-  try { r = await api('POST', `/api/live/${id}/start`); } catch (e) { stream.getTracks().forEach((t) => t.stop()); return toast(e.message, true); }
+  try { r = await api('POST', `/api/live/${id}/start`, id === 0 ? { title: $('#lvTitle')?.value || '' } : {}); } catch (e) { stream.getTracks().forEach((t) => t.stop()); return toast(e.message, true); }
   Object.assign(LV, { on: true, id, stream, token: r.token, queue: [], sending: false });
   const v = $('#lvPrev'); if (v) { v.srcObject = stream; v.style.display = ''; }
   const rec = new MediaRecorder(stream, { mimeType: lvMime() || undefined, videoBitsPerSecond: 2_500_000, audioBitsPerSecond: 128_000 });
@@ -1113,6 +1124,7 @@ async function lvStart(id) {
   rec.ondataavailable = (e) => { if (e.data?.size) { LV.queue.push(e.data); lvSend(); } };
   rec.start(1000);
   toast(r.permalink ? 'بدأ البث على صفحة فيسبوك.' : 'بدأ البث. الصق رابط البث من فيسبوك في العرض ليظهر هنا.');
+  if (id === 0) { S.liveOn = true; route(); return; }
   const c = $('#lvCard'); if (c) c.querySelector('.row').innerHTML = `<span class="tag bad" id="lvState">● مباشر</span><button type="button" class="btn sm danger" data-act="lvStop" data-id="${id}">أوقف البث</button>`;
 }
 async function lvSend() {
@@ -3254,6 +3266,7 @@ const FORMS = {
   phProd: (f) => run(() => api('POST', `/api/pharmacy/products${f.dataset.id ? `/${f.dataset.id}` : ''}`, { store_id: +f.dataset.store, category: f.category.value, name: f.name.value, ingredient: f.ingredient.value, maker: f.maker.value, pack: f.pack.value, price: toMinor(f.price.value), currency: f.currency.value, stock: f.stock.value === '' ? null : +f.stock.value, withdrawal: f.withdrawal.value, usage: f.usage.value, rx: f.rx.checked, ...(f.active ? { active: f.active.checked } : {}) }), 'حُفظ الصنف.'),
   phOrder: (f) => run(() => { const items = [...f.querySelectorAll('input[name^="q_"]')].filter((x) => +x.value > 0).map((x) => ({ product_id: +x.name.slice(2), qty: +x.value })); if (!items.length) throw new Error('اكتب كمية صنف واحد على الأقل.'); return api('POST', '/api/pharmacy/orders', { store_id: +f.dataset.store, items, delivery: !!f.delivery?.checked, address: f.address?.value, note: f.note?.value }); }, 'أُرسل الطلب. ادفع من «الطلبات»، أو ارفع الوصفة إن طُلبت.'),
   phFee: (f) => run(() => api('POST', '/api/pharmacy/fee', { bps: f.pct.value === '' ? null : Math.round(parseFloat(f.pct.value) * 100) }), 'حُفظت النسبة.'),
+  lvGenUrl: (f) => run(() => api('POST', '/api/live/general/url', { url: f.url.value.trim() }), 'حُفظ رابط البث.'),
   lvSettings: (f) => run(() => api('POST', '/api/live/settings', { mode: f.mode.value, page_id: f.page_id.value, page_url: f.page_url.value, rtmp: f.rtmp.value, api: f.api.value, ...(f.token.value ? { token: f.token.value } : {}), ...(f.key.value ? { key: f.key.value } : {}) }), 'حُفظت إعدادات البث.'),
   bookNew: (f) => run(() => api('POST', '/api/bookings', { ...bookBody(f), seller_name: f.seller_name.value, phone: f.phone.value, ...(f.dataset.staff && f.seller_id.value ? { seller_id: +f.seller_id.value } : {}) }), 'أُرسل الحجز. سيتصل بك فريق البيزار.', () => route()),
   bookEdit: (f) => run(() => api('POST', `/api/bookings/${f.dataset.id}`, { ...bookBody(f), seller_name: f.seller_name.value, phone: f.phone.value, seller_id: f.seller_id.value ? +f.seller_id.value : null,

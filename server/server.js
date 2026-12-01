@@ -469,7 +469,9 @@ export function createApp(db, { clock = () => Date.now(), uploads = process.env.
     ['GET', /^\/api\/live\/settings$/, ({ user }) => ({ ...LP.settings(db, user), ffmpeg: !!FFMPEG })],
     ['POST', /^\/api\/live\/settings$/, ({ user, b, now }) => LP.saveSettings(db, user, b, now)],
     ['GET', /^\/api\/live\/(\d+)\/status$/, ({ m }) => live.status(+m[1])],
-    ['POST', /^\/api\/live\/(\d+)\/start$/, ({ user, m }) => live.start(user, +m[1])],
+    ['POST', /^\/api\/live\/(\d+)\/start$/, ({ user, m, b }) => live.start(user, +m[1], b.title)],
+    ['GET', /^\/api\/live\/general$/, () => { const g = LP.general(db); return { ...g, embed: EX.embedOf(g.url), pushing: live.status(0).live }; }],
+    ['POST', /^\/api\/live\/general\/url$/, ({ user, b, now }) => { const g = LP.setGeneralUrl(db, user, b.url, now); return { ...g, embed: EX.embedOf(g.url) }; }],
     ['POST', /^\/api\/live\/(\d+)\/stop$/, ({ user, m }) => live.stop(user, +m[1])],
     ['POST', /^\/api\/auctions\/(\d+)\/live$/, ({ user, m, b, now }) => EX.setLiveUrl(db, user, +m[1], b.url, now)],
     // ١٢) تقويم المزارع والطقس

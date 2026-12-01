@@ -56,3 +56,14 @@ test('الربط اليدوي بمفتاح البث، ولا بث بلا ffmpeg'
   hub.stop(s.ops, s.id);
   assert.equal(s.db.prepare('SELECT live_push FROM auctions WHERE id=?').get(s.id).live_push, null);
 });
+test('البث العام من زر «بث مباشر»: غير مربوط بعرض، ويظهر وينتهي', async () => {
+  const s = setup(), calls = [];
+  LP.saveSettings(s.db, s.admin, { mode: 'manual', key: 'K' }, T0);
+  const hub = LP.createLiveHub(s.db, { ffmpeg: 'ffmpeg', spawn: fakeSpawn(calls) });
+  const r = await hub.start(s.ops, 0, 'سوق منبج صباح الجمعة');
+  assert.equal(LP.general(s.db).live, true); assert.equal(LP.general(s.db).title, 'سوق منبج صباح الجمعة');
+  await hub.chunk(s.ops, 0, r.token, Readable.from([Buffer.from('a')]));
+  assert.equal(LP.setGeneralUrl(s.db, s.ops, 'https://www.facebook.com/albizar/videos/55/', T0).url, 'https://www.facebook.com/albizar/videos/55/');
+  hub.stop(s.ops, 0);
+  assert.equal(LP.general(s.db).live, false);
+});
