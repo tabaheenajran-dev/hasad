@@ -1,4 +1,5 @@
 // نموذج البيانات: قاعدة علائقية واحدة مشتركة. كل المبالغ أعداد صحيحة بالوحدة الصغرى (سنت/قرش).
+import { SCHEMA2 } from './schema2.js';
 import { DatabaseSync } from 'node:sqlite';
 
 export const SCHEMA = `
@@ -582,6 +583,7 @@ CREATE TABLE IF NOT EXISTS order_files (
       amount INTEGER NOT NULL, uses TEXT NOT NULL DEFAULT '[]', guarantee TEXT, note TEXT, status TEXT NOT NULL DEFAULT 'new' CHECK (status IN ('new','approved','rejected','funded')),
       review_note TEXT, opportunity_id INTEGER, created_at INTEGER NOT NULL, reviewed_at INTEGER);
     CREATE TABLE IF NOT EXISTS salam_settle (id INTEGER PRIMARY KEY, opportunity_id INTEGER NOT NULL REFERENCES opportunities(id), label TEXT NOT NULL, amount INTEGER NOT NULL CHECK (amount > 0), idem_key TEXT NOT NULL, created_at INTEGER NOT NULL, UNIQUE (opportunity_id, idem_key));`);
+  db.exec(SCHEMA2); // الأقسام الجديدة
   // «احجز بيعك»: المقيّمون المعتمدون، وطلبات حجز البيع التي يتابعها التشغيل ويعرضها المقيّم
   db.exec(`CREATE TABLE IF NOT EXISTS assessors (id INTEGER PRIMARY KEY, name TEXT NOT NULL, cert_no TEXT NOT NULL UNIQUE, phone TEXT, governorate TEXT NOT NULL, area TEXT,
       kinds TEXT NOT NULL DEFAULT '', user_id INTEGER UNIQUE REFERENCES users(id), active INTEGER NOT NULL DEFAULT 1, note TEXT, created_at INTEGER NOT NULL);

@@ -135,7 +135,7 @@ const NAV = PANEL ? [
   ['السوق والتمويل', [['#/auctions', 'العروض والاعتماد', 'gavel'], ['#/livestock', 'المواشي', 'sheep'], ['#/opps', 'فرص الحصص', 'shares'], ['#/farm', 'تمويل الموسم', 'leaf'], ['#/credit', 'الشراء بالأجل', 'slip'], ['#/feed', 'مراكز العلف والحبوب', 'feed'], ['#/requests', 'طلبات الشراء', 'slip'], ['#/prices', 'نشرة الأسعار', 'chart']]],
   ['النماذج', [['#/notary', 'توثيق العقود لدى الكاتب بالعدل', 'slip'], ['#/print/vet', 'نموذج الشهادة البيطرية', 'slip'], ['#/verify', 'التحقق من شهادة أو عقد', 'shield']]],
 ] : [
-  ['السوق', [['#/', 'الرئيسية', 'home'], ['#/auctions', 'السوق والمزادات', 'gavel'], ['#/livestock', 'المواشي', 'sheep'], ['#/oil', 'زيت الزيتون', 'oil'], ['#/opps', 'فرص الحصص', 'shares'], ['#/mine', 'حصصي', 'slip'], ['#/record', 'سجل الأداء', 'chart'], ['#/requests', 'طلبات الشراء', 'slip'], ['#/urgent', 'بيع مستعجل', 'truck'], ['#/book', 'احجز بيعك', 'board'], ['#/feed', 'مراكز العلف والحبوب', 'feed'], ['#/feed/mix', 'حاسبة خلطة العلف', 'feed'], ['#/credit', 'الشراء بالأجل', 'slip'], ['#/farm', 'تمويل الموسم', 'leaf'], ['#/prices', 'نشرة الأسعار', 'chart']]],
+  ['السوق', [['#/', 'الرئيسية', 'home'], ['#/auctions', 'السوق والمزادات', 'gavel'], ['#/livestock', 'المواشي', 'sheep'], ['#/oil', 'زيت الزيتون', 'oil'], ['#/opps', 'فرص الحصص', 'shares'], ['#/mine', 'حصصي', 'slip'], ['#/record', 'سجل الأداء', 'chart'], ['#/requests', 'طلبات الشراء', 'slip'], ['#/urgent', 'بيع مستعجل', 'truck'], ['#/book', 'احجز بيعك', 'board'], ['#/sacrifice', 'أضحيتك من البيزار', 'sheep'], ['#/feed', 'مراكز العلف والحبوب', 'feed'], ['#/feed/mix', 'حاسبة خلطة العلف', 'feed'], ['#/credit', 'الشراء بالأجل', 'slip'], ['#/farm', 'تمويل الموسم', 'leaf'], ['#/prices', 'نشرة الأسعار', 'chart']]],
   ['قريبًا', [['#/veg', 'سوق الخضار', 'leaf'], ['#/fruits', 'سوق الفواكه والثمار', 'fruit'], ['#/export', 'التصدير', 'ship']]],
   ['عن التطبيق', [['#/scenario', 'كيف يعمل التطبيق', 'route']]],
 ];
@@ -724,6 +724,75 @@ V.livestockNew = async () => {
     <p class="full small muted">${feeNote(fee)} <a href="#/fees">جدول الرسوم كاملًا</a>. في البيع بالكيلو يلزم متوسط وزن الرأس، ويسجل موظف المستودع الوزن القائم عند التسليم فيُحسب الإجمالي. الصور تُضاف في المرحلة التالية.</p>
     <div class="full"><button class="btn">أرسل للاعتماد</button></div>
   </form>`;
+};
+
+// ───────── أدوات الأقسام الجديدة: المرفقات، والتواريخ ─────────
+const dateMs = (v) => (v ? Date.parse(`${v}T12:00:00`) : null);
+const dateIn = (ms) => (ms ? new Date(ms).toISOString().slice(0, 10) : '');
+const dOnly = (ms) => (ms ? new Date(ms).toLocaleDateString('ar', { numberingSystem: 'latn', day: 'numeric', month: 'long', year: 'numeric' }) : '—');
+const xGallery = (files, del) => (files?.length ? `<div class="gallery" style="margin-top:8px">${files.map((m) => `<figure>${m.kind === 'video' ? `<video controls preload="metadata" playsinline src="${m.url}"></video>` : m.kind === 'pdf' ? `<a class="btn sm ghost" href="${m.url}" target="_blank" rel="noopener">ملف PDF</a>` : `<a href="${m.url}" target="_blank" rel="noopener"><img loading="lazy" src="${m.url}" alt="مرفق"></a>`}${m.note ? `<span class="small muted">${esc(m.note)}</span>` : ''}${del && (S.me?.id === m.by_id || can('admin')) ? `<button type="button" class="btn sm ghost" data-act="xDel" data-id="${m.id}">احذف</button>` : ''}</figure>`).join('')}</div>` : '');
+const xUpForm = (type, id, label = 'ارفع صورًا أو فيديو') => `<form data-form="xUp" data-type="${type}" data-id="${id}" class="row" style="margin-top:8px"><input name="files" type="file" accept="image/jpeg,image/png,image/webp,video/mp4,video/quicktime,video/webm,application/pdf" multiple required aria-label="${label}" style="flex:1;min-width:180px"><input name="note" maxlength="200" placeholder="وصف قصير (اختياري)" style="flex:1;min-width:140px"><button class="btn sm">${label}</button></form>`;
+const isOps = () => can('admin', 'ops'), isWh = () => can('admin', 'ops', 'warehouse');
+
+// ───────── ١) أضحيتك من البيزار ─────────
+const SAC_ST = { booked: 'info', paid: 'ok', slaughtered: 'ok', distributed: 'ok', cancelled: 'bad' };
+const sacProgForm = (r, p = {}) => `<form data-form="sacProg" data-id="${p.id ?? ''}" class="f" style="margin-top:8px">
+  <label>النوع<select name="kind">${opts(r.kinds, p.kind ?? 'udhiya')}</select></label><label>العنوان<input name="title" required maxlength="80" value="${esc(p.title ?? '')}" placeholder="أضاحي عيد الأضحى"></label>
+  <label>العملة<select name="currency">${['USD', 'SYP'].map((c) => `<option ${c === p.currency ? 'selected' : ''}>${c}</option>`).join('')}</select></label>
+  <label>آخر موعد للحجز<input name="booking_until" type="date" required value="${dateIn(p.booking_until)}"></label>
+  <label>موعد العيد (للأضحية)<input name="event_date" type="date" value="${dateIn(p.event_date)}"></label>
+  <label>عدد الأقساط الشهرية<input name="installments" type="number" min="1" max="12" value="${p.installments ?? 1}" required></label>
+  <label class="row" style="margin:0;gap:6px"><input type="checkbox" name="active" ${p.active === 0 ? '' : 'checked'} style="width:20px;height:20px"> مفتوح للحجز</label>
+  <label class="full">ملاحظة للحاجزين<input name="note" maxlength="300" value="${esc(p.note ?? '')}"></label>
+  <div class="full row"><button class="btn sm">${p.id ? 'احفظ' : 'أضف البرنامج'}</button>${p.id && can('admin') ? `<button type="button" class="btn sm danger" data-act="sacProgDel" data-id="${p.id}">احذف البرنامج</button>` : ''}</div></form>`;
+const sacOptForm = (pid, o = {}) => `<form data-form="sacOpt" data-id="${o.id ?? ''}" data-pid="${pid}" class="row" style="margin-top:6px">
+  <input name="label" required maxlength="120" value="${esc(o.label ?? '')}" placeholder="خروف عواس فوق 45 كغ" style="flex:2;min-width:180px">
+  <input name="price" type="number" min="0.01" step="0.01" required value="${o.price ? o.price / 100 : ''}" placeholder="السعر" style="width:100px">
+  <input name="stock" type="number" min="0" step="1" value="${o.stock ?? ''}" placeholder="العدد (فارغ: بلا حد)" style="width:130px">
+  <label class="row small" style="margin:0;gap:4px"><input type="checkbox" name="active" ${o.active === 0 ? '' : 'checked'}> متاح</label>
+  <button class="btn sm ghost">${o.id ? 'احفظ' : 'أضف خيارًا'}</button>${o.id && can('admin') ? `<button type="button" class="btn sm danger" data-act="sacOptDel" data-id="${o.id}">احذف</button>` : ''}</form>`;
+const sacOrderCard = (o, r) => { const own = S.me?.id === o.user_id, wh = isWh(), open = ['booked', 'paid'].includes(o.status);
+  return `<div class="card"><div class="row between"><b>${esc(o.program.kind_label)} رقم ${o.id}: ${esc(o.option.label)} × ${o.qty}</b><span class="tag ${SAC_ST[o.status]}">${esc(o.status_label)}</span></div>
+  <div class="small">عن: <b>${esc(o.niyyah)}</b>، ${esc(o.dist_label)}${o.recipient ? `، يستلم ${esc(o.recipient)} <bdi dir="ltr">${esc(o.recipient_phone || '')}</bdi>` : ''}، ${esc([o.village, o.governorate].filter(Boolean).join('، '))}</div>
+  <div class="small muted">${wh && !own ? `الحاجز: ${esc(o.buyer)}، ` : ''}${o.program.event_date ? `العيد ${dOnly(o.program.event_date)}` : o.wanted_date ? `الموعد ${dOnly(o.wanted_date)}` : ''}${o.tag_no ? `، رقم الأذن <b>${esc(o.tag_no)}</b>` : ''}</div>
+  <div class="tk"><span>المدفوع</span><b>${money(o.paid, o.currency)} من ${money(o.total, o.currency)}</b></div>
+  ${o.status === 'booked' && o.next_due ? `<div class="tk"><span>القسط التالي ${o.next_due.due <= Date.now() ? '<span class="tag warn">مستحق</span>' : dOnly(o.next_due.due)}</span><b>${money(o.next_due.amount, o.currency)}</b></div>` : ''}
+  ${own && o.status === 'booked' ? `<div class="row" style="margin-top:6px"><button type="button" class="btn sm" data-act="sacPay" data-id="${o.id}">ادفع القسط</button><button type="button" class="btn sm ghost" data-act="sacPayAll" data-id="${o.id}">ادفع الباقي كله</button></div>` : ''}
+  ${o.updates.length ? `<h3 style="margin:10px 0 4px">التحديثات</h3>${o.updates.map((u) => `<div class="small" style="border-top:1px solid var(--line);padding-top:6px;margin-top:6px"><b>${dOnly(u.at)}</b>${u.weight_g ? `، الوزن <b class="num">${u.weight_g / 1000}</b> كغ` : ''}${u.note ? `، ${esc(u.note)}` : ''}${xGallery(u.files, wh)}${wh && open ? xUpForm('sac_update', u.id, 'أرفق بالتحديث') : ''}</div>`).join('')}` : ''}
+  ${o.files.length ? `<h3 style="margin:10px 0 4px">الذبح والتوزيع</h3>${xGallery(o.files, wh)}` : ''}${o.distribution_note ? `<p class="small">${esc(o.distribution_note)}</p>` : ''}
+  ${o.cancel_reason ? `<p class="small muted">${esc(o.cancel_reason)}، رُدّ ${money(o.refunded, o.currency)}</p>` : ''}
+  ${own && open && !o.tag_no ? `<button type="button" class="btn sm ghost" style="margin-top:6px" data-act="sacCancel" data-id="${o.id}">ألغِ الحجز واسترد المدفوع</button>` : ''}
+  ${wh ? `<details style="margin-top:8px"><summary class="small"><b>إدارة الحجز</b></summary>
+    ${open ? `<form data-form="sacTag" data-id="${o.id}" class="row" style="margin-top:6px"><input name="tag" maxlength="40" value="${esc(o.tag_no ?? '')}" placeholder="رقم أذن الحيوان" style="width:180px"><button class="btn sm ghost">احفظ الرقم</button></form>
+    <form data-form="sacUpd" data-id="${o.id}" class="row" style="margin-top:6px"><input name="weight" type="number" step="0.1" min="0" placeholder="الوزن كغ" style="width:110px"><input name="note" maxlength="300" placeholder="ملاحظة التحديث الشهري" style="flex:1;min-width:160px"><button class="btn sm ghost">أضف تحديثًا</button></form>` : ''}
+    ${o.status === 'paid' ? `<button type="button" class="btn sm" style="margin-top:6px" data-act="sacSlaughter" data-id="${o.id}">سجّل الذبح</button>` : ''}
+    ${o.status === 'slaughtered' ? `${xUpForm('sac_order', o.id, 'ارفع فيديو الذبح والتوزيع')}<form data-form="sacDist" data-id="${o.id}" class="row" style="margin-top:6px"><input name="note" maxlength="300" placeholder="ملاحظة التوزيع: لمن وكيف" style="flex:1"><button class="btn sm">سجّل التوزيع</button></form>` : ''}
+    ${isOps() ? `<form data-form="sacEdit" data-id="${o.id}" class="f" style="margin-top:8px"><label>عن<input name="niyyah" value="${esc(o.niyyah)}"></label><label>التوزيع<select name="distribution">${opts(r.dist, o.distribution)}</select></label>
+      <label>المستلم<input name="recipient" value="${esc(o.recipient ?? '')}"></label><label>جواله<input name="recipient_phone" value="${esc(o.recipient_phone ?? '')}" dir="ltr"></label>
+      <label>المحافظة<select name="governorate">${govOpts(r.governorates, o.governorate)}</select></label><label>القرية<input name="village" value="${esc(o.village ?? '')}"></label>
+      <div class="full row"><button class="btn sm ghost">احفظ البيانات</button>
+      ${open ? `<button type="button" class="btn sm danger" data-act="sacCancelStaff" data-id="${o.id}" data-paid="${o.paid}">ألغِ ${can('admin') ? 'وحدد الرد' : 'مع رد كامل'}</button>` : ''}
+      ${can('admin') && ['cancelled', 'distributed'].includes(o.status) ? `<button type="button" class="btn sm danger" data-act="sacDel" data-id="${o.id}">احذف نهائيًا</button>` : ''}</div></form>` : ''}</details>` : ''}</div>`; };
+V.sacrifice = async () => {
+  const r = await api('GET', '/api/sacrifice'), wh = S.me && isWh();
+  return `<div><h1>أضحيتك من البيزار</h1><p class="lead">احجز أضحيتك أو عقيقتك أو نذرك من أي مكان، وادفع على أقساط شهرية من محفظتك. يُسمَّن الحيوان في المركز ويصلك وزنه وصوره كل شهر، ثم يُذبح في موعده ويُوزَّع على أهلك أو على المحتاجين في قريتك، مع فيديو الذبح والتوزيع. المال محجوز لدى البيزار حتى التوزيع.</p></div>
+  ${r.programs.length ? r.programs.map((p) => `<div class="card"><div class="row between"><h2 style="margin:0">${esc(p.title)}</h2><span class="tag">${esc(p.kind_label)}</span></div>
+    <p class="small muted">${p.event_date ? `العيد ${dOnly(p.event_date)}، ` : ''}الحجز حتى ${dOnly(p.booking_until)}، ${p.installments > 1 ? `حتى ${p.installments} أقساط شهرية` : 'دفعة واحدة'}${p.active ? '' : ' <span class="tag">مغلق</span>'}${wh ? `، ${p.orders_count} حجز` : ''}</p>${p.note ? `<p class="small">${esc(p.note)}</p>` : ''}
+    ${p.options.length ? `<div class="scroll"><table><tr><th>الخيار</th><th>السعر</th><th>المتاح</th></tr>${p.options.map((o) => `<tr><td>${esc(o.label)}${o.active ? '' : ' <span class="tag">موقوف</span>'}</td><td>${money(o.price, p.currency)}</td><td>${o.left == null ? '—' : `<span class="num">${o.left}</span>`}</td></tr>`).join('')}</table></div>` : '<p class="small muted">لم تُضف الخيارات والأسعار بعد.</p>'}
+    ${S.me && p.active && p.options.some((o) => o.active && o.left !== 0) ? `<details style="margin-top:8px"><summary><b>احجز الآن</b></summary><form data-form="sacBook" data-kind="${p.kind}" class="f" style="margin-top:8px">
+      <label>الخيار<select name="option_id">${p.options.filter((o) => o.active && o.left !== 0).map((o) => `<option value="${o.id}">${esc(o.label)}، ${money(o.price, p.currency)}</option>`).join('')}</select></label>
+      <label>العدد<input name="qty" type="number" min="1" max="50" value="1" required></label>
+      <label>تُذبح عن (الاسم)<input name="niyyah" required maxlength="120" placeholder="عني وعن أهل بيتي"></label>
+      <label>لمن تُوزَّع<select name="distribution">${opts(r.dist, 'family')}</select></label>
+      <label>اسم من يستلم من أهلك<input name="recipient" maxlength="80"></label><label>جواله<input name="recipient_phone" maxlength="30" dir="ltr"></label>
+      <label>المحافظة<select name="governorate">${govOpts(r.governorates)}</select></label><label>القرية أو الحي<input name="village" required maxlength="80"></label>
+      ${p.kind === 'udhiya' ? '' : '<label>موعد الذبح<input name="wanted_date" type="date" required></label>'}
+      <p class="full small muted">يُدفع القسط الأول الآن من محفظتك، والباقي شهريًا ويصلك تذكير بكل قسط. تستطيع الإلغاء واسترداد كل ما دفعت ما دام الحيوان لم يُختر بعد.</p>
+      <div class="full"><button class="btn">احجز وادفع القسط الأول</button></div></form></details>` : !S.me ? '<p class="small"><a href="#/login">سجّل الدخول لتحجز</a></p>' : ''}
+    ${isOps() ? `<details style="margin-top:8px"><summary class="small"><b>إدارة البرنامج والخيارات</b></summary>${sacProgForm(r, p)}${p.options.map((o) => sacOptForm(p.id, o)).join('')}${sacOptForm(p.id)}</details>` : ''}</div>`).join('')
+  : '<div class="card empty">لا برامج مفتوحة الآن. تُعلن البرامج قبل المواسم بأشهر.</div>'}
+  ${isOps() ? `<details class="card"><summary><b>برنامج جديد</b> (أضحية، عقيقة، نذر)</summary>${sacProgForm(r)}</details>` : ''}
+  ${S.me ? `<h2>${wh ? 'كل الحجوزات' : 'حجوزاتي'}</h2>${r.orders.length ? r.orders.map((o) => sacOrderCard(o, r)).join('') : '<div class="card empty">لا حجوزات بعد.</div>'}` : ''}`;
 };
 
 // ───────── «احجز بيعك» ─────────
@@ -2649,6 +2718,7 @@ async function route() {
   else if (h === '/prices') view = V.prices();
   else if (h === '/fees') view = V.fees();
   else if (h === '/book') view = V.book();
+  else if (h === '/sacrifice') view = V.sacrifice();
   else if (h === '/support') view = V.support();
   else if (h === '/veg' || h === '/fruits' || h === '/export') view = V.soon(h.slice(1));
   else if (h === '/account') view = V.account();
@@ -2785,6 +2855,14 @@ const FORMS = {
   mediaReview: (f) => run(() => api('POST', '/api/media/review', { on: f.on.checked }), 'حُفظ.'),
   homeSearch: (f) => { S.mktQ = f.q.value.trim(); S.mkt = 'all'; S.mktCat = 'all'; location.hash = '#/auctions'; },
   profile: (f) => run(async () => { await api('POST', '/api/me/profile', { name: f.name.value, account_type: f.account_type?.value }); await api('POST', '/api/me/location', { governorate: f.governorate.value || null, village_id: f.village_id.value ? +f.village_id.value : null }); S.users = await api('GET', '/api/demo-users'); }, 'حُفظت بياناتك.', () => (location.hash = '#/account')),
+  xUp: (f) => { const files = [...f.files.files], btn = $('button', f); btn.disabled = true; return run(async () => { let i = 0; for (const file of files) { btn.textContent = `يرفع ${++i} من ${files.length}`; let r; try { r = await fetch(`/api/xfiles/${f.dataset.type}/${f.dataset.id}?note=${encodeURIComponent(f.note.value || '')}`, { method: 'POST', headers: { 'Content-Type': file.type || 'application/octet-stream' }, body: file }); } catch { throw new Error('انقطع الاتصال أثناء الرفع. أعد المحاولة.'); } const j = await r.json(); if (!j.ok) throw new Error(`${file.name}: ${j.message}`); } }, 'رُفعت الملفات.').finally(() => { btn.disabled = false; }); },
+  sacProg: (f) => run(() => api('POST', `/api/sacrifice/programs${f.dataset.id ? `/${f.dataset.id}` : ''}`, { kind: f.kind.value, title: f.title.value, currency: f.currency.value, booking_until: dateMs(f.booking_until.value), event_date: dateMs(f.event_date.value), installments: +f.installments.value, active: f.active.checked, note: f.note.value }), 'حُفظ البرنامج.'),
+  sacOpt: (f) => run(() => api('POST', `/api/sacrifice/options${f.dataset.id ? `/${f.dataset.id}` : ''}`, { program_id: +f.dataset.pid, label: f.label.value, price: toMinor(f.price.value), stock: f.stock.value === '' ? null : +f.stock.value, active: f.active.checked }), 'حُفظ الخيار.'),
+  sacBook: (f) => run(() => api('POST', '/api/sacrifice/book', { option_id: +f.option_id.value, qty: +f.qty.value, niyyah: f.niyyah.value, distribution: f.distribution.value, recipient: f.recipient.value, recipient_phone: f.recipient_phone.value, governorate: f.governorate.value || null, village: f.village.value, wanted_date: f.wanted_date ? dateMs(f.wanted_date.value) : null }), 'حُجزت ودُفع القسط الأول.'),
+  sacTag: (f) => run(() => api('POST', `/api/sacrifice/orders/${f.dataset.id}/tag`, { tag: f.tag.value }), 'حُفظ رقم الحيوان.'),
+  sacUpd: (f) => run(() => api('POST', `/api/sacrifice/orders/${f.dataset.id}/update`, { weight_kg: f.weight.value, note: f.note.value }), 'أُضيف التحديث. أرفق به الفيديو أو الصور.'),
+  sacDist: (f) => run(() => api('POST', `/api/sacrifice/orders/${f.dataset.id}/distributed`, { note: f.note.value }), 'سُجّل التوزيع، وأُبلغ صاحبها.'),
+  sacEdit: (f) => run(() => api('POST', `/api/sacrifice/orders/${f.dataset.id}/edit`, { niyyah: f.niyyah.value, distribution: f.distribution.value, recipient: f.recipient.value, recipient_phone: f.recipient_phone.value, governorate: f.governorate.value, village: f.village.value }), 'حُفظ.'),
   bookNew: (f) => run(() => api('POST', '/api/bookings', { ...bookBody(f), seller_name: f.seller_name.value, phone: f.phone.value, ...(f.dataset.staff && f.seller_id.value ? { seller_id: +f.seller_id.value } : {}) }), 'أُرسل الحجز. سيتصل بك فريق البيزار.', () => route()),
   bookEdit: (f) => run(() => api('POST', `/api/bookings/${f.dataset.id}`, { ...bookBody(f), seller_name: f.seller_name.value, phone: f.phone.value, seller_id: f.seller_id.value ? +f.seller_id.value : null,
     status: f.status.value, assessor_id: f.assessor_id.value ? +f.assessor_id.value : null, sale_date: f.sale_date.value, cancel_reason: f.cancel_reason.value, staff_note: f.staff_note.value }), 'حُفظ الحجز.', () => route()),
@@ -2956,6 +3034,15 @@ const ACTS = {
   rqAccept: (v) => { const [rid, oid] = v.split(':'); return run(() => api('POST', `/api/requests/${rid}/accept`, { offer_id: +oid }), 'قُبل العرض وأُنشئ أمر التسليم. سدِّد من «حصصي».'); },
   mediaDel: (id) => run(() => api('POST', `/api/media/${id}/delete`), 'حُذف الملف.'),
   urgF: (id) => { S.urgF = +id; route(); },
+  xDel: (id) => confirm('حذف المرفق؟') && run(() => api('POST', `/api/xfiles/${id}/delete`), 'حُذف المرفق.'),
+  sacPay: (id) => run(() => api('POST', `/api/sacrifice/orders/${id}/pay`, {}), 'دُفع القسط.'),
+  sacPayAll: (id) => confirm('تدفع الباقي كله الآن من محفظتك؟') && run(() => api('POST', `/api/sacrifice/orders/${id}/pay`, { all: true }), 'دُفع الباقي كله.'),
+  sacCancel: (id) => confirm('تلغي الحجز ويُرد إليك كل ما دفعت؟') && run(() => api('POST', `/api/sacrifice/orders/${id}/cancel`, {}), 'أُلغي الحجز ورُدّ المبلغ.'),
+  sacCancelStaff: (id, b) => { const reason = prompt('سبب الإلغاء'); if (reason === null) return; let refund; if (can('admin')) { const v = prompt(`مبلغ الرد (المدفوع ${+b.dataset.paid / 100})`, String(+b.dataset.paid / 100)); if (v === null) return; refund = toMinor(v); } return run(() => api('POST', `/api/sacrifice/orders/${id}/cancel`, { reason, ...(refund !== undefined ? { refund } : {}) }), 'أُلغي الحجز.'); },
+  sacSlaughter: (id) => confirm('تسجّل الذبح الآن؟') && run(() => api('POST', `/api/sacrifice/orders/${id}/slaughtered`), 'سُجّل الذبح. ارفع الفيديو ثم سجّل التوزيع.'),
+  sacDel: (id) => confirm('حذف الحجز نهائيًا من السجل؟') && run(() => api('POST', `/api/sacrifice/orders/${id}/delete`), 'حُذف.'),
+  sacProgDel: (id) => confirm('حذف البرنامج؟ إن كان فيه حجوزات سابقة يُغلق ويُحفظ.') && run(() => api('POST', `/api/sacrifice/programs/${id}/delete`), 'تم.'),
+  sacOptDel: (id) => confirm('حذف الخيار؟') && run(() => api('POST', `/api/sacrifice/options/${id}/delete`), 'حُذف الخيار.'),
   bookCancel: (id) => confirm('تلغي هذا الحجز؟') && run(() => api('POST', `/api/bookings/${id}/cancel`), 'أُلغي الحجز.', () => route()),
   bookDel: (id) => confirm('حذف الحجز نهائيًا؟ العرض الذي نشأ منه، إن وُجد، يبقى.') && run(() => api('POST', `/api/bookings/${id}/delete`), 'حُذف الحجز.', () => route()),
   asDel: (id) => confirm('حذف المقيّم نهائيًا؟ حجوزاته التي لم تُقيَّم تعود إلى «تم الاتصال».') && run(() => api('POST', `/api/assessors/${id}/delete`), 'حُذف المقيّم.', () => route()),

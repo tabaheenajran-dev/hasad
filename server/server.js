@@ -16,6 +16,8 @@ import * as FAT from './fatten.js';
 import { feedMix } from './feedmix.js';
 import * as SL from './salam.js';
 import * as BK from './bookings.js';
+import * as SAC from './sacrifice.js';
+import { xfileSlot, addXFile, listXFiles, xfileForServe, removeXFile } from './xfiles.js';
 import * as CR from './credit.js';
 import { OPPX_SCHEMA, listExtras, pageExtras, addStrategy, removeStrategy } from './oppx.js';
 import { CERT_SCHEMA, shareCertificate, verifyCertificate, assetDocument } from './certs.js';
@@ -58,6 +60,7 @@ export function createApp(db, { clock = () => Date.now(), uploads = process.env.
     d.accrueStorage(db, now);
     d.runInvestPlans(db, now);  // الاستثمار الشهري التلقائي في يومه
     d.releaseDue(db, now);
+    SAC.remindDue(db, now); // تذكير أقساط الأضاحي
     CR.runCredit(db, now);       // الأجل الذي حلّ موعده: يوقف الشراء بالأجل ويُبلَّغ الكفيل، بلا غرامة      // ثمن ما سُلِّم ومرّت مهلة اعتراضه يُحوَّل للبائع
   }
   const isStaff = (u) => !!u && ['admin', 'ops', 'warehouse', 'accountant'].includes(u.role);
@@ -366,6 +369,26 @@ export function createApp(db, { clock = () => Date.now(), uploads = process.env.
     ['POST', /^\/api\/admin\/fees$/, ({ user, b, now }) => d.setFeeSchedule(db, user, b, now)],
     ['POST', /^\/api\/auctions\/(\d+)\/feature$/, ({ user, m, now }) => d.featureAuction(db, user, +m[1], now)],
     ['POST', /^\/api\/auctions\/(\d+)\/flags$/, ({ user, m, b, now }) => d.setAuctionFlags(db, user, +m[1], { stud: b.stud, yard: b.yard, featured: b.featured }, now)],
+    ['GET', /^\/api\/xfiles\/([a-z_]+)\/(\d+)$/, ({ user, m }) => listXFiles(db, user, m[1], +m[2])],
+    ['POST', /^\/api\/xfiles\/(\d+)\/delete$/, ({ user, m, now }) => { const r = removeXFile(db, user, +m[1], now); try { unlinkSync(path.join(uploads, r.file)); } catch {} return { ok: true }; }],
+    // ١) الأضاحي والعقيقة والنذور
+    ['GET', /^\/api\/sacrifice$/, ({ user, now }) => ({ programs: SAC.listPrograms(db, user, now), orders: user ? SAC.listOrders(db, user) : [], kinds: SAC.KINDS, dist: SAC.DIST, governorates: d.GOVERNORATES })],
+    ['POST', /^\/api\/sacrifice\/programs$/, ({ user, b, now }) => SAC.saveProgram(db, user, null, b, now)],
+    ['POST', /^\/api\/sacrifice\/programs\/(\d+)$/, ({ user, m, b, now }) => SAC.saveProgram(db, user, +m[1], b, now)],
+    ['POST', /^\/api\/sacrifice\/programs\/(\d+)\/delete$/, ({ user, m, now }) => SAC.deleteProgram(db, user, +m[1], now)],
+    ['POST', /^\/api\/sacrifice\/options$/, ({ user, b, now }) => SAC.saveOption(db, user, null, b, now)],
+    ['POST', /^\/api\/sacrifice\/options\/(\d+)$/, ({ user, m, b, now }) => SAC.saveOption(db, user, +m[1], b, now)],
+    ['POST', /^\/api\/sacrifice\/options\/(\d+)\/delete$/, ({ user, m, now }) => SAC.deleteOption(db, user, +m[1], now)],
+    ['POST', /^\/api\/sacrifice\/book$/, ({ user, b, now }) => SAC.book(db, user, b, now)],
+    ['GET', /^\/api\/sacrifice\/orders\/(\d+)$/, ({ user, m }) => SAC.getOrder(db, user, +m[1])],
+    ['POST', /^\/api\/sacrifice\/orders\/(\d+)\/pay$/, ({ user, m, b, now }) => SAC.pay(db, user, +m[1], b, now)],
+    ['POST', /^\/api\/sacrifice\/orders\/(\d+)\/cancel$/, ({ user, m, b, now }) => SAC.cancel(db, user, +m[1], b, now)],
+    ['POST', /^\/api\/sacrifice\/orders\/(\d+)\/tag$/, ({ user, m, b, now }) => SAC.setTag(db, user, +m[1], b.tag, now)],
+    ['POST', /^\/api\/sacrifice\/orders\/(\d+)\/update$/, ({ user, m, b, now }) => SAC.addUpdate(db, user, +m[1], b, now)],
+    ['POST', /^\/api\/sacrifice\/orders\/(\d+)\/slaughtered$/, ({ user, m, now }) => SAC.markSlaughtered(db, user, +m[1], now)],
+    ['POST', /^\/api\/sacrifice\/orders\/(\d+)\/distributed$/, ({ user, m, b, now }) => SAC.markDistributed(db, user, +m[1], b.note, now)],
+    ['POST', /^\/api\/sacrifice\/orders\/(\d+)\/edit$/, ({ user, m, b, now }) => SAC.editOrder(db, user, +m[1], b, now)],
+    ['POST', /^\/api\/sacrifice\/orders\/(\d+)\/delete$/, ({ user, m, now }) => SAC.deleteOrder(db, user, +m[1], now)],
     ['GET', /^\/api\/bookings$/, ({ user }) => BK.listBookings(db, user)],
     ['POST', /^\/api\/bookings$/, ({ user, b, now }) => BK.createBooking(db, user, b, now)],
     ['GET', /^\/api\/bookings\/(\d+)$/, ({ user, m }) => BK.getBooking(db, user, +m[1])],
@@ -493,6 +516,19 @@ export function createApp(db, { clock = () => Date.now(), uploads = process.env.
         return res.end(audio);
       }
       if (req.method === 'GET' && url.pathname.startsWith('/proof/')) return serveProof(req, res, url.pathname.slice(7));
+      if (req.method === 'GET' && url.pathname.startsWith('/xf/')) { // مرفقات الأقسام الجديدة، لمن يحق له رؤيتها
+        const name = url.pathname.slice(4), x = /^[a-f0-9-]{36}\.(jpg|png|webp|mp4|mov|webm|pdf)$/.test(name) ? xfileForServe(db, currentUser(req), name) : null, full = x && path.join(uploads, x.file);
+        if (!x || !existsSync(full)) { res.writeHead(404); return res.end('غير موجود'); }
+        const total = statSync(full).size, h = { 'Content-Type': x.mime, 'X-Content-Type-Options': 'nosniff', 'Content-Disposition': 'inline', 'Accept-Ranges': 'bytes', 'Cache-Control': 'private, max-age=3600' };
+        const r = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
+        if (r && (r[1] || r[2])) {
+          const start = r[1] ? +r[1] : Math.max(0, total - +r[2]), end = r[1] && r[2] ? Math.min(+r[2], total - 1) : total - 1;
+          if (start > end || start >= total) { res.writeHead(416, { 'Content-Range': `bytes */${total}` }); return res.end(); }
+          res.writeHead(206, { ...h, 'Content-Range': `bytes ${start}-${end}/${total}`, 'Content-Length': end - start + 1 });
+          return createReadStream(full, { start, end }).pipe(res);
+        }
+        res.writeHead(200, { ...h, 'Content-Length': total }); return createReadStream(full).pipe(res);
+      }
       if (req.method === 'GET' && url.pathname.startsWith('/ofile/')) {
         const name = url.pathname.slice(7), f = /^[a-f0-9-]{36}\.(jpg|png|webp|mp4|mov|webm|pdf)$/.test(name) ? d.orderFileAccess(db, currentUser(req), name) : null;
         if (!f || !existsSync(path.join(uploads, f.file))) { res.writeHead(404); return res.end('غير موجود'); }
@@ -528,6 +564,13 @@ export function createApp(db, { clock = () => Date.now(), uploads = process.env.
       const pu = req.method === 'POST' && /^\/api\/proofs\/(\d+)\/file$/.exec(url.pathname);
       if (pu) {
         const data = await uploadProof(req, +pu[1], currentUser(req), now);
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+        return res.end(JSON.stringify({ ok: true, now, data }));
+      }
+      const xu = req.method === 'POST' && /^\/api\/xfiles\/([a-z_]+)\/(\d+)$/.exec(url.pathname);
+      if (xu) {
+        const user = currentUser(req), slot = xfileSlot(db, user, xu[1], +xu[2], req.headers['content-type']);
+        const data = await receiveFile(req, slot, proofMagicOk, (saved) => addXFile(db, user, xu[1], +xu[2], { kind: slot.kind, ...saved }, url.searchParams.get('note'), now));
         res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
         return res.end(JSON.stringify({ ok: true, now, data }));
       }
