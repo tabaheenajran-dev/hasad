@@ -729,7 +729,7 @@ export function insertAuction(db, sellerId, d, status, now) {
   need(d.duration_ms <= (mode === 'fixed' ? 30 : 14) * 24 * 3600 * 1000, 'INVALID', 'مدة العرض طويلة');
   need(d.title && d.category && d.currency && d.unit, 'INVALID', 'بيانات السلعة ناقصة');
   need(['USD', 'SYP'].includes(d.currency), 'INVALID', 'العملة: دولار أو ليرة سورية');
-  need(['grain', 'feed', 'oil', 'livestock', 'sheep', 'meat', 'other'].includes(d.category), 'INVALID', 'اختر صنف السلعة.');
+  need(['grain', 'feed', 'oil', 'livestock', 'sheep', 'meat', 'other', 'byproduct'].includes(d.category), 'INVALID', 'اختر صنف السلعة.');
   const r = run(db, `INSERT INTO auctions (seller_id,asset_id,opportunity_id,relisted_from,mode,title,category,quantity_milli,unit,price_basis,
     bag_weight_kg,location,inspection_at,currency,start_price,reserve_price,min_increment,ends_at,status,created_at,species,breed,sex,age_months,avg_weight_kg,health_note,center_id,origin_village_id,oil_grade,oil_season,oil_acidity,oil_press,oil_age)
     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
@@ -787,7 +787,8 @@ export function createAuction(db, user, d, now) {
       need(one(db, "SELECT COUNT(*) n FROM auctions WHERE seller_id=? AND urgent=1 AND status IN ('pending','open')", user.id).n < 2, 'LIMIT', 'عندك عرضان مستعجلان قائمان. انتظر بيع أحدهما.');
       run(db, 'UPDATE auctions SET urgent=1 WHERE id=?', id);
     }
-    if (d.stud && d.category === 'livestock') run(db, 'UPDATE auctions SET stud=1 WHERE id=?', id); // مواشي تربية وسلالات: لها رسمها في جدول الرسوم
+    if (d.stud && d.category === 'livestock') run(db, 'UPDATE auctions SET stud=1 WHERE id=?', id);
+    if (d.category === 'byproduct') run(db, 'UPDATE auctions SET bp_kind=? WHERE id=?', ['wool', 'milk', 'cheese', 'manure', 'hides', 'other'].includes(d.bp_kind) ? d.bp_kind : 'other', id); // المنتجات الجانبية // مواشي تربية وسلالات: لها رسمها في جدول الرسوم
     audit(db, user, d.mode === 'fixed' ? 'listing.create' : 'auction.create', 'auction', id, null, now);
     return id;
   });

@@ -65,4 +65,11 @@ CREATE TABLE IF NOT EXISTS gd_deals (id INTEGER PRIMARY KEY, kind TEXT NOT NULL 
   status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','confirmed','failed','delivered','cancelled')), note TEXT, created_at INTEGER NOT NULL, closed_at INTEGER);
 CREATE TABLE IF NOT EXISTS gd_joins (id INTEGER PRIMARY KEY, deal_id INTEGER NOT NULL REFERENCES gd_deals(id), user_id INTEGER NOT NULL REFERENCES users(id), units INTEGER NOT NULL CHECK (units > 0),
   amount INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'held' CHECK (status IN ('held','refunded','settled')), created_at INTEGER NOT NULL);
+
+-- ١٢) تقويم المزارع وتنبيهات الطقس
+CREATE TABLE IF NOT EXISTS cal_entries (id INTEGER PRIMARY KEY, crop TEXT NOT NULL, governorate TEXT, month_from INTEGER NOT NULL CHECK (month_from BETWEEN 1 AND 12),
+  month_to INTEGER NOT NULL CHECK (month_to BETWEEN 1 AND 12), task TEXT NOT NULL, note TEXT, source TEXT, created_by INTEGER, created_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS cal_subs (user_id INTEGER PRIMARY KEY REFERENCES users(id), governorate TEXT NOT NULL, crops TEXT NOT NULL DEFAULT '[]', alerts INTEGER NOT NULL DEFAULT 1, updated_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS cal_weather (governorate TEXT PRIMARY KEY, data TEXT NOT NULL, fetched_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS cal_alerted (governorate TEXT NOT NULL, day TEXT NOT NULL, kind TEXT NOT NULL, PRIMARY KEY (governorate, day, kind));
 `;

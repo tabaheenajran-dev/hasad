@@ -59,7 +59,7 @@ const IC = {
   oil: '<path d="M12 3.5c3.2 4.2 6 7.6 6 11a6 6 0 0 1-12 0c0-3.4 2.8-6.8 6-11z"/><path d="M9.3 15.2a2.8 2.8 0 0 0 2.7 2.6"/>',
 };
 const ic = (n) => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${IC[n] || IC.other}</svg>`;
-const CAT = { grain: 'الحبوب', livestock: 'المواشي', sheep: 'الأغنام الحية', feed: 'الأعلاف', meat: 'الذبائح', oil: 'زيت الزيتون', other: 'أخرى' };
+const CAT = { grain: 'الحبوب', livestock: 'المواشي', sheep: 'الأغنام الحية', feed: 'الأعلاف', meat: 'الذبائح', oil: 'زيت الزيتون', byproduct: 'المنتجات الجانبية', other: 'أخرى' };
 const SHIP_UNIT = { grain: 'طن', feed: 'كيس', sheep: 'رأس', meat: 'ذبيحة' };
 const SHIP_DESC = { grain: 'طلب التاجر، دفعات المزارعين، الوزن والفحص.', feed: 'طلبات المربين، حد الشراء الجماعي، توزيع الحصص.', sheep: 'مطابقة القطيع، المعاينة، البيع بالرأس أو بالوزن.', meat: 'طلبات الجزارين، وزن الذبائح، جولة التسليم.' };
 const SHIP_ACT = { grain: 'تسجيل وزن وفحص', feed: 'تسجيل حصة مورد', sheep: 'تسجيل نتيجة المعاينة', meat: 'تسجيل تجهيز الذبائح' };
@@ -135,7 +135,7 @@ const NAV = PANEL ? [
   ['السوق والتمويل', [['#/auctions', 'العروض والاعتماد', 'gavel'], ['#/livestock', 'المواشي', 'sheep'], ['#/opps', 'فرص الحصص', 'shares'], ['#/farm', 'تمويل الموسم', 'leaf'], ['#/credit', 'الشراء بالأجل', 'slip'], ['#/feed', 'مراكز العلف والحبوب', 'feed'], ['#/requests', 'طلبات الشراء', 'slip'], ['#/prices', 'نشرة الأسعار', 'chart']]],
   ['النماذج', [['#/notary', 'توثيق العقود لدى الكاتب بالعدل', 'slip'], ['#/print/vet', 'نموذج الشهادة البيطرية', 'slip'], ['#/verify', 'التحقق من شهادة أو عقد', 'shield']]],
 ] : [
-  ['السوق', [['#/', 'الرئيسية', 'home'], ['#/auctions', 'السوق والمزادات', 'gavel'], ['#/livestock', 'المواشي', 'sheep'], ['#/oil', 'زيت الزيتون', 'oil'], ['#/opps', 'فرص الحصص', 'shares'], ['#/mine', 'حصصي', 'slip'], ['#/record', 'سجل الأداء', 'chart'], ['#/requests', 'طلبات الشراء', 'slip'], ['#/urgent', 'بيع مستعجل', 'truck'], ['#/book', 'احجز بيعك', 'board'], ['#/group', 'الشراء الجماعي والحملات', 'feed'], ['#/services', 'المعدات والعمالة والبيطري', 'truck'], ['#/herd', 'دفتر المربّي', 'slip'], ['#/warehouse', 'إيصال المستودع', 'feed'], ['#/sacrifice', 'أضحيتك من البيزار', 'sheep'], ['#/feed', 'مراكز العلف والحبوب', 'feed'], ['#/feed/mix', 'حاسبة خلطة العلف', 'feed'], ['#/credit', 'الشراء بالأجل', 'slip'], ['#/farm', 'تمويل الموسم', 'leaf'], ['#/prices', 'نشرة الأسعار', 'chart']]],
+  ['السوق', [['#/', 'الرئيسية', 'home'], ['#/auctions', 'السوق والمزادات', 'gavel'], ['#/livestock', 'المواشي', 'sheep'], ['#/oil', 'زيت الزيتون', 'oil'], ['#/opps', 'فرص الحصص', 'shares'], ['#/mine', 'حصصي', 'slip'], ['#/record', 'سجل الأداء', 'chart'], ['#/requests', 'طلبات الشراء', 'slip'], ['#/urgent', 'بيع مستعجل', 'truck'], ['#/book', 'احجز بيعك', 'board'], ['#/byproducts', 'المنتجات الجانبية', 'board'], ['#/live', 'مزاد مباشر', 'gavel'], ['#/calendar', 'تقويم المزارع', 'leaf'], ['#/group', 'الشراء الجماعي والحملات', 'feed'], ['#/services', 'المعدات والعمالة والبيطري', 'truck'], ['#/herd', 'دفتر المربّي', 'slip'], ['#/warehouse', 'إيصال المستودع', 'feed'], ['#/sacrifice', 'أضحيتك من البيزار', 'sheep'], ['#/feed', 'مراكز العلف والحبوب', 'feed'], ['#/feed/mix', 'حاسبة خلطة العلف', 'feed'], ['#/credit', 'الشراء بالأجل', 'slip'], ['#/farm', 'تمويل الموسم', 'leaf'], ['#/prices', 'نشرة الأسعار', 'chart']]],
   ['قريبًا', [['#/veg', 'سوق الخضار', 'leaf'], ['#/fruits', 'سوق الفواكه والثمار', 'fruit'], ['#/export', 'التصدير', 'ship']]],
   ['عن التطبيق', [['#/scenario', 'كيف يعمل التطبيق', 'route']]],
 ];
@@ -304,7 +304,7 @@ V.prices = async () => {
 
 // ───────── موقع المنصة: الصفحة التي يراها الزائر على الكمبيوتر ─────────
 // بلا القائمة الجانبية: رأس بأقسام المنصة، ثم النشرة الحية، ثم العروض المعتمدة، وخطوات البيع
-const SITE_CAT = { grain: 'حبوب', feed: 'أعلاف', livestock: 'مواشٍ', sheep: 'مواشٍ', meat: 'ذبائح', oil: 'زيت زيتون', other: 'أخرى' };
+const SITE_CAT = { grain: 'حبوب', feed: 'أعلاف', livestock: 'مواشٍ', sheep: 'مواشٍ', meat: 'ذبائح', oil: 'زيت زيتون', byproduct: 'منتجات جانبية', other: 'أخرى' };
 V.site = async () => {
   const [b, all] = await Promise.all([api('GET', '/api/bulletin'), api('GET', '/api/auctions')]); S.bul = b;
   const ms = b.markets.filter((m) => m.items.length), m = ms.find((x) => x.id === S.siteM) || ms[0];
@@ -966,6 +966,53 @@ V.group = async () => {
   ${R.can_organize ? `<details class="card"><summary><b>${R.staff ? 'أعلن شراءً جماعيًا أو حملة' : 'أعلن حملة تلقيح لقرية'}</b></summary>${gdForm(R)}</details>` : S.me ? '<p class="small muted">الأطباء البيطريون المعتمدون في «البيطري المتنقل» يستطيعون إعلان حملات تلقيح من هنا.</p>' : ''}`;
 };
 
+// ───────── ٧) المنتجات الجانبية ─────────
+const BP = { wool: 'صوف', milk: 'حليب', cheese: 'جبن ولبنة بلدية', manure: 'سماد عضوي (روث)', hides: 'جلود', other: 'أخرى' };
+V.byproducts = async () => {
+  const [list, dcs] = await Promise.all([api('GET', '/api/byproducts'), S.me ? api('GET', '/api/feed/centers').then((c) => c.filter((x) => !x.owner_id)) : []]);
+  const fee = S.me ? (await api('GET', '/api/market/commission')).bps : null;
+  return `<div><h1 class="title">سوق المنتجات الجانبية</h1><p class="lead">الصوف والحليب والجبن البلدي والسماد العضوي والجلود: منتجات تُرمى اليوم أو تُباع بلا سعر واضح. اعرضها بسعرك للكيلو أو اللتر، ويشتري منها من يحتاجها.</p></div>
+  ${list.length ? `<div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(260px,1fr))">${list.map((a) => `<a class="card" href="#/auctions/${a.id}"><div class="row between"><b>${esc(a.title)}</b><span class="tag">${BP[a.bp_kind] || 'أخرى'}</span></div>
+    <div class="small muted">${esc(a.location || '')}، ${esc(a.seller_name)}</div><div class="tk"><span>السعر لكل ${esc(a.unit)}</span><b class="big">${money(a.start_price, a.currency)}</b></div><div class="small">المتاح ${qty(a.remaining_milli, a.unit)}</div>${a.status !== 'open' ? `<span class="tag">${A_ST[a.status] || ''}</span>` : ''}</a>`).join('')}</div>` : '<div class="card empty">لا عروض بعد. كن أول من يعرض.</div>'}
+  ${S.me ? `<details class="card"><summary><b>اعرض منتجك</b></summary><form data-form="bpNew" class="f" style="margin-top:8px">
+    <label>المنتج<select name="bp_kind">${opts(BP, 'wool')}</select></label><label>العنوان<input name="title" required maxlength="80" placeholder="صوف عواس مجزوز هذا الموسم"></label>
+    <label>الكمية<input name="quantity" type="number" min="1" step="1" required></label><label>الوحدة<select name="unit"><option>كغ</option><option>لتر</option><option>طن</option><option>قطعة</option><option>نقلة</option></select></label>
+    <label>السعر لكل وحدة<input name="start_price" type="number" min="0.01" step="0.01" required></label><label>العملة<select name="currency"><option>USD</option><option>SYP</option></select></label>
+    <label>مدة العرض<select name="hours"><option value="72">٣ أيام</option><option value="168" selected>أسبوع</option><option value="336">أسبوعان</option></select></label>
+    <label>مركز التسليم<select name="center_id">${dcs.map((c) => `<option value="${c.id}">${esc(c.name)}</option>`).join('')}</select></label>
+    <label>مكان البضاعة للمعاينة<input name="location" required></label><label>موعد المعاينة<input name="inspection_at" required placeholder="يوميًا صباحًا"></label>
+    <p class="full small muted">${feeNote(fee)} يراجع مسؤول التشغيل العرض ثم يُنشر.</p><div class="full"><button class="btn">أرسل للاعتماد</button></div></form></details>` : '<p><a href="#/login">سجّل الدخول</a> لتعرض منتجك.</p>'}`;
+};
+// ───────── ١١) المزاد المباشر من سوق الغنم ─────────
+const liveFrame = (a) => (a.live_embed ? `<div style="position:relative;padding-top:56.25%;border-radius:12px;overflow:hidden;background:#000"><iframe src="${esc(a.live_embed)}" title="بث مباشر من السوق" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen style="position:absolute;inset:0;width:100%;height:100%;border:0"></iframe></div>` : a.live_url ? `<a class="btn sm" href="${esc(a.live_url)}" target="_blank" rel="noopener">افتح البث المباشر</a>` : '');
+V.live = async () => {
+  const list = await api('GET', '/api/live');
+  return `<div><h1 class="title">مزاد مباشر من سوق الغنم</h1><p class="lead">بث فيديو من «نقطة السوق»، والمزايدة من التطبيق لمن لا يستطيع الحضور. المزايدة نفسها في صفحة العرض، وبحماية البيزار المعتادة: المال محجوز حتى الاستلام.</p></div>
+  ${list.length ? list.map((a) => `<div class="card">${liveFrame(a)}<div class="row between" style="margin-top:10px"><b>${esc(a.title)}</b><span class="tag warn">مباشر</span></div><div class="small">${qty(a.quantity_milli, a.unit)}، ${esc(a.location || '')}، ينتهي ${countdown(a.ends_at)}</div><div class="tk"><span>أعلى عرض</span><b>${a.top_amount ? money(a.top_amount, a.currency) : 'لا عروض بعد'}</b></div><a class="btn" href="#/auctions/${a.id}">زايد الآن</a></div>`).join('') : '<div class="card empty">لا بث مباشر الآن. تُعلن المزادات المباشرة قبل يوم السوق.</div>'}
+  ${isOps() ? '<p class="small muted">لإضافة بث: افتح صفحة عرض المواشي، والصق رابط البث (يوتيوب أو فيسبوك أو غيرهما) في «البث المباشر».</p>' : ''}`;
+};
+// ───────── ١٢) تقويم المزارع ─────────
+const MONTHS = ['كانون الثاني', 'شباط', 'آذار', 'نيسان', 'أيار', 'حزيران', 'تموز', 'آب', 'أيلول', 'تشرين الأول', 'تشرين الثاني', 'كانون الأول'];
+V.calendar = async () => {
+  const c = await api('GET', `/api/calendar${S.calGov ? `?gov=${encodeURIComponent(S.calGov)}` : ''}`), w = c.weather?.daily, mine = c.sub ? JSON.parse(c.sub.crops) : [];
+  return `<div><h1 class="title">تقويم المزارع</h1><p class="lead">مواعيد الزراعة والسقاية والتسميد لمحاصيلك في منطقتك، وتنبيه بالصقيع والأمطار الغزيرة من توقعات الطقس المجانية (Open-Meteo).</p></div>
+  ${S.me ? `<form data-form="calSub" class="card f"><label>محافظتي<select name="governorate" required>${govOpts(c.governorates, c.sub?.governorate ?? c.governorate)}</select></label>
+    <fieldset class="full" style="border:0;padding:0;margin:0"><legend class="small"><b>محاصيلي</b></legend><div class="row">${Object.entries(c.crops_map).map(([k, v]) => `<label class="row small" style="margin:0;gap:4px"><input type="checkbox" name="crop" value="${k}" ${mine.includes(k) ? 'checked' : ''}> ${v}</label>`).join('')}</div></fieldset>
+    <label class="row" style="margin:0;gap:6px"><input type="checkbox" name="alerts" ${c.sub?.alerts === 0 ? '' : 'checked'} style="width:20px;height:20px"> أرسل لي تنبيهات الطقس</label><div class="full"><button class="btn sm">احفظ</button></div></form>`
+  : `<div class="row"><select data-change="calGov" style="width:auto" aria-label="المحافظة">${govOpts(c.governorates, c.governorate)}</select><a href="#/login" class="small">سجّل الدخول لتصلك التنبيهات</a></div>`}
+  ${c.alerts.length ? `<div class="card" style="border-color:#c9a227"><h2 style="margin-bottom:6px">تنبيهات الأيام القادمة</h2>${c.alerts.map((a) => `<div class="tk"><span>${esc(a.day)}</span><b>${esc(a.text)}</b></div>`).join('')}</div>` : ''}
+  ${w ? `<div class="card"><h2 style="margin-bottom:6px">الطقس في ${esc(c.governorate)}</h2><div class="scroll"><table><tr><th>اليوم</th><th>الصغرى</th><th>العظمى</th><th>المطر</th></tr>${w.time.map((t, i) => `<tr><td>${esc(t)}</td><td class="num">${w.temperature_2m_min[i]}°</td><td class="num">${w.temperature_2m_max[i]}°</td><td class="num">${w.precipitation_sum[i]} مم</td></tr>`).join('')}</table></div><p class="small muted">آخر تحديث ${dt(c.weather.fetched_at)}. المصدر: Open-Meteo.</p></div>` : c.governorate ? '<p class="small muted">يُجلب الطقس لمحافظتك خلال نصف ساعة من الاشتراك.</p>' : ''}
+  <h2>أعمال ${MONTHS[c.month - 1]}${c.governorate ? ` في ${esc(c.governorate)}` : ''}</h2>${c.now_tasks.length ? c.now_tasks.map((e) => `<div class="card" style="padding:10px 14px"><b>${esc(c.crops_map[e.crop])}: ${esc(e.task)}</b><div class="small muted">${MONTHS[e.month_from - 1]} إلى ${MONTHS[e.month_to - 1]}${e.governorate ? `، ${esc(e.governorate)}` : '، كل المناطق'}${e.source ? `، المصدر: ${esc(e.source)}` : ''}</div>${e.note ? `<div class="small">${esc(e.note)}</div>` : ''}</div>`).join('') : '<div class="card empty">لا أعمال مسجلة لهذا الشهر بعد.</div>'}
+  ${isOps() ? `<h2>إدارة التقويم</h2><p class="small muted">تُكتب المواعيد من مصادر معتمدة (مديريات الزراعة، الإرشاد الزراعي) ويُذكر المصدر. فريق البيزار يضيف ويعدّل، والحذف للمدير.</p>
+    <details class="card"><summary><b>أضف موعدًا</b></summary>${calForm(c)}</details>
+    ${c.entries.map((e) => `<details class="card" style="padding:8px 14px"><summary class="small">${esc(c.crops_map[e.crop])}: ${esc(e.task)}، ${MONTHS[e.month_from - 1]} إلى ${MONTHS[e.month_to - 1]}${e.governorate ? `، ${esc(e.governorate)}` : ''}</summary>${calForm(c, e)}</details>`).join('')}
+    <form data-form="calThr" class="card f"><b class="full">عتبات التنبيه</b><label>الصقيع: الصغرى أقل من أو تساوي °م<input name="frost_c" type="number" step="0.1" value="${c.thresholds.frost_c}"></label><label>أمطار غزيرة: أكثر من مم في اليوم (فارغ: بلا تنبيه)<input name="rain_mm" type="number" step="0.1" min="0" value="${c.thresholds.rain_mm ?? ''}"></label><label>حر شديد: العظمى أكثر من °م (فارغ: بلا تنبيه)<input name="heat_c" type="number" step="0.1" value="${c.thresholds.heat_c ?? ''}"></label><div class="full"><button class="btn sm">احفظ</button></div></form>` : ''}`;
+};
+const calForm = (c, e = {}) => `<form data-form="calEntry" data-id="${e.id ?? ''}" class="f" style="margin-top:8px"><label>المحصول<select name="crop">${opts(c.crops_map, e.crop)}</select></label><label>المحافظة<select name="governorate"><option value="">كل المحافظات</option>${c.governorates.map((g) => `<option ${g === e.governorate ? 'selected' : ''}>${g}</option>`).join('')}</select></label>
+  <label>من شهر<select name="month_from">${MONTHS.map((m, i) => `<option value="${i + 1}" ${e.month_from === i + 1 ? 'selected' : ''}>${m}</option>`).join('')}</select></label><label>إلى شهر<select name="month_to">${MONTHS.map((m, i) => `<option value="${i + 1}" ${e.month_to === i + 1 ? 'selected' : ''}>${m}</option>`).join('')}</select></label>
+  <label class="full">العمل<input name="task" required maxlength="200" value="${esc(e.task ?? '')}"></label><label class="full">تفاصيل<input name="note" maxlength="500" value="${esc(e.note ?? '')}"></label><label class="full">المصدر<input name="source" maxlength="200" value="${esc(e.source ?? '')}" placeholder="مديرية زراعة حلب، نشرة 2026"></label>
+  <div class="full row"><button class="btn sm">احفظ</button>${e.id && can('admin') ? `<button type="button" class="btn sm danger" data-act="calDel" data-id="${e.id}">احذف</button>` : ''}</div></form>`;
+
 // ───────── «احجز بيعك» ─────────
 const STG_TONE = { new: 'warn', contacted: 'info', assessing: 'info', assessed: 'info', listed: 'ok', sold: 'ok', unsold: '', cancelled: 'bad' };
 const opts = (o, sel) => Object.entries(o).map(([k, v]) => `<option value="${k}" ${k === sel ? 'selected' : ''}>${v}</option>`).join('');
@@ -1126,7 +1173,8 @@ V.auction = async (id) => {
       ${a.species ? `<dt>النوع</dt><dd>${SPECIES[a.species]}${a.breed ? `، ${esc(a.breed)}` : ''}</dd><dt>الجنس</dt><dd>${SEX[a.sex]}</dd>${a.age_months ? `<dt>العمر</dt><dd>${ageOf(a.age_months)}</dd>` : ''}${a.avg_weight_kg ? `<dt>متوسط الوزن</dt><dd><span class="num">${a.avg_weight_kg}</span> كغ للرأس</dd>` : ''}${a.health_note ? `<dt>الحالة الصحية</dt><dd>${esc(a.health_note)}</dd>` : ''}` : ''}<dt>أساس السعر</dt><dd>${basisOf(a)}</dd><dt>مكان المعاينة</dt><dd>${esc(a.location || '—')}</dd><dt>التسليم</dt><dd>${a.center_name ? `من ${esc(a.center_name)}${vils.length ? '، أو توصيل إلى قريتك بأجرة' : ''}${far.length ? `. نقل إلى ${far.map((c) => esc(c.governorate)).filter((g, i, l) => l.indexOf(g) === i).join(' و')} بأجرة` : ''}` : 'يُحدَّد مع الإدارة'}</dd><dt>موعد المعاينة</dt><dd>${esc(a.inspection_at || '—')}</dd>
       <dt>البائع</dt><dd>${esc(a.seller_name)} ${starsOf(a.seller_rating)}</dd>${a.opportunity_id ? `<dt>أصل ممول</dt><dd><a href="#/opps/${a.opportunity_id}">الفرصة رقم ${a.opportunity_id}</a></dd>` : ''}
       ${a.reserve_price != null ? `<dt>الحد الأدنى للبيع</dt><dd>${money(a.reserve_price, a.currency)} <span class="muted small">يظهر لك فقط</span></dd>` : a.has_reserve ? '<dt>الحد الأدنى</dt><dd>محدد من البائع</dd>' : ''}</dl></div>
-    ${nearCard}${feeCard}
+    ${a.live_url && a.status === 'open' ? `<div class="card"><h2 style="margin-bottom:8px">بث مباشر من السوق</h2>${liveFrame(a)}</div>` : ''}
+    ${nearCard}${feeCard}${can('admin', 'ops') && a.category === 'livestock' && ['pending', 'open'].includes(a.status) ? `<form data-form="liveSet" data-id="${a.id}" class="card row"><label style="margin:0;flex:1">البث المباشر من السوق<input name="url" value="${esc(a.live_url || '')}" placeholder="https://www.youtube.com/watch?v=…" dir="ltr"></label><button class="btn sm">احفظ</button><span class="small muted">فارغ يزيل البث. يظهر العرض في «مزاد مباشر».</span></form>` : ''}
     ${docsCard}${gallery}
     ${fixed ? '' : `<div class="card"><h2 style="margin-bottom:8px">سجل العروض</h2>
       ${a.bids.length ? `<div class="scroll"><table><tr><th>المزايد</th><th>العرض</th><th>إجمالي الالتزام</th><th>وقت الخادم</th></tr>${a.bids.map((b) => `<tr><td>${b.mine ? '<b>أنت</b>' : esc(b.label)}</td><td>${money(b.amount, a.currency)}</td><td>${money(b.total, a.currency)}</td><td class="small">${dt(b.at)}</td></tr>`).join('')}</table></div>` : '<p class="muted">لا عروض بعد. كن أول من يزايد.</p>'}</div>`}
@@ -2889,6 +2937,9 @@ async function route() {
   else if (h === '/prices') view = V.prices();
   else if (h === '/fees') view = V.fees();
   else if (h === '/book') view = V.book();
+  else if (h === '/calendar') view = V.calendar();
+  else if (h === '/live') view = V.live();
+  else if (h === '/byproducts') view = V.byproducts();
   else if (h === '/group') view = V.group();
   else if (h === '/services') view = V.services();
   else if (h === '/herd') view = V.herd();
@@ -2932,6 +2983,7 @@ document.addEventListener('change', async (e) => {
   if (e.target.matches('[data-rqnew]')) { S.rqNew = e.target.value; route(); return; }
   if (e.target.matches('[data-change="svGov"]')) { S.svGov = e.target.value || null; route(); return; }
   if (e.target.matches('[data-change="gdGov"]')) { S.gdGov = e.target.value || null; route(); return; }
+  if (e.target.matches('[data-change="calGov"]')) { S.calGov = e.target.value || null; route(); return; }
   if (e.target.id === 'userSel' || e.target.matches('[data-usersel]')) {
     try { e.target.value ? await api('POST', '/api/login', { user_id: +e.target.value }) : await api('POST', '/api/logout'); await refreshMe(); if (!S.me && !PANEL) location.hash = '#/site'; route(); } catch (err) { toast(err.message, true); }
   }
@@ -3057,6 +3109,11 @@ const FORMS = {
   svFees: (f) => run(() => { const b = {}; for (const el of f.elements) if (el.name) b[el.name] = el.value === '' ? null : Math.round(parseFloat(el.value) * 100); return api('POST', '/api/services/fees', b); }, 'حُفظت النسب.'),
   gdSave: (f) => run(() => api('POST', `/api/group${f.dataset.id ? `/${f.dataset.id}` : ''}`, { ...(f.kind ? { kind: f.kind.value } : {}), title: f.title.value, governorate: f.governorate.value, village: f.village.value, unit: f.unit.value, unit_price: toMinor(f.unit_price.value), currency: f.currency.value, min_units: +f.min_units.value, max_units: f.max_units.value || null, deadline: dateMs(f.deadline.value) + 11 * 3600 * 1000, delivery_date: dateMs(f.delivery_date.value), description: f.description.value }), 'حُفظت الصفقة.'),
   gdJoin: (f) => confirm('تُحجز حصتك من محفظتك حتى تثبت الصفقة أو يُرد إليك. تتابع؟') && run(() => api('POST', `/api/group/${f.dataset.id}/join`, { units: +f.units.value }), 'انضممت ودُفعت حصتك.'),
+  bpNew: (f) => run(() => api('POST', '/api/auctions', { mode: 'fixed', category: 'byproduct', bp_kind: f.bp_kind.value, title: f.title.value.trim(), quantity_milli: +f.quantity.value * 1000, unit: f.unit.value, price_basis: 'head', currency: f.currency.value, start_price: toMinor(f.start_price.value), min_increment: 1, duration_ms: hours(f), center_id: +f.center_id.value, location: f.location.value.trim(), inspection_at: f.inspection_at.value.trim() }), 'أُرسل العرض للاعتماد.'),
+  liveSet: (f) => run(() => api('POST', `/api/auctions/${f.dataset.id}/live`, { url: f.url.value.trim() }), 'حُفظ رابط البث.'),
+  calSub: (f) => run(() => api('POST', '/api/calendar/subscribe', { governorate: f.governorate.value, crops: [...f.querySelectorAll('[name=crop]:checked')].map((x) => x.value), alerts: f.alerts.checked }), 'حُفظ.'),
+  calEntry: (f) => run(() => api('POST', `/api/calendar/entries${f.dataset.id ? `/${f.dataset.id}` : ''}`, { crop: f.crop.value, governorate: f.governorate.value || null, month_from: +f.month_from.value, month_to: +f.month_to.value, task: f.task.value, note: f.note.value, source: f.source.value }), 'حُفظ الموعد.'),
+  calThr: (f) => run(() => api('POST', '/api/calendar/thresholds', { frost_c: f.frost_c.value, rain_mm: f.rain_mm.value, heat_c: f.heat_c.value }), 'حُفظت العتبات.'),
   bookNew: (f) => run(() => api('POST', '/api/bookings', { ...bookBody(f), seller_name: f.seller_name.value, phone: f.phone.value, ...(f.dataset.staff && f.seller_id.value ? { seller_id: +f.seller_id.value } : {}) }), 'أُرسل الحجز. سيتصل بك فريق البيزار.', () => route()),
   bookEdit: (f) => run(() => api('POST', `/api/bookings/${f.dataset.id}`, { ...bookBody(f), seller_name: f.seller_name.value, phone: f.phone.value, seller_id: f.seller_id.value ? +f.seller_id.value : null,
     status: f.status.value, assessor_id: f.assessor_id.value ? +f.assessor_id.value : null, sale_date: f.sale_date.value, cancel_reason: f.cancel_reason.value, staff_note: f.staff_note.value }), 'حُفظ الحجز.', () => route()),
@@ -3260,6 +3317,7 @@ const ACTS = {
   gdDeliver: (id) => { const note = prompt('ملاحظة التسليم (مكانه وموعده)'); if (note === null) return; return run(() => api('POST', `/api/group/${id}/deliver`, { note }), 'سُجّل التسليم وأُبلغ المشاركون.'); },
   gdCancel: (id) => { const reason = prompt('سبب الإلغاء'); if (!reason) return; return run(() => api('POST', `/api/group/${id}/cancel`, { reason }), 'أُلغيت ورُدّ المال لكل مشارك.'); },
   gdDel: (id) => confirm('حذف الصفقة من السجل؟') && run(() => api('POST', `/api/group/${id}/delete`), 'حُذفت.'),
+  calDel: (id) => confirm('حذف الموعد؟') && run(() => api('POST', `/api/calendar/entries/${id}/delete`), 'حُذف.'),
   bookCancel: (id) => confirm('تلغي هذا الحجز؟') && run(() => api('POST', `/api/bookings/${id}/cancel`), 'أُلغي الحجز.', () => route()),
   bookDel: (id) => confirm('حذف الحجز نهائيًا؟ العرض الذي نشأ منه، إن وُجد، يبقى.') && run(() => api('POST', `/api/bookings/${id}/delete`), 'حُذف الحجز.', () => route()),
   asDel: (id) => confirm('حذف المقيّم نهائيًا؟ حجوزاته التي لم تُقيَّم تعود إلى «تم الاتصال».') && run(() => api('POST', `/api/assessors/${id}/delete`), 'حُذف المقيّم.', () => route()),

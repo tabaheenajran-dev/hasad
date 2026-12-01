@@ -21,6 +21,7 @@ import * as WR from './warehouse.js';
 import * as HB from './herd.js';
 import * as SV from './services.js';
 import * as GD from './groupdeals.js';
+import * as EX from './extras.js';
 import { xfileSlot, addXFile, listXFiles, xfileForServe, removeXFile } from './xfiles.js';
 import * as CR from './credit.js';
 import { OPPX_SCHEMA, listExtras, pageExtras, addStrategy, removeStrategy } from './oppx.js';
@@ -248,7 +249,7 @@ export function createApp(db, { clock = () => Date.now(), uploads = process.env.
       const a = d.viewAuction(db, +m[1], user);
       // غير المعتمد أو الملغى يراه البائع والموظفون فقط
       if (['pending', 'cancelled'].includes(a.status) && !isStaff(user) && user?.id !== a.seller_id && !d.isAssessorOf(db, user, a)) throw new d.AppError('NOT_FOUND', 'العرض غير موجود', 404);
-      if (a.urgent) d.markUrgentOpened(db, user, a.id, now); return a; }],
+      if (a.urgent) d.markUrgentOpened(db, user, a.id, now); return { ...a, live_embed: EX.embedOf(a.live_url) }; }],
     ['POST', /^\/api\/auctions$/, ({ user, b, now }) => { // كل بيع يُسلَّم من مركز تجميع
       if (user && !Number.isInteger(b.center_id)) throw new d.AppError('INVALID', 'اختر مركز التجميع الذي يُسلَّم منه.', 400);
       return { id: d.createAuction(db, user, b, now) };
@@ -449,6 +450,18 @@ export function createApp(db, { clock = () => Date.now(), uploads = process.env.
     ['POST', /^\/api\/group\/(\d+)\/deliver$/, ({ user, m, b, now }) => GD.deliver(db, user, +m[1], b.note, now)],
     ['POST', /^\/api\/group\/(\d+)\/cancel$/, ({ user, m, b, now }) => GD.cancelDeal(db, user, +m[1], b.reason, now)],
     ['POST', /^\/api\/group\/(\d+)\/delete$/, ({ user, m, now }) => GD.deleteDeal(db, user, +m[1], now)],
+    // ٧) المنتجات الجانبية: عروض السوق من صنف byproduct
+    ['GET', /^\/api\/byproducts$/, ({ user }) => d.listAuctions(db, user).filter((a) => a.category === 'byproduct')],
+    // ١١) المزاد المباشر من سوق الغنم
+    ['GET', /^\/api\/live$/, ({ user }) => EX.liveAuctions(db, user)],
+    ['POST', /^\/api\/auctions\/(\d+)\/live$/, ({ user, m, b, now }) => EX.setLiveUrl(db, user, +m[1], b.url, now)],
+    // ١٢) تقويم المزارع والطقس
+    ['GET', /^\/api\/calendar$/, ({ user, url, now }) => EX.calendar(db, user, url.searchParams.get('gov') || null, now)],
+    ['POST', /^\/api\/calendar\/subscribe$/, ({ user, b, now }) => EX.subscribe(db, user, b, now)],
+    ['POST', /^\/api\/calendar\/thresholds$/, ({ user, b, now }) => EX.setThresholds(db, user, b, now)],
+    ['POST', /^\/api\/calendar\/entries$/, ({ user, b, now }) => EX.saveEntry(db, user, null, b, now)],
+    ['POST', /^\/api\/calendar\/entries\/(\d+)$/, ({ user, m, b, now }) => EX.saveEntry(db, user, +m[1], b, now)],
+    ['POST', /^\/api\/calendar\/entries\/(\d+)\/delete$/, ({ user, m, now }) => EX.deleteEntry(db, user, +m[1], now)],
     ['GET', /^\/api\/bookings$/, ({ user }) => BK.listBookings(db, user)],
     ['POST', /^\/api\/bookings$/, ({ user, b, now }) => BK.createBooking(db, user, b, now)],
     ['GET', /^\/api\/bookings\/(\d+)$/, ({ user, m }) => BK.getBooking(db, user, +m[1])],
@@ -680,6 +693,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   }
   if (fresh && !live) seed(db, Date.now());
   const app = createApp(db);
+  setInterval(() => { EX.refreshWeather(db, Date.now()).catch(() => {}); }, 30 * 60 * 1000).unref(); // تنبيهات الطقس
   setInterval(() => { try { const n = Date.now(); d.closeDueAuctions(db, n); d.cancelUnfundedPastDeadline(db, n); d.runInvestPlans(db, n); } catch (e) { console.error(e); } }, 5000).unref();
   const port = +(process.env.PORT || 3000);
   app.listen(port, () => console.log(`البيزار (${live ? 'الوضع الحقيقي' : 'وضع تجريبي'}) يعمل على المنفذ ${port}`));

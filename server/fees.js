@@ -8,7 +8,7 @@
 //  • البائع وحده يدفع رسوم البيع، والعرض الذي لا يُباع لا رسم عليه، وللرسم حد أعلى نسبةً من ثمن الأمر.
 export const CURRENCIES = ['USD', 'SYP'];
 export const LIVE_GROUPS = { small: 'الأغنام والماعز', cattle: 'الأبقار والعجول', camel: 'الإبل' };
-export const GOODS = { grain: 'الحبوب', feed: 'الأعلاف', oil: 'زيت الزيتون', meat: 'الذبائح', other: 'المعدات وغيرها' };
+export const GOODS = { grain: 'الحبوب', feed: 'الأعلاف', oil: 'زيت الزيتون', meat: 'الذبائح', byproduct: 'الصوف والحليب والسماد', other: 'المعدات وغيرها' };
 export const groupOf = (species) => (['sheep', 'goat'].includes(species) ? 'small' : ['cattle', 'calf'].includes(species) ? 'cattle' : species === 'camel' ? 'camel' : null);
 export const MAX_TIERS = 4;
 
