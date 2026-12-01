@@ -1,3 +1,4 @@
+import * as F from './fees.js';
 import * as CREDIT from './credit.js';
 import { createHash, randomInt } from 'node:crypto';
 // منطق الأعمال. كل دالة تأخذ الوقت «now» من الخادم، ولا تثق بأي وقت أو مبلغ يحسبه العميل.
@@ -385,6 +386,52 @@ export function setMarketCommission(db, actor, bps, now, visible) {
   run(db, "INSERT INTO settings (key,value) VALUES ('market_commission_bps', ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", String(bps));
   audit(db, actor, 'market.commission.set', 'settings', null, { bps, old_bps: old }, now);
 }
+
+// ───────── جدول الرسوم ─────────
+export const feeSchedule = (db) => F.getSchedule(db);
+export function setFeeSchedule(db, actor, input, now) {
+  requireRole(actor, 'money');
+  const s = F.normalize(input), bad = F.validate(s);
+  need(!bad.length, 'INVALID', bad.join(' '));
+  const old = F.getSchedule(db);
+  run(db, "INSERT INTO settings (key,value) VALUES ('fee_schedule', ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", JSON.stringify(s));
+  audit(db, actor, 'fees.schedule.set', 'settings', null, { active: s.active, was_active: old.active }, now);
+  return s;
+}
+// ما يُرسل للبائع: الجدول إن كان مفعّلًا والنسبة ظاهرة، ومعه نسبة السوق لكل ما لا قاعدة له
+export function publicFees(db, staff) {
+  const s = F.getSchedule(db), visible = marketCommissionVisible(db) || staff;
+  return { active: s.active, schedule: s.active && visible ? s : null, market_bps: visible ? marketCommission(db) : null,
+    groups: F.LIVE_GROUPS, goods: F.GOODS };
+}
+// تمييز العرض: يدفعه البائع من محفظته فورًا ولا يُرد، ولا ينتقل إلى إعادة الطرح
+export function featureAuction(db, user, auctionId, now) {
+  requireUser(user);
+  return tx(db, () => {
+    const a = getAuction(db, auctionId), s = F.getSchedule(db);
+    need(a.seller_id === user.id, 'FORBIDDEN', 'يميّز البائع عرضه فقط', 403);
+    need(['pending', 'open'].includes(a.status), 'BAD_STATE', 'التمييز للعروض المعروضة أو التي تنتظر الاعتماد.');
+    need(!a.featured_at, 'BAD_STATE', 'العرض مميّز من قبل.');
+    const fee = s.active ? s.feature[a.currency] : null;
+    need(fee !== null && fee !== undefined, 'UNAVAILABLE', 'تمييز العروض غير متاح الآن.');
+    if (fee > 0) {
+      move(db, { userId: user.id, currency: a.currency, amount: -fee, kind: 'feature_fee', refType: 'auction', refId: a.id, idem: `feature:${a.id}:pay`, now });
+      move(db, { userId: REVENUE_ID, currency: a.currency, amount: fee, kind: 'feature_fee', refType: 'auction', refId: a.id, idem: `feature:${a.id}:rev`, now });
+    }
+    run(db, 'UPDATE auctions SET featured_at=?, feature_fee=? WHERE id=?', now, fee, a.id);
+    audit(db, user, 'auction.feature', 'auction', a.id, { fee }, now);
+    return getAuction(db, a.id);
+  });
+}
+// البيع من سوق حلال مربوط بالتطبيق: يحدده مسؤول التشغيل، ويسري على الأوامر التي تنشأ بعده
+export function setAuctionYard(db, actor, auctionId, on, now) {
+  requireRole(actor, 'manage');
+  const a = getAuction(db, auctionId);
+  need(a.category === 'livestock', 'INVALID', 'سوق الحلال للمواشي فقط.');
+  run(db, 'UPDATE auctions SET yard=? WHERE id=?', on ? 1 : 0, a.id);
+  audit(db, actor, 'auction.yard', 'auction', a.id, { on: !!on }, now);
+  return getAuction(db, a.id);
+}
 // سعر الصرف تحدده الإدارة حسب سعر الدولار. لا قيمة افتراضية: ما لم يُدخل لا يظهر مقابل بالليرة
 export const fxVisible = (db) => (one(db, "SELECT value FROM settings WHERE key='fx_visible'")?.value ?? '1') === '1';
 export const fxRate = (db) => { const r = one(db, 'SELECT rate, at FROM fx_rates ORDER BY id DESC LIMIT 1'); return { rate: r?.rate ?? null, at: r?.at ?? null, visible: fxVisible(db) }; };
@@ -523,6 +570,11 @@ export function bulletinHistory(db, itemId, limit = 30) {
   return all(db, 'SELECT price, at FROM bulletin_prices WHERE item_id=? ORDER BY id DESC LIMIT ?', itemId, limit);
 }
 const orderBps = (db, a) => (a.opportunity_id ? 0 : marketCommission(db));
+// رسم الأمر: من جدول الرسوم إن كان مفعّلًا وله قاعدة لهذه الحالة، وإلا نسبة السوق كما كانت
+export function orderFee(db, a, qtyMilli) {
+  const q = F.quote(F.getSchedule(db), a, qtyMilli);
+  return q ? { bps: q.bps, fixed: q.fixed, min: q.min, cap: q.cap_bps, rule: q.rule } : { bps: orderBps(db, a), fixed: 0, min: 0, cap: null, rule: null };
+}
 // موظف الفرع يعمل على مراكز فرعه فقط. من لا فرع له (الإدارة العامة) يعمل على الكل
 function branchGuard(db, actor, centerId) {
   if (actor.branch_id == null) return;
@@ -723,6 +775,7 @@ export function createAuction(db, user, d, now) {
       need(one(db, "SELECT COUNT(*) n FROM auctions WHERE seller_id=? AND urgent=1 AND status IN ('pending','open')", user.id).n < 2, 'LIMIT', 'عندك عرضان مستعجلان قائمان. انتظر بيع أحدهما.');
       run(db, 'UPDATE auctions SET urgent=1 WHERE id=?', id);
     }
+    if (d.stud && d.category === 'livestock') run(db, 'UPDATE auctions SET stud=1 WHERE id=?', id); // مواشي تربية وسلالات: لها رسمها في جدول الرسوم
     audit(db, user, d.mode === 'fixed' ? 'listing.create' : 'auction.create', 'auction', id, null, now);
     return id;
   });
@@ -840,8 +893,9 @@ export function buyFixed(db, user, auctionId, qtyMilli, idem, now) {
     const byKg = a.price_basis === 'kg'; // بالكيلو: الإجمالي بعد وزن التسليم
     const total = byKg ? 0 : totalFor(a.price_basis, a.start_price, qtyMilli);
     need(byKg || total > 0, 'INVALID', 'الكمية أقل من أصغر مبلغ يمكن دفعه.');
-    const r = run(db, 'INSERT INTO orders (auction_id,buyer_id,seller_id,currency,total,quantity_milli,idem_key,commission_bps,transport_seller,status,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
-      auctionId, user.id, a.seller_id, a.currency, total, qtyMilli, idem, orderBps(db, a), transportFee(db, a.origin_village_id, a, qtyMilli), byKg ? 'awaiting_weight' : 'awaiting_payment', now);
+    const fee = orderFee(db, a, qtyMilli);
+    const r = run(db, 'INSERT INTO orders (auction_id,buyer_id,seller_id,currency,total,quantity_milli,idem_key,commission_bps,fee_fixed,fee_min,fee_cap_bps,fee_rule,transport_seller,status,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+      auctionId, user.id, a.seller_id, a.currency, total, qtyMilli, idem, fee.bps, fee.fixed, fee.min, fee.cap, fee.rule, transportFee(db, a.origin_village_id, a, qtyMilli), byKg ? 'awaiting_weight' : 'awaiting_payment', now);
     run(db, 'UPDATE auctions SET sold_milli=sold_milli+?, status=? WHERE id=?', qtyMilli, qtyMilli === left ? 'sold' : 'open', auctionId);
     audit(db, user, 'listing.buy', 'auction', auctionId, { quantity_milli: qtyMilli, total }, now);
     return { order: one(db, 'SELECT * FROM orders WHERE id=?', Number(r.lastInsertRowid)), duplicate: false };
@@ -871,8 +925,9 @@ export function closeAuction(db, auctionId, now) {
       revertOppToHolding(db, a, 'أُغلق المزاد دون بيع، ويمكن إعادة الطرح', now);
     } else {
       run(db, "UPDATE auctions SET status='sold', winner_bid_id=? WHERE id=?", top.id, auctionId);
-      run(db, "INSERT INTO orders (auction_id,buyer_id,seller_id,currency,total,commission_bps,transport_seller,status,created_at) VALUES (?,?,?,?,?,?,?, 'awaiting_payment', ?)",
-        auctionId, top.bidder_id, a.seller_id, a.currency, top.total, orderBps(db, a), transportFee(db, a.origin_village_id, a, a.quantity_milli), now);
+      const fee = orderFee(db, a, a.quantity_milli);
+      run(db, "INSERT INTO orders (auction_id,buyer_id,seller_id,currency,total,commission_bps,fee_fixed,fee_min,fee_cap_bps,fee_rule,transport_seller,status,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?, 'awaiting_payment', ?)",
+        auctionId, top.bidder_id, a.seller_id, a.currency, top.total, fee.bps, fee.fixed, fee.min, fee.cap, fee.rule, transportFee(db, a.origin_village_id, a, a.quantity_milli), now);
     }
     audit(db, null, 'auction.close', 'auction', auctionId, { top: top?.amount ?? null }, now);
     return getAuction(db, auctionId);
@@ -912,7 +967,7 @@ function payOrderIn(db, user, orderId, now) {
     need(o && o.buyer_id === user.id, 'NOT_FOUND', 'أمر التسوية غير موجود', 404);
     need(o.status !== 'awaiting_weight', 'BAD_STATE', 'الإجمالي يُحسب بعد تسجيل الوزن عند التسليم.');
     if (o.status !== 'awaiting_payment') { need(o.status !== 'void', 'BAD_STATE', 'أُلغي الأمر'); return { order: o, duplicate: true }; }
-    const commission = Math.round((o.total * o.commission_bps) / 10000);
+    const commission = F.commissionOf(o); // الأوامر القديمة تُحسب كما كانت: النسبة وحدها
     // كلٌّ يدفع نقلته: التوصيل يضاف إلى ما يدفعه المشتري، ونقل البائع إلى المركز يُخصم من ثمنه (ولا يتجاوز ما بقي له)
     const trSeller = Math.min(o.transport_seller, o.total - commission), transport = trSeller + o.transport_buyer;
     // الثمن كله يُحجز في حساب الأمانات، ولا يصل البائع إلا بعد الاستلام ومرور مهلة الاعتراض
@@ -1554,7 +1609,7 @@ export function viewAuction(db, auctionId, viewer) {
 }
 export function listAuctions(db, viewer, { status } = {}) {
   const rows = status ? all(db, 'SELECT id FROM auctions WHERE status=? ORDER BY ends_at', status)
-    : all(db, "SELECT id FROM auctions WHERE status NOT IN ('pending','cancelled') ORDER BY (status='open') DESC, (status='open' AND urgent=1) DESC, ends_at DESC");
+    : all(db, "SELECT id FROM auctions WHERE status NOT IN ('pending','cancelled') ORDER BY (status='open') DESC, (status='open' AND urgent=1) DESC, (status='open' AND featured_at IS NOT NULL) DESC, ends_at DESC");
   return rows.map((r) => viewAuction(db, r.id, viewer));
 }
 
@@ -1907,8 +1962,9 @@ export function acceptOffer(db, user, id, offerId, now) {
       location: 'بحسب البائع', inspection_at: 'عند التسليم في المركز', center_id: r.center_id, oil_grade: r.oil_grade, oil_age: r.oil_age }, 'sold', now);
     run(db, 'UPDATE auctions SET sold_milli=quantity_milli WHERE id=?', aid);
     const total = totalFor(basis, o.price, o.quantity_milli);
-    const oid = Number(run(db, "INSERT INTO orders (auction_id,buyer_id,seller_id,currency,total,quantity_milli,idem_key,commission_bps,status,created_at) VALUES (?,?,?,?,?,?,?,?, 'awaiting_payment', ?)",
-      aid, r.user_id, o.seller_id, r.currency, total, o.quantity_milli, `request:${r.id}:${o.id}`, marketCommission(db), now).lastInsertRowid);
+    const fee = orderFee(db, getAuction(db, aid), o.quantity_milli);
+    const oid = Number(run(db, "INSERT INTO orders (auction_id,buyer_id,seller_id,currency,total,quantity_milli,idem_key,commission_bps,fee_fixed,fee_min,fee_cap_bps,fee_rule,status,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?, 'awaiting_payment', ?)",
+      aid, r.user_id, o.seller_id, r.currency, total, o.quantity_milli, `request:${r.id}:${o.id}`, fee.bps, fee.fixed, fee.min, fee.cap, fee.rule, now).lastInsertRowid);
     const filled = r.filled_milli + o.quantity_milli, done = filled === r.quantity_milli;
     run(db, 'UPDATE requests SET filled_milli=?, status=?, accepted_offer_id=?, order_id=? WHERE id=?', filled, done ? 'fulfilled' : 'open', o.id, oid, id);
     run(db, "UPDATE request_offers SET status='accepted', order_id=? WHERE id=?", oid, o.id);

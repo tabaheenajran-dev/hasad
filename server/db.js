@@ -475,8 +475,14 @@ export function openDb(path = ':memory:') {
   if (!ucols.includes('governorate')) db.exec('ALTER TABLE users ADD COLUMN governorate TEXT');
   if (!ucols.includes('village_id')) db.exec('ALTER TABLE users ADD COLUMN village_id INTEGER');
   if (!cols.includes('origin_village_id')) db.exec('ALTER TABLE auctions ADD COLUMN origin_village_id INTEGER');
+  // جدول الرسوم: مواشي التربية، والبيع من سوق حلال مربوط، وتمييز العرض
+  for (const [c, t] of [['stud', 'INTEGER NOT NULL DEFAULT 0'], ['yard', 'INTEGER NOT NULL DEFAULT 0'], ['featured_at', 'INTEGER'], ['feature_fee', 'INTEGER NOT NULL DEFAULT 0']])
+    if (!cols.includes(c)) db.exec(`ALTER TABLE auctions ADD COLUMN ${c} ${t}`);
   const oc = db.prepare('PRAGMA table_info(orders)').all().map((c) => c.name);
   for (const [c, t] of [['arrived_at', 'INTEGER'], ['delivered_at', 'INTEGER'], ['boarding_days', 'INTEGER NOT NULL DEFAULT 0'], ['boarding_fee', 'INTEGER NOT NULL DEFAULT 0'], ['transport_seller', 'INTEGER NOT NULL DEFAULT 0'], ['dest_village_id', 'INTEGER'], ['dest_center_id', 'INTEGER'], ['transport_route', 'INTEGER NOT NULL DEFAULT 0'], ['transport_buyer', 'INTEGER NOT NULL DEFAULT 0']])
+    if (!oc.includes(c)) db.exec(`ALTER TABLE orders ADD COLUMN ${c} ${t}`);
+  // رسم الأمر من جدول الرسوم: مبلغ ثابت (للرأس × العدد)، وحد أدنى، وحد أعلى نسبةً من الثمن. فارغة في الأوامر القديمة
+  for (const [c, t] of [['fee_fixed', 'INTEGER NOT NULL DEFAULT 0'], ['fee_min', 'INTEGER NOT NULL DEFAULT 0'], ['fee_cap_bps', 'INTEGER'], ['fee_rule', 'TEXT']])
     if (!oc.includes(c)) db.exec(`ALTER TABLE orders ADD COLUMN ${c} ${t}`);
   // الحصص مثل الأسهم: ربط الفرصة بصنف من نشرة الأسعار لتُحسب قيمتها اليومية، وقائمة متابعة
   const opc = db.prepare('PRAGMA table_info(opportunities)').all().map((c) => c.name);
