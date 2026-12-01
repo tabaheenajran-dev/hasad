@@ -46,4 +46,15 @@ CREATE TABLE IF NOT EXISTS herd_events (id INTEGER PRIMARY KEY, owner_id INTEGER
   head_count INTEGER, weight_g INTEGER, product TEXT, dose TEXT, qty_kg INTEGER, cost INTEGER, currency TEXT, next_due INTEGER, withdrawal_until INTEGER, note TEXT, created_at INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS herd_events_owner ON herd_events(owner_id, at);
 CREATE TABLE IF NOT EXISTS herd_reminded (event_id INTEGER PRIMARY KEY);
+
+-- ٤) تأجير المعدات، ٥) العمالة الموسمية، ٦) البيطري المتنقل
+CREATE TABLE IF NOT EXISTS svc_listings (id INTEGER PRIMARY KEY, kind TEXT NOT NULL CHECK (kind IN ('equipment','labor','vet')), owner_id INTEGER NOT NULL REFERENCES users(id),
+  title TEXT NOT NULL, subtype TEXT NOT NULL, description TEXT, governorate TEXT NOT NULL, village TEXT, rate INTEGER NOT NULL CHECK (rate > 0), rate_unit TEXT NOT NULL,
+  currency TEXT NOT NULL, with_operator INTEGER NOT NULL DEFAULT 0, license_no TEXT, phone TEXT, active INTEGER NOT NULL DEFAULT 1,
+  approved INTEGER NOT NULL DEFAULT 1, created_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS svc_bookings (id INTEGER PRIMARY KEY, listing_id INTEGER NOT NULL REFERENCES svc_listings(id), client_id INTEGER NOT NULL REFERENCES users(id),
+  provider_id INTEGER NOT NULL, start_date INTEGER NOT NULL, units INTEGER NOT NULL CHECK (units > 0), total INTEGER NOT NULL, currency TEXT NOT NULL, place TEXT, note TEXT,
+  status TEXT NOT NULL DEFAULT 'requested' CHECK (status IN ('requested','accepted','paid','done','completed','rejected','cancelled','disputed','resolved')),
+  fee_bps INTEGER NOT NULL DEFAULT 0, fee INTEGER NOT NULL DEFAULT 0, refund INTEGER NOT NULL DEFAULT 0, reason TEXT,
+  created_at INTEGER NOT NULL, done_at INTEGER, closed_at INTEGER, stars INTEGER, review TEXT);
 `;

@@ -135,7 +135,7 @@ const NAV = PANEL ? [
   ['السوق والتمويل', [['#/auctions', 'العروض والاعتماد', 'gavel'], ['#/livestock', 'المواشي', 'sheep'], ['#/opps', 'فرص الحصص', 'shares'], ['#/farm', 'تمويل الموسم', 'leaf'], ['#/credit', 'الشراء بالأجل', 'slip'], ['#/feed', 'مراكز العلف والحبوب', 'feed'], ['#/requests', 'طلبات الشراء', 'slip'], ['#/prices', 'نشرة الأسعار', 'chart']]],
   ['النماذج', [['#/notary', 'توثيق العقود لدى الكاتب بالعدل', 'slip'], ['#/print/vet', 'نموذج الشهادة البيطرية', 'slip'], ['#/verify', 'التحقق من شهادة أو عقد', 'shield']]],
 ] : [
-  ['السوق', [['#/', 'الرئيسية', 'home'], ['#/auctions', 'السوق والمزادات', 'gavel'], ['#/livestock', 'المواشي', 'sheep'], ['#/oil', 'زيت الزيتون', 'oil'], ['#/opps', 'فرص الحصص', 'shares'], ['#/mine', 'حصصي', 'slip'], ['#/record', 'سجل الأداء', 'chart'], ['#/requests', 'طلبات الشراء', 'slip'], ['#/urgent', 'بيع مستعجل', 'truck'], ['#/book', 'احجز بيعك', 'board'], ['#/herd', 'دفتر المربّي', 'slip'], ['#/warehouse', 'إيصال المستودع', 'feed'], ['#/sacrifice', 'أضحيتك من البيزار', 'sheep'], ['#/feed', 'مراكز العلف والحبوب', 'feed'], ['#/feed/mix', 'حاسبة خلطة العلف', 'feed'], ['#/credit', 'الشراء بالأجل', 'slip'], ['#/farm', 'تمويل الموسم', 'leaf'], ['#/prices', 'نشرة الأسعار', 'chart']]],
+  ['السوق', [['#/', 'الرئيسية', 'home'], ['#/auctions', 'السوق والمزادات', 'gavel'], ['#/livestock', 'المواشي', 'sheep'], ['#/oil', 'زيت الزيتون', 'oil'], ['#/opps', 'فرص الحصص', 'shares'], ['#/mine', 'حصصي', 'slip'], ['#/record', 'سجل الأداء', 'chart'], ['#/requests', 'طلبات الشراء', 'slip'], ['#/urgent', 'بيع مستعجل', 'truck'], ['#/book', 'احجز بيعك', 'board'], ['#/services', 'المعدات والعمالة والبيطري', 'truck'], ['#/herd', 'دفتر المربّي', 'slip'], ['#/warehouse', 'إيصال المستودع', 'feed'], ['#/sacrifice', 'أضحيتك من البيزار', 'sheep'], ['#/feed', 'مراكز العلف والحبوب', 'feed'], ['#/feed/mix', 'حاسبة خلطة العلف', 'feed'], ['#/credit', 'الشراء بالأجل', 'slip'], ['#/farm', 'تمويل الموسم', 'leaf'], ['#/prices', 'نشرة الأسعار', 'chart']]],
   ['قريبًا', [['#/veg', 'سوق الخضار', 'leaf'], ['#/fruits', 'سوق الفواكه والثمار', 'fruit'], ['#/export', 'التصدير', 'ship']]],
   ['عن التطبيق', [['#/scenario', 'كيف يعمل التطبيق', 'route']]],
 ];
@@ -824,7 +824,7 @@ V.warehouse = async () => {
   const dcs = wh ? (await api('GET', '/api/feed/centers')).filter((c) => !c.owner_id) : [];
   const cOpts = dcs.map((c) => `<option value="${c.id}">${esc(c.name)}</option>`).join(''), comm = opts(R.commodities, 'wheat'), st = R.settings;
   const payPick = '<label>الأجرة<select name="pay"><option value="cash">نقدًا في المركز</option><option value="wallet">من محفظة صاحب الحساب</option></select></label>';
-  return `<div><h1>إيصال المستودع</h1><p class="lead">خزّن قمحك أو شعيرك في مركز البيزار وخذ إيصالًا رقميًا بالكمية والدرجة. بِعه في المنصة حين يرتفع السعر دون أن تنقل حبة، أو خذ تمويلًا مقابله. وافحص عيّنتك في المختبر، وزِن حمولتك على الميزان المعتمد.</p></div>
+  return `<div><h1 class="title">إيصال المستودع</h1><p class="lead">خزّن قمحك أو شعيرك في مركز البيزار وخذ إيصالًا رقميًا بالكمية والدرجة. بِعه في المنصة حين يرتفع السعر دون أن تنقل حبة، أو خذ تمويلًا مقابله. وافحص عيّنتك في المختبر، وزِن حمولتك على الميزان المعتمد.</p></div>
   <form data-form="verifyDoc" class="card row"><label style="margin:0">تحقّق من شهادة أو وصل أو إيصال<input name="code" required placeholder="مثال: LAB-123456 أو WT-… أو WR-…" style="width:240px" dir="ltr"></label><button class="btn sm">تحقّق</button><div id="verifyOut" class="full small"></div></form>
   <h2>إيصالات معروضة للبيع</h2>${R.market.filter((r) => r.owner_id !== S.me?.id).length ? R.market.filter((r) => r.owner_id !== S.me?.id).map((r) => wrCard(r, R)).join('') : '<div class="card empty">لا إيصالات معروضة من غيرك الآن.</div>'}
   ${S.me ? `<h2>${wh ? 'كل الإيصالات' : 'إيصالاتي'}</h2>${R.mine.length ? R.mine.map((r) => wrCard(r, R)).join('') : '<div class="card empty">لا إيصالات. خزّن حبوبك في أقرب مركز وخذ إيصالك.</div>'}
@@ -885,6 +885,53 @@ V.herd = async () => {
     ${xGallery(e.files, true)}${mine ? `<div class="row">${xUpForm('herd_event', e.id, 'أرفق صورة')}<button type="button" class="btn sm ghost" data-act="herdEventDel" data-id="${e.id}">احذف الحدث</button></div>` : can('admin') ? `<button type="button" class="btn sm ghost" data-act="herdEventDel" data-id="${e.id}">احذف الحدث</button>` : ''}</div>`).join('') : '<div class="card empty">لا أحداث بعد.</div>'}
   ${stats ? `<h2>دفاتر المربّين (للإدارة)</h2><p class="small muted">تُستخدم لمراجعة طلبات العلف بالأجل ولمشروع الهوية الرقمية للأغنام. ${stats.by_species.map((x) => `${h.species_map[x.species] || x.species} <b class="num">${x.n}</b>`).join('، ')}</p>
     ${stats.books.length ? `<div class="scroll"><table><tr><th>المربّي</th><th>المحافظة</th><th>رؤوس حية</th><th>آخر تسجيل</th><th></th></tr>${stats.books.map((b) => `<tr><td>${esc(b.name)}</td><td>${esc(b.governorate || '—')}</td><td class="num">${b.alive}</td><td class="small">${b.last_at ? dOnly(b.last_at) : '—'}</td><td><button type="button" class="btn sm ghost" data-act="herdUser" data-id="${b.id}">افتح الدفتر</button></td></tr>`).join('')}</table></div>` : '<div class="card empty">لا دفاتر بعد.</div>'}` : ''}`;
+};
+
+// ───────── ٤) المعدات، ٥) العمالة، ٦) البيطري ─────────
+const SV_ST = { requested: 'warn', accepted: 'info', paid: 'info', done: 'warn', completed: 'ok', rejected: 'bad', cancelled: 'bad', disputed: 'bad', resolved: '' };
+const svListForm = (R, kind, l = {}) => `<form data-form="svListing" data-id="${l.id ?? ''}" data-kind="${kind}" class="f" style="margin-top:8px">
+  <label>التصنيف<select name="subtype">${opts(R.subtypes[kind], l.subtype)}</select></label><label>العنوان<input name="title" required maxlength="80" value="${esc(l.title ?? '')}" placeholder="${kind === 'equipment' ? 'حصادة جون دير مع سائق' : kind === 'labor' ? 'فريق قطاف زيتون من 6 عمال' : 'د. فلان، زيارة ومعاينة'}"></label>
+  <label>المحافظة<select name="governorate" required>${govOpts(R.governorates, l.governorate)}</select></label><label>القرية أو المنطقة<input name="village" maxlength="80" value="${esc(l.village ?? '')}"></label>
+  <label>السعر<input name="rate" type="number" min="0.01" step="0.01" required value="${l.rate ? l.rate / 100 : ''}"></label><label>عن كل<select name="rate_unit">${opts(R.units, l.rate_unit ?? (kind === 'vet' ? 'visit' : 'day'))}</select></label>
+  <label>العملة<select name="currency">${['USD', 'SYP'].map((c) => `<option ${c === l.currency ? 'selected' : ''}>${c}</option>`).join('')}</select></label><label>جوال التواصل (يظهر بعد القبول)<input name="phone" maxlength="30" dir="ltr" value="${esc(l.phone ?? '')}"></label>
+  ${kind === 'equipment' ? `<label class="row" style="margin:0;gap:6px"><input type="checkbox" name="with_operator" ${l.with_operator ? 'checked' : ''} style="width:20px;height:20px"> مع سائق أو مشغّل</label>` : ''}
+  ${kind === 'vet' ? `<label>رقم ترخيص مزاولة المهنة<input name="license_no" required maxlength="40" value="${esc(l.license_no ?? '')}"></label>` : ''}
+  ${l.id ? `<label class="row" style="margin:0;gap:6px"><input type="checkbox" name="active" ${l.active ? 'checked' : ''} style="width:20px;height:20px"> متاحة للحجز</label>` : ''}
+  <label class="full">وصف<input name="description" maxlength="600" value="${esc(l.description ?? '')}" placeholder="الطراز، القدرة، الخبرة، ما يشمله السعر"></label>
+  <div class="full row"><button class="btn sm">${l.id ? 'احفظ' : 'اعرض خدمتك'}</button>${l.id && (l.owner_id === S.me?.id || can('admin')) ? `<button type="button" class="btn sm danger" data-act="svDel" data-id="${l.id}">احذف</button>` : ''}</div>
+  ${kind === 'vet' && !l.id ? '<p class="full small muted">تظهر خدمتك بعد أن تتحقق الإدارة من ترخيصك.</p>' : ''}</form>`;
+const svCard = (l, R) => { const mine = l.owner_id === S.me?.id;
+  return `<div class="card"><div class="row between"><b>${esc(l.title)}</b><span class="row">${l.approved ? '' : '<span class="tag warn">بانتظار اعتماد الترخيص</span>'}${l.active ? '' : '<span class="tag">موقوفة</span>'}<span class="tag">${esc(l.subtype_label)}</span></span></div>
+  <div class="small">${esc(l.owner)}، ${esc([l.village, l.governorate].filter(Boolean).join('، '))}${l.with_operator ? '، مع سائق' : ''}${l.license_no && (mine || isOps()) ? `، ترخيص ${esc(l.license_no)}` : l.kind === 'vet' && l.approved ? '، <span class="tag ok">مرخّص</span>' : ''}</div>
+  ${l.description ? `<p class="small muted" style="margin:4px 0">${esc(l.description)}</p>` : ''}
+  <div class="tk"><span>السعر عن ${esc(l.unit_label)}</span><b class="big">${money(l.rate, l.currency)}</b></div>
+  <div class="small muted">${l.rating ? `التقييم <b>${l.rating}</b> من 5 (${l.ratings})، ` : ''}${l.completed} عمل مكتمل</div>
+  ${S.me && !mine && l.active && l.approved ? `<details style="margin-top:6px"><summary><b>احجز</b></summary><form data-form="svBook" data-id="${l.id}" class="f" style="margin-top:6px"><label>من تاريخ<input name="start" type="date" required value="${dateIn(Date.now() + 86_400_000)}"></label><label>العدد (${esc(l.unit_label)})<input name="units" type="number" min="1" value="1" required></label><label class="full">المكان<input name="place" maxlength="120" placeholder="القرية والأرض أو الحظيرة"></label><label class="full">ملاحظة<input name="note" maxlength="300"></label><p class="full small muted">يقبل صاحب الخدمة أولًا، ثم تدفع ويُحجز المبلغ لدى البيزار حتى تؤكد إنجاز العمل.</p><div class="full"><button class="btn sm">أرسل الطلب</button></div></form></details>` : ''}
+  ${isOps() && !mine ? `<div class="row" style="margin-top:6px">${l.approved ? `<button type="button" class="btn sm ghost" data-act="svApprove" data-id="${l.id}" data-ok="0">أوقفها</button>` : `<button type="button" class="btn sm" data-act="svApprove" data-id="${l.id}" data-ok="1">اعتمد${l.kind === 'vet' ? ' الترخيص' : ''}</button>`}${can('admin') ? `<button type="button" class="btn sm danger" data-act="svDel" data-id="${l.id}">احذف</button>` : ''}</div>` : ''}
+  ${mine || isOps() ? `<details style="margin-top:6px"><summary class="small">عدّل</summary>${svListForm(R, l.kind, l)}</details>` : ''}</div>`; };
+const svBookingCard = (b) => `<div class="card"><div class="row between"><b>حجز ${b.id}: ${esc(b.listing.title)}</b><span class="tag ${SV_ST[b.status]}">${esc(b.status_label)}</span></div>
+  <div class="small">${b.mine_as === 'provider' ? `الزبون ${esc(b.client)}` : `صاحب الخدمة ${esc(b.provider)}`}${b.mine_as === 'staff' ? `، الزبون ${esc(b.client)}` : ''}، ${b.units} × ${esc(b.listing.unit_label)} من ${dOnly(b.start_date)}${b.place ? `، ${esc(b.place)}` : ''}</div>
+  ${b.provider_phone && b.mine_as !== 'provider' ? `<div class="small">جوال صاحب الخدمة: <bdi dir="ltr">${esc(b.provider_phone)}</bdi></div>` : ''}${b.note ? `<div class="small muted">${esc(b.note)}</div>` : ''}
+  <div class="tk"><span>الإجمالي</span><b>${money(b.total, b.currency)}</b></div>${b.fee ? `<div class="small muted">نسبة المنصة ${money(b.fee, b.currency)}</div>` : ''}${b.refund ? `<div class="small muted">رُدّ للزبون ${money(b.refund, b.currency)}</div>` : ''}${b.reason ? `<div class="small muted">${esc(b.reason)}</div>` : ''}
+  ${b.stars ? `<div class="small">التقييم ${'★'.repeat(b.stars)}${b.review ? `، ${esc(b.review)}` : ''}</div>` : ''}
+  <div class="row" style="margin-top:6px">
+  ${b.mine_as === 'provider' && b.status === 'requested' ? `<button type="button" class="btn sm" data-act="svResp" data-id="${b.id}/accept">اقبل</button><button type="button" class="btn sm ghost" data-act="svResp" data-id="${b.id}/reject">اعتذر</button>` : ''}
+  ${b.mine_as === 'client' && b.status === 'accepted' ? `<button type="button" class="btn sm" data-act="svPay" data-id="${b.id}">ادفع ${money(b.total, b.currency).replace(/<[^>]+>/g, '')}</button>` : ''}
+  ${b.mine_as === 'provider' && b.status === 'paid' ? `<button type="button" class="btn sm" data-act="svDone" data-id="${b.id}">أنجزت العمل</button>` : ''}
+  ${b.mine_as === 'client' && b.status === 'done' ? `<button type="button" class="btn sm" data-act="svConfirm" data-id="${b.id}">أكّد الإنجاز وقيّم</button>` : ''}
+  ${b.mine_as !== 'staff' && ['requested', 'accepted', 'paid'].includes(b.status) ? `<button type="button" class="btn sm ghost" data-act="svCancel" data-id="${b.id}">ألغِ</button>` : ''}
+  ${b.mine_as !== 'staff' && ['paid', 'done'].includes(b.status) ? `<button type="button" class="btn sm ghost" data-act="svDispute" data-id="${b.id}">اعترض</button>` : ''}
+  ${can('admin') && b.status === 'disputed' ? `<button type="button" class="btn sm danger" data-act="svResolve" data-id="${b.id}" data-total="${b.total}">احسم الاعتراض</button>` : ''}</div></div>`;
+V.services = async () => {
+  const k = S.svKind || 'equipment', R = await api('GET', `/api/services?kind=${k}${S.svGov ? `&gov=${encodeURIComponent(S.svGov)}` : ''}`);
+  const intro = { equipment: 'جرارات وحصادات ومكابس تبن وغيرها بالحجز اليومي في الموسم. أصحاب المعدات يعرضونها بسعرهم.', labor: 'رعاة وحصّادون وجزّازو صوف وعمال قطاف زيتون، بالأجرة اليومية والتقييم.', vet: 'احجز زيارة طبيب بيطري مرخّص لمزرعتك. لحملات التلقيح الجماعية للقرية افتح «الشراء الجماعي والحملات».' }[k];
+  return `<div><h1 class="title">الخدمات الزراعية</h1><p class="lead">${intro} المال يُحجز لدى البيزار حتى تؤكد إنجاز العمل.</p></div>
+  <div class="row tabs">${Object.entries(R.kinds).map(([x, t]) => `<button type="button" class="chip ${x === k ? 'on' : ''}" data-act="svKind" data-id="${x}">${t}</button>`).join('')}
+    <select data-change="svGov" style="width:auto" aria-label="المحافظة"><option value="">كل المحافظات</option>${R.governorates.map((g) => `<option ${g === S.svGov ? 'selected' : ''}>${g}</option>`).join('')}</select></div>
+  ${R.listings.length ? R.listings.map((l) => svCard(l, R)).join('') : '<div class="card empty">لا عروض هنا بعد.</div>'}
+  ${S.me ? `<details class="card"><summary><b>اعرض خدمتك في ${R.kinds[k]}</b></summary>${svListForm(R, k)}</details>
+  <h2>حجوزاتي${isOps() ? ' وكل الحجوزات' : ''}</h2>${R.bookings.length ? R.bookings.map(svBookingCard).join('') : '<div class="card empty">لا حجوزات.</div>'}` : '<p><a href="#/login">سجّل الدخول</a> لتحجز أو تعرض خدمتك.</p>'}
+  ${can('admin', 'accountant') ? `<form data-form="svFees" class="card f"><b class="full">نسبة المنصة من كل حجز مكتمل (فارغ = صفر)</b>${Object.entries(R.kinds).map(([x, t]) => `<label>${t} %<input name="${x}" type="number" min="0" max="30" step="0.01" value="${R.fees[x] ? R.fees[x] / 100 : ''}"></label>`).join('')}<div class="full"><button class="btn sm">احفظ</button></div></form>` : ''}`;
 };
 
 // ───────── «احجز بيعك» ─────────
@@ -2810,6 +2857,7 @@ async function route() {
   else if (h === '/prices') view = V.prices();
   else if (h === '/fees') view = V.fees();
   else if (h === '/book') view = V.book();
+  else if (h === '/services') view = V.services();
   else if (h === '/herd') view = V.herd();
   else if (h === '/warehouse') view = V.warehouse();
   else if (h === '/sacrifice') view = V.sacrifice();
@@ -2849,6 +2897,8 @@ document.addEventListener('change', async (e) => {
   if (e.target.matches('[data-oilmode]')) { S.oilMode = e.target.value; route(); return; }
   if (e.target.matches('[data-paym]')) { S.payM = e.target.value; route(); return; }
   if (e.target.matches('[data-rqnew]')) { S.rqNew = e.target.value; route(); return; }
+  if (e.target.matches('[data-change="svGov"]')) { S.svGov = e.target.value || null; route(); return; }
+  if (e.target.matches('[data-change="gdGov"]')) { S.gdGov = e.target.value || null; route(); return; }
   if (e.target.id === 'userSel' || e.target.matches('[data-usersel]')) {
     try { e.target.value ? await api('POST', '/api/login', { user_id: +e.target.value }) : await api('POST', '/api/logout'); await refreshMe(); if (!S.me && !PANEL) location.hash = '#/site'; route(); } catch (err) { toast(err.message, true); }
   }
@@ -2969,6 +3019,9 @@ const FORMS = {
   wrDecide: (f) => confirm('تصرف التمويل الآن من إيرادات المنصة؟') && run(() => api('POST', `/api/warehouse/pledges/${f.dataset.id}/decide`, { approve: true, amount: toMinor(f.amount.value), note: f.note.value }), 'صُرف التمويل.'),
   herdEvent: (f) => run(() => api('POST', '/api/herd/events', { kind: f.kind.value, animal_id: f.animal_id.value ? +f.animal_id.value : null, head_count: f.head_count.value || null, at: dateMs(f.at.value), product: f.product.value, dose: f.dose.value, weight_kg: f.weight_kg.value, qty_kg: f.qty_kg.value, cost: f.cost.value ? toMinor(f.cost.value) : null, currency: f.currency.value, next_due: dateMs(f.next_due.value), withdrawal_until: dateMs(f.withdrawal_until.value), newborn_tag: f.newborn_tag.value || null, newborn_sex: f.newborn_sex.value || null, note: f.note.value }), 'سُجّل.'),
   herdAnimal: (f) => run(() => api('POST', '/api/herd/animals', { tag: f.tag.value, name: f.name.value, species: f.species.value, sex: f.sex.value, breed: f.breed.value, birth_date: dateMs(f.birth_date.value), dam_tag: f.dam_tag.value, sire_tag: f.sire_tag.value, origin: f.origin.value }), 'أُضيف الرأس.'),
+  svListing: (f) => run(() => api('POST', `/api/services/listings${f.dataset.id ? `/${f.dataset.id}` : ''}`, { kind: f.dataset.kind, subtype: f.subtype.value, title: f.title.value, governorate: f.governorate.value, village: f.village.value, rate: toMinor(f.rate.value), rate_unit: f.rate_unit.value, currency: f.currency.value, phone: f.phone.value, with_operator: !!f.with_operator?.checked, license_no: f.license_no?.value, description: f.description.value, ...(f.active ? { active: f.active.checked } : {}) }), 'حُفظت الخدمة.'),
+  svBook: (f) => run(() => api('POST', '/api/services/book', { listing_id: +f.dataset.id, start_date: dateMs(f.start.value), units: +f.units.value, place: f.place.value, note: f.note.value }), 'أُرسل الطلب لصاحب الخدمة.'),
+  svFees: (f) => run(() => { const b = {}; for (const el of f.elements) if (el.name) b[el.name] = el.value === '' ? null : Math.round(parseFloat(el.value) * 100); return api('POST', '/api/services/fees', b); }, 'حُفظت النسب.'),
   bookNew: (f) => run(() => api('POST', '/api/bookings', { ...bookBody(f), seller_name: f.seller_name.value, phone: f.phone.value, ...(f.dataset.staff && f.seller_id.value ? { seller_id: +f.seller_id.value } : {}) }), 'أُرسل الحجز. سيتصل بك فريق البيزار.', () => route()),
   bookEdit: (f) => run(() => api('POST', `/api/bookings/${f.dataset.id}`, { ...bookBody(f), seller_name: f.seller_name.value, phone: f.phone.value, seller_id: f.seller_id.value ? +f.seller_id.value : null,
     status: f.status.value, assessor_id: f.assessor_id.value ? +f.assessor_id.value : null, sale_date: f.sale_date.value, cancel_reason: f.cancel_reason.value, staff_note: f.staff_note.value }), 'حُفظ الحجز.', () => route()),
@@ -3158,6 +3211,16 @@ const ACTS = {
   herdUser: (id) => { S.herdUser = id ? +id : null; route(); },
   herdAnimalDel: (id) => confirm('حذف الرأس وكل أحداثه؟') && run(() => api('POST', `/api/herd/animals/${id}/delete`), 'حُذف.'),
   herdEventDel: (id) => confirm('حذف الحدث؟') && run(() => api('POST', `/api/herd/events/${id}/delete`), 'حُذف.'),
+  svKind: (k) => { S.svKind = k; route(); },
+  svApprove: (id, b) => run(() => api('POST', `/api/services/listings/${id}/approve`, { ok: b.dataset.ok === '1' }), 'تم.'),
+  svDel: (id) => confirm('حذف الخدمة؟') && run(() => api('POST', `/api/services/listings/${id}/delete`), 'حُذفت أو أُوقفت.'),
+  svResp: (id) => run(() => api('POST', `/api/services/bookings/${id}`), 'تم.'),
+  svPay: (id) => confirm('يُحجز المبلغ من محفظتك لدى البيزار حتى تؤكد الإنجاز. تتابع؟') && run(() => api('POST', `/api/services/bookings/${id}/pay`), 'دُفع وحُجز المبلغ.'),
+  svDone: (id) => run(() => api('POST', `/api/services/bookings/${id}/done`), 'أُبلغ الزبون ليؤكد.'),
+  svConfirm: (id) => { const s = prompt('قيّم العمل من 1 إلى 5', '5'); if (s === null) return; return run(() => api('POST', `/api/services/bookings/${id}/confirm`, { stars: +s, review: prompt('كلمة عن العمل (اختياري)') || '' }), 'شكرًا، وصل الأجر لصاحب الخدمة.'); },
+  svCancel: (id) => { const r = prompt('سبب الإلغاء'); if (r === null) return; return run(() => api('POST', `/api/services/bookings/${id}/cancel`, { reason: r }), 'أُلغي.'); },
+  svDispute: (id) => { const r = prompt('ما المشكلة؟'); if (!r) return; return run(() => api('POST', `/api/services/bookings/${id}/dispute`, { reason: r }), 'وصل اعتراضك للإدارة.'); },
+  svResolve: (id, b) => { const v = prompt(`كم يُرد للزبون؟ (من ${+b.dataset.total / 100})`, '0'); if (v === null) return; const note = prompt('ملاحظة الحسم') || ''; return run(() => api('POST', `/api/services/bookings/${id}/resolve`, { refund: toMinor(v), note }), 'حُسم الاعتراض.'); },
   bookCancel: (id) => confirm('تلغي هذا الحجز؟') && run(() => api('POST', `/api/bookings/${id}/cancel`), 'أُلغي الحجز.', () => route()),
   bookDel: (id) => confirm('حذف الحجز نهائيًا؟ العرض الذي نشأ منه، إن وُجد، يبقى.') && run(() => api('POST', `/api/bookings/${id}/delete`), 'حُذف الحجز.', () => route()),
   asDel: (id) => confirm('حذف المقيّم نهائيًا؟ حجوزاته التي لم تُقيَّم تعود إلى «تم الاتصال».') && run(() => api('POST', `/api/assessors/${id}/delete`), 'حُذف المقيّم.', () => route()),

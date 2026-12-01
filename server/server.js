@@ -19,6 +19,7 @@ import * as BK from './bookings.js';
 import * as SAC from './sacrifice.js';
 import * as WR from './warehouse.js';
 import * as HB from './herd.js';
+import * as SV from './services.js';
 import { xfileSlot, addXFile, listXFiles, xfileForServe, removeXFile } from './xfiles.js';
 import * as CR from './credit.js';
 import { OPPX_SCHEMA, listExtras, pageExtras, addStrategy, removeStrategy } from './oppx.js';
@@ -64,6 +65,7 @@ export function createApp(db, { clock = () => Date.now(), uploads = process.env.
     d.releaseDue(db, now);
     SAC.remindDue(db, now); // تذكير أقساط الأضاحي
     HB.remindDue(db, now);  // مواعيد اللقاحات في دفتر المربّي
+    SV.autoComplete(db, now); // تأكيد الخدمات المنجزة بعد 48 ساعة
     CR.runCredit(db, now);       // الأجل الذي حلّ موعده: يوقف الشراء بالأجل ويُبلَّغ الكفيل، بلا غرامة      // ثمن ما سُلِّم ومرّت مهلة اعتراضه يُحوَّل للبائع
   }
   const isStaff = (u) => !!u && ['admin', 'ops', 'warehouse', 'accountant'].includes(u.role);
@@ -419,6 +421,23 @@ export function createApp(db, { clock = () => Date.now(), uploads = process.env.
     ['POST', /^\/api\/herd\/animals\/(\d+)\/delete$/, ({ user, m, now }) => HB.deleteAnimal(db, user, +m[1], now)],
     ['POST', /^\/api\/herd\/events$/, ({ user, b, now }) => HB.addEvent(db, user, b, now)],
     ['POST', /^\/api\/herd\/events\/(\d+)\/delete$/, ({ user, m, now }) => HB.deleteEvent(db, user, +m[1], now)],
+    // ٤) المعدات، ٥) العمالة، ٦) البيطري
+    ['GET', /^\/api\/services$/, ({ user, url }) => ({ listings: SV.listListings(db, user, { kind: url.searchParams.get('kind') || undefined, governorate: url.searchParams.get('gov') || undefined }),
+      bookings: user ? SV.myBookings(db, user) : [], kinds: SV.KINDS, subtypes: SV.SUBTYPES, units: SV.UNITS, governorates: d.GOVERNORATES, fees: Object.fromEntries(Object.keys(SV.KINDS).map((k) => [k, SV.feeBps(db, k)])) })],
+    ['POST', /^\/api\/services\/fees$/, ({ user, b, now }) => SV.setFees(db, user, b, now)],
+    ['POST', /^\/api\/services\/listings$/, ({ user, b, now }) => SV.saveListing(db, user, null, b, now)],
+    ['POST', /^\/api\/services\/listings\/(\d+)$/, ({ user, m, b, now }) => SV.saveListing(db, user, +m[1], b, now)],
+    ['POST', /^\/api\/services\/listings\/(\d+)\/approve$/, ({ user, m, b, now }) => SV.approveListing(db, user, +m[1], !!b.ok, now)],
+    ['POST', /^\/api\/services\/listings\/(\d+)\/delete$/, ({ user, m, now }) => SV.deleteListing(db, user, +m[1], now)],
+    ['POST', /^\/api\/services\/book$/, ({ user, b, now }) => SV.requestBooking(db, user, b, now)],
+    ['POST', /^\/api\/services\/bookings\/(\d+)\/(accept|reject)$/, ({ user, m, now }) => SV.respond(db, user, +m[1], m[2] === 'accept', now)],
+    ['POST', /^\/api\/services\/bookings\/(\d+)\/pay$/, ({ user, m, now }) => SV.payBooking(db, user, +m[1], now)],
+    ['POST', /^\/api\/services\/bookings\/(\d+)\/done$/, ({ user, m, now }) => SV.markDone(db, user, +m[1], now)],
+    ['POST', /^\/api\/services\/bookings\/(\d+)\/confirm$/, ({ user, m, b, now }) => SV.confirm(db, user, +m[1], b, now)],
+    ['POST', /^\/api\/services\/bookings\/(\d+)\/rate$/, ({ user, m, b, now }) => SV.rate(db, user, +m[1], b, now)],
+    ['POST', /^\/api\/services\/bookings\/(\d+)\/cancel$/, ({ user, m, b, now }) => SV.cancelBooking(db, user, +m[1], b.reason, now)],
+    ['POST', /^\/api\/services\/bookings\/(\d+)\/dispute$/, ({ user, m, b, now }) => SV.dispute(db, user, +m[1], b.reason, now)],
+    ['POST', /^\/api\/services\/bookings\/(\d+)\/resolve$/, ({ user, m, b, now }) => SV.resolve(db, user, +m[1], +b.refund, b.note, now)],
     ['GET', /^\/api\/bookings$/, ({ user }) => BK.listBookings(db, user)],
     ['POST', /^\/api\/bookings$/, ({ user, b, now }) => BK.createBooking(db, user, b, now)],
     ['GET', /^\/api\/bookings\/(\d+)$/, ({ user, m }) => BK.getBooking(db, user, +m[1])],
