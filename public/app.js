@@ -139,11 +139,11 @@ phone.addEventListener('change', () => { if ((location.hash || '') === '#/admin'
 const NAV = PANEL ? [
   ['التشغيل', [['#/admin', 'الإدارة والتسويات', 'shield'], ['#/ops', 'أكمل الشحنة', 'board'], ['#/supply', 'توريد المنصة', 'truck'], ['#/make', 'التصنيع والتعبئة', 'factory'], ['#/support', 'خدمة العملاء', 'slip']]],
   ['السوق والتمويل', [['#/auctions', 'العروض والاعتماد', 'gavel'], ['#/livestock', 'المواشي', 'sheep'], ['#/opps', 'فرص الحصص', 'shares'], ['#/farm', 'تمويل الموسم', 'leaf'], ['#/credit', 'الشراء بالأجل', 'slip'], ['#/feed', 'مراكز العلف والحبوب', 'feed'], ['#/requests', 'طلبات الشراء', 'slip'], ['#/prices', 'نشرة الأسعار', 'chart']]],
-  ['الأقسام الجديدة', [['#/sacrifice', 'أضحيتك من البيزار', 'sheep'], ['#/book', 'احجز بيعك', 'board'], ['#/warehouse', 'إيصال المستودع', 'feed'], ['#/herd', 'دفتر المربّي', 'slip'], ['#/services', 'المعدات والعمالة', 'truck'], ['#/experts', 'الطبيب والمهندس الذكي', 'vet'], ['#/pharmacy', 'الصيدليات البيطرية والزراعية', 'pharm'], ['#/group', 'الشراء الجماعي والحملات', 'feed'], ['#/live', 'بث مباشر', 'gavel'], ['#/byproducts', 'المنتجات الجانبية', 'board'], ['#/calendar', 'تقويم المزارع', 'leaf']]],
+  ['الأقسام الجديدة', [['#/sacrifice', 'أضحيتك من البيزار', 'sheep'], ['#/book', 'احجز بيعك', 'board'], ['#/warehouse', 'إيصال المستودع', 'feed'], ['#/herd', 'دفتر المربّي', 'slip'], ['#/services', 'المعدات والعمالة', 'truck'], ['#/team', 'فريق البيزار', 'vet'], ['#/pharmacy', 'الصيدليات البيطرية والزراعية', 'pharm'], ['#/group', 'الشراء الجماعي والحملات', 'feed'], ['#/live', 'بث مباشر', 'gavel'], ['#/byproducts', 'المنتجات الجانبية', 'board'], ['#/calendar', 'تقويم المزارع', 'leaf']]],
   ['النماذج', [['#/notary', 'توثيق العقود لدى الكاتب بالعدل', 'slip'], ['#/print/vet', 'نموذج الشهادة البيطرية', 'slip'], ['#/verify', 'التحقق من شهادة أو عقد', 'shield']]],
 ] : [
   ['السوق', [['#/', 'الرئيسية', 'home'], ['#/auctions', 'السوق والمزادات', 'gavel'], ['#/livestock', 'المواشي', 'sheep'], ['#/oil', 'زيت الزيتون', 'oil'], ['#/opps', 'فرص الحصص', 'shares'], ['#/mine', 'حصصي', 'slip'], ['#/record', 'سجل الأداء', 'chart'], ['#/requests', 'طلبات الشراء', 'slip'], ['#/urgent', 'بيع مستعجل', 'truck'], ['#/feed', 'مراكز العلف والحبوب', 'feed'], ['#/feed/mix', 'حاسبة خلطة العلف', 'feed'], ['#/credit', 'الشراء بالأجل', 'slip'], ['#/farm', 'تمويل الموسم', 'leaf'], ['#/prices', 'نشرة الأسعار', 'chart']]],
-  ['خدمات المزارع والمربّي', [['#/sacrifice', 'أضحيتك من البيزار', 'sheep'], ['#/book', 'احجز بيعك', 'board'], ['#/warehouse', 'إيصال المستودع', 'feed'], ['#/herd', 'دفتر المربّي', 'slip'], ['#/services', 'المعدات والعمالة', 'truck'], ['#/experts', 'الطبيب والمهندس الذكي', 'vet'], ['#/pharmacy', 'الصيدليات البيطرية والزراعية', 'pharm'], ['#/group', 'الشراء الجماعي والحملات', 'feed'], ['#/live', 'بث مباشر', 'gavel'], ['#/byproducts', 'المنتجات الجانبية', 'board'], ['#/calendar', 'تقويم المزارع', 'leaf']]],
+  ['خدمات المزارع والمربّي', [['#/sacrifice', 'أضحيتك من البيزار', 'sheep'], ['#/book', 'احجز بيعك', 'board'], ['#/warehouse', 'إيصال المستودع', 'feed'], ['#/herd', 'دفتر المربّي', 'slip'], ['#/services', 'المعدات والعمالة', 'truck'], ['#/team', 'فريق البيزار', 'vet'], ['#/pharmacy', 'الصيدليات البيطرية والزراعية', 'pharm'], ['#/group', 'الشراء الجماعي والحملات', 'feed'], ['#/live', 'بث مباشر', 'gavel'], ['#/byproducts', 'المنتجات الجانبية', 'board'], ['#/calendar', 'تقويم المزارع', 'leaf']]],
   ['قريبًا', [['#/veg', 'سوق الخضار', 'leaf'], ['#/fruits', 'سوق الفواكه والثمار', 'fruit'], ['#/export', 'التصدير', 'ship']]],
   ['عن التطبيق', [['#/scenario', 'كيف يعمل التطبيق', 'route']]],
 ];
@@ -1169,40 +1169,24 @@ async function chatPoll() {
 setInterval(chatPoll, 3000);
 new MutationObserver(() => { const b = $('#chatBox'); if (b && !b.dataset.ready) chatPoll(); }).observe(document.body, { childList: true, subtree: true });
 
-// ───────── الطبيب البيطري والمهندس الزراعي الذكي ─────────
-const exMd = (t) => esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/^#{1,4} (.+)$/gm, '<b>$1</b>').replace(/^[-•] (.+)$/gm, '• $1').replace(/\n/g, '<br>');
-const EXI = { vet: 'vet', agri: 'leaf' };
-const exNewConv = () => `c-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
-const exLine = (m) => `<div class="exmsg ${m.role === 'user' ? 'me' : 'ai'}">${m.role === 'user' ? `${m.has_image ? '<span class="small muted">📷 صورة مرفقة</span><br>' : ''}${esc(m.content)}` : `${exMd(m.content)}${m.id ? `<div class="small muted" style="margin-top:6px">هل أفادك؟ <button type="button" class="linkbtn${m.rating === 1 ? ' on' : ''}" data-act="exRate" data-id="${m.id}:1">نعم</button> · <button type="button" class="linkbtn${m.rating === -1 ? ' on' : ''}" data-act="exRate" data-id="${m.id}:-1">لا</button></div>` : ''}`}</div>`;
-V.experts = async () => {
-  const k = S.exKind || (['agri_pharmacy'].includes(S.me?.account_type) ? 'agri' : 'vet');
-  const R = await api('GET', '/api/experts');
-  if (!S.exConv?.[k]) S.exConv = { ...(S.exConv || {}), [k]: exNewConv() };
-  const conv = S.exConv[k];
-  const msgs = S.me ? await api('GET', `/api/experts/conv/${conv}`).catch(() => []) : [];
-  const convs = S.me ? await api('GET', `/api/experts/${k}/convs`).catch(() => []) : [];
-  const hello = k === 'vet' ? 'اسألني عن أي شيء يخص أغنامك وماعزك وأبقارك وإبلك: الأعراض والأمراض، الأدوية وجرعاتها وفترة السحب، اللقاحات ومواعيدها، الولادة، والأعلاف وتركيب الخلطات. صوّر الحيوان المريض إن استطعت.'
-    : 'اسألني عن أي شيء يخص أرضك ومحصولك: مواعيد الزراعة والبذار، التسميد وكمياته، الري، الآفات والأمراض ونقص العناصر، المبيدات وفترة الأمان، والحصاد والتخزين. صوّر الورقة أو الثمرة المصابة إن استطعت.';
-  return `<div><h1 class="title">الخبير الذكي</h1><p class="lead">طبيب بيطري ومهندس زراعي بالذكاء الاصطناعي، يجيبانك في أي وقت.</p>
-  <div class="row tabs">${Object.entries(R.experts).map(([x, t]) => `<button type="button" class="chip ${x === k ? 'on' : ''}" data-act="exKind" data-id="${x}">${ic(EXI[x])} ${t}</button>`).join('')}</div>
-  ${isOps() ? `<div class="card"><div class="row between"><b>إدارة الخبير الذكي</b><button type="button" class="btn sm ${R.on ? 'ghost' : ''}" data-act="exToggle" data-id="${R.on ? 0 : 1}">${R.on ? 'إيقاف مؤقت' : 'تشغيل'}</button></div>
-    <p class="small">${R.ready ? 'يعمل الآن.' : R.on ? 'متوقف: لم يُضبط مفتاح ANTHROPIC_API_KEY على الخادم.' : 'أوقفته الإدارة.'}${R.stats ? ` أسئلة آخر 24 ساعة: ${R.stats.today.map((x) => `${R.experts[x.expert]} ${x.n}`).join('، ') || '0'}. مستخدمون في 30 يومًا: ${R.stats.users}. التقييم: ${R.stats.ratings.map((x) => `${R.experts[x.expert]} 👍${x.up} 👎${x.down}`).join('، ') || 'لا تقييمات'}.` : ''} المحادثات خاصة بأصحابها ولا تظهر للإدارة.</p></div>` : ''}
-  <div class="card chatcard"><div class="row between"><h2 style="margin:0">${ic(EXI[k])} ${R.experts[k]}</h2>${S.me ? `<button type="button" class="btn sm ghost" data-act="exNew">محادثة جديدة</button>` : ''}</div>
-    <div id="exBox" style="max-height:460px;overflow-y:auto;margin:10px 0;padding:8px;border:1px solid var(--line);border-radius:10px;background:var(--bg,#fafaf7)">
-      ${exLine({ role: 'assistant', content: hello })}${msgs.map(exLine).join('')}</div>
-    ${!R.ready ? '<p class="small muted">الخبير الذكي غير متاح الآن.</p>' : S.me ? `<form data-form="exAsk" data-kind="${k}" data-conv="${conv}">
-      <textarea name="text" rows="3" maxlength="2000" placeholder="${k === 'vet' ? 'مثال: نعجة عمرها سنتان، لا تأكل منذ يومين وحرارتها مرتفعة وتسعل…' : 'مثال: أوراق القمح صفراء من الأطراف بعد المطر، والنبات في مرحلة الإشطاء…'}"></textarea>
-      <div class="row between" style="margin-top:8px"><label class="small" style="margin:0">📷 صورة (اختياري) <input name="img" type="file" accept="image/*" capture="environment" style="width:auto"></label><button class="btn">اسأل</button></div></form>` : needLogin('سجّل الدخول لتسأل الخبير')}
-    <p class="small muted" style="margin-top:8px">إجابات الذكاء الاصطناعي إرشادية ولا تغني عن معاينة الطبيب البيطري أو المهندس الزراعي. اقرأ نشرة الدواء أو المبيد والتزم بها. في الحالات الطارئة أو عند الاشتباه بمرض معدٍ اتصل بالطبيب البيطري الرسمي في منطقتك فورًا.</p></div>
-  ${convs.length > 1 ? `<details class="card"><summary><b>محادثاتك السابقة</b></summary>${convs.map((c) => `<p><button type="button" class="linkbtn" data-act="exOpen" data-id="${esc(c.conv)}">${esc((c.first || '').slice(0, 80))}</button> <span class="small muted">${new Date(c.last).toLocaleDateString('ar', { numberingSystem: 'latn' })}</span></p>`).join('')}</details>` : ''}</div>`;
+// ───────── صفحة فريق البيزار ─────────
+const TEAM_ABOUT = { sec: 'تستقبلك وتفهم حاجتك وتوصلك للمختص.', vet: 'صحة مواشيك: الأمراض والأدوية وجرعاتها وفترة السحب، اللقاحات، الولادة، والأعلاف والخلطات.', agri: 'أرضك ومحصولك: مواعيد الزراعة، التسميد، الري، الآفات والأمراض، المبيدات وفترة الأمان.', dallal: 'الأسعار والعروض، البيع والشراء، حالة طلبك، ويحوّلك لموظف عند الحاجة.' };
+V.team = async () => {
+  const R = await api('GET', '/api/team'), ord = ['sec', 'vet', 'agri', 'dallal'];
+  const av = (k) => (R.members[k].photo ? `/team-av/${R.members[k].photo}` : k === 'dallal' ? '/assets/assistant.webp' : `/assets/team/${k}.svg`);
+  return `<div><h1 class="title">فريق البيزار</h1><p class="lead">سكرتيرة وطبيب بيطري ومهندس زراعي ودلّال، بالذكاء الاصطناعي، يردّون عليك بالكتابة وبالصوت في أي وقت. اطلب أي واحد منهم، أو قل للسكرتيرة «ابعتلي الدكتور».</p>
+  <div class="teamgrid">${ord.map((k) => `<div class="card teamcard"><img src="${av(k)}" alt="${esc(R.members[k].name)}"><h2 style="margin:8px 0 0">${esc(R.members[k].name)}</h2><p class="small muted" style="margin:2px 0 6px">${esc(R.members[k].role)}</p><p class="small">${TEAM_ABOUT[k]}</p>
+    ${R.ready ? `<button type="button" class="btn wide" data-act="teamOpen" data-id="${k}">اطلب ${esc(R.members[k].name)}</button>` : ''}</div>`).join('')}</div>
+  ${R.ready ? '' : '<div class="card empty">الفريق غير متاح الآن.</div>'}
+  <p class="small muted">إجابات الذكاء الاصطناعي إرشادية ولا تغني عن معاينة الطبيب البيطري أو المهندس الزراعي. اقرأ نشرة الدواء أو المبيد والتزم بها، وفي الحالات الطارئة أو عند الاشتباه بمرض معدٍ اتصل بالطبيب البيطري الرسمي في منطقتك فورًا.</p>
+  ${S.me?.role === 'admin' || isOps() ? `<details class="card" open><summary><b>إدارة الفريق</b></summary>
+    <p class="small">${R.ready ? 'يعمل الآن.' : R.on ? 'متوقف: لم يُضبط مفتاح ANTHROPIC_API_KEY على الخادم.' : 'أوقفته الإدارة.'} ${R.voice ? `الصوت الطبيعي مفعّل (${esc(R.voice.provider)})، ولكل عضو صوته.` : 'الصوت من المتصفح (لم يُضبط مزوّد صوت على الخادم).'}
+    ${R.stats ? `ردود آخر 24 ساعة: ${R.stats.today.map((x) => `${esc(R.members[x.member]?.name)} ${x.n}`).join('، ') || '0'}. مستخدمون في 30 يومًا: ${R.stats.users}. التقييم: ${R.stats.ratings.map((x) => `${esc(R.members[x.member]?.name)} 👍${x.up} 👎${x.down}`).join('، ') || 'لا تقييمات'}.` : ''} المحادثات خاصة بأصحابها، إلا ما حوّله الدلال لخدمة العملاء.</p>
+    ${S.me?.role === 'admin' ? `<button type="button" class="btn sm ${R.on ? 'ghost' : ''}" data-act="teamToggle" data-id="${R.on ? 0 : 1}">${R.on ? 'إيقاف الفريق مؤقتًا' : 'تشغيل الفريق'}</button>
+    <form data-form="teamNames" class="grid2" style="margin-top:10px">${ord.map((k) => `<label>اسم ${esc(R.members[k].role)}<input name="${k}" maxlength="30" value="${esc(R.members[k].name)}"></label>`).join('')}<button class="btn">احفظ الأسماء</button></form>
+    <h3>الصور</h3><div class="row" style="flex-wrap:wrap;gap:12px">${ord.map((k) => `<form data-form="teamPhoto" data-id="${k}" class="card" style="margin:0;text-align:center;min-width:180px"><img src="${av(k)}" alt="" width="72" height="72" style="border-radius:50%;object-fit:cover"><br><span class="small">${esc(R.members[k].role)}</span>
+      <input name="f" type="file" accept="image/*" required style="margin:6px 0"><button class="btn sm">غيّر الصورة</button>${R.members[k].photo ? ` <button type="button" class="linkbtn" data-act="teamPhotoReset" data-id="${k}">الصورة الأصلية</button>` : ''}</form>`).join('')}</div>` : ''}</details>` : ''}</div>`;
 };
-// تصغير الصورة في المتصفح قبل الإرسال
-async function exImage(file) {
-  if (!file) return null;
-  const bmp = await createImageBitmap(file); const max = 1280, r = Math.min(1, max / Math.max(bmp.width, bmp.height));
-  const c = document.createElement('canvas'); c.width = Math.round(bmp.width * r); c.height = Math.round(bmp.height * r); c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
-  return { media_type: 'image/jpeg', data: c.toDataURL('image/jpeg', 0.82).split(',')[1] };
-}
 
 // ───────── «احجز بيعك» ─────────
 const STG_TONE = { new: 'warn', contacted: 'info', assessing: 'info', assessed: 'info', listed: 'ok', sold: 'ok', unsold: '', cancelled: 'bad' };
@@ -3137,7 +3121,7 @@ async function route() {
   else if (h === '/prices') view = V.prices();
   else if (h === '/fees') view = V.fees();
   else if (h === '/book') view = V.book();
-  else if (h === '/experts') view = V.experts();
+  else if (h === '/team' || h === '/experts') view = V.team();
   else if (h === '/pharmacy') view = V.pharmacy();
   else if (h === '/calendar') view = V.calendar();
   else if (h === '/live') view = V.live();
@@ -3327,17 +3311,8 @@ const FORMS = {
   lvSettings: (f) => run(() => api('POST', '/api/live/settings', { mode: f.mode.value, page_id: f.page_id.value, page_url: f.page_url.value, rtmp: f.rtmp.value, api: f.api.value, ...(f.token.value ? { token: f.token.value } : {}), ...(f.key.value ? { key: f.key.value } : {}) }), 'حُفظت إعدادات البث.'),
   chatSend: async (f) => { try { await api('POST', `/api/live/chat/${f.dataset.ch}`, { text: f.text.value }); f.text.value = ''; chatPoll(); } catch (e) { toast(e.message, true); } },
   lotSet: (f) => run(() => api('POST', '/api/live/general/lot', { auction_id: f.lot.value ? +f.lot.value : null }), 'تغيّر العرض المعروض للمزايدة.'),
-  exAsk: async (f) => {
-    const text = f.text.value.trim(), file = f.img.files[0];
-    if (!text && !file) return toast('اكتب سؤالك أو أرفق صورة.', true);
-    const box = $('#exBox'), btn = f.querySelector('button'); btn.disabled = true;
-    box.insertAdjacentHTML('beforeend', exLine({ role: 'user', content: text || 'ماذا ترى في هذه الصورة؟', has_image: !!file }) + '<div class="exmsg ai" id="exWait"><span class="small muted">يكتب الآن…</span></div>'); box.scrollTop = box.scrollHeight;
-    try {
-      const r = await api('POST', `/api/experts/${f.dataset.kind}/ask`, { conv: f.dataset.conv, text, image: await exImage(file) });
-      $('#exWait')?.remove(); box.insertAdjacentHTML('beforeend', exLine({ role: 'assistant', content: r.reply, id: r.id })); f.reset();
-    } catch (e) { $('#exWait')?.remove(); toast(e.message, true); }
-    btn.disabled = false; box.scrollTop = box.scrollHeight;
-  },
+  teamNames: (f) => run(() => api('POST', '/api/team/names', Object.fromEntries(['sec', 'vet', 'agri', 'dallal'].map((k) => [k, f[k].value]))), 'حُفظت الأسماء. تظهر للناس بعد تحديث الصفحة.'),
+  teamPhoto: async (f) => { const file = f.f.files[0]; if (!file) return; run(async () => api('POST', `/api/team/photo/${f.dataset.id}`, { data: await shrinkImage(file) }), 'تغيّرت الصورة.'); },
   bookNew: (f) => run(() => api('POST', '/api/bookings', { ...bookBody(f), seller_name: f.seller_name.value, phone: f.phone.value, ...(f.dataset.staff && f.seller_id.value ? { seller_id: +f.seller_id.value } : {}) }), 'أُرسل الحجز. سيتصل بك فريق البيزار.', () => route()),
   bookEdit: (f) => run(() => api('POST', `/api/bookings/${f.dataset.id}`, { ...bookBody(f), seller_name: f.seller_name.value, phone: f.phone.value, seller_id: f.seller_id.value ? +f.seller_id.value : null,
     status: f.status.value, assessor_id: f.assessor_id.value ? +f.assessor_id.value : null, sale_date: f.sale_date.value, cancel_reason: f.cancel_reason.value, staff_note: f.staff_note.value }), 'حُفظ الحجز.', () => route()),
@@ -3560,11 +3535,9 @@ const ACTS = {
   lvStop: () => confirm('إيقاف البث؟') && lvEnd(true),
   chatHide: async (id) => { try { await api('POST', `/api/live/chat/msg/${id}/hide`); $(`.chatmsg[data-id="${id}"]`)?.classList.add('hid'); } catch (e) { toast(e.message, true); } },
   chatBan: async (id) => { if (!confirm('إيقاف هذا الشخص عن الكتابة في البث وإخفاء رسائله؟')) return; try { await api('POST', `/api/live/chat/ban/${id}`, { on: true }); toast('أُوقف عن الكتابة.'); } catch (e) { toast(e.message, true); } },
-  exKind: (k) => { S.exKind = k; route(); },
-  exNew: () => { const k = S.exKind || 'vet'; S.exConv = { ...(S.exConv || {}), [k]: exNewConv() }; route(); },
-  exOpen: (c) => { const k = S.exKind || 'vet'; S.exConv = { ...(S.exConv || {}), [k]: c }; route(); },
-  exRate: async (v) => { const [id, s] = String(v).split(':'); try { await api('POST', `/api/experts/rate/${id}`, { stars: +s }); toast('شكرًا لتقييمك.'); } catch (e) { toast(e.message, true); } },
-  exToggle: (on) => run(() => api('POST', '/api/experts/toggle', { on: on === '1' || on === 1 }), 'تم.'),
+  teamOpen: (k) => { if (!$('#bzc')) return toast('الفريق غير متاح الآن.', true); chatOpen(true, k); },
+  teamToggle: (on) => run(() => api('POST', '/api/team/toggle', { on: on === '1' }), 'تم.'),
+  teamPhotoReset: (k) => run(() => api('POST', `/api/team/photo/${k}`, { reset: true }), 'رجعت الصورة الأصلية.'),
   bookCancel: (id) => confirm('تلغي هذا الحجز؟') && run(() => api('POST', `/api/bookings/${id}/cancel`), 'أُلغي الحجز.', () => route()),
   bookDel: (id) => confirm('حذف الحجز نهائيًا؟ العرض الذي نشأ منه، إن وُجد، يبقى.') && run(() => api('POST', `/api/bookings/${id}/delete`), 'حُذف الحجز.', () => route()),
   asDel: (id) => confirm('حذف المقيّم نهائيًا؟ حجوزاته التي لم تُقيَّم تعود إلى «تم الاتصال».') && run(() => api('POST', `/api/assessors/${id}/delete`), 'حُذف المقيّم.', () => route()),
@@ -3636,24 +3609,28 @@ if (TTS) { pickVoice(); TTS.addEventListener?.('voiceschanged', pickVoice); }
 const spoken = (t) => t.replace(/#\/[a-z0-9/-]+/gi, '').replace(/\*\*/g, '').replace(/ل\.س/g, ' ليرة سورية').replace(/\$/g, ' دولار').replace(/[()]/g, '، ').replace(/\s+/g, ' ').trim();
 // الصوت الطبيعي من الخادم إن فُعّل (Azure أو OpenAI أو ElevenLabs)، وإلا صوت المتصفح
 function hush() { TTS?.cancel(); if (VOICE.audio) { VOICE.audio.pause(); URL.revokeObjectURL(VOICE.audio.src); VOICE.audio = null; } $('#bzc')?.classList.remove('speaking'); }
-function speakBrowser(text) {
+// صوت أنثوي للسكرتيرة وذكوري للباقين حين يُقرأ بصوت المتصفح
+const FEMALE = /female|woman|amany|zariyah|salma|laila|hoda|mouna|sana|fatima|rana|reem|maged?a/i;
+function speakBrowser(text, member) {
   if (!TTS) return;
-  const u = new SpeechSynthesisUtterance(spoken(text));
-  u.lang = VOICE.ar?.lang || 'ar-SA'; if (VOICE.ar) u.voice = VOICE.ar; u.rate = 0.95;
+  const u = new SpeechSynthesisUtterance(spoken(text)), vs = TTS.getVoices().filter((v) => /^ar/i.test(v.lang));
+  const she = member === 'sec', v = (she ? vs.find((x) => FEMALE.test(x.name)) : vs.find((x) => /^ar[-_]SY/i.test(x.lang) && !FEMALE.test(x.name)) || vs.find((x) => !FEMALE.test(x.name))) || VOICE.ar;
+  u.lang = v?.lang || 'ar-SA'; if (v) u.voice = v; u.rate = 0.95; u.pitch = she && !(v && FEMALE.test(v.name)) ? 1.35 : member === 'vet' ? 0.9 : 1;
+  u.onstart = () => $('#bzc')?.classList.add('speaking'); u.onend = () => $('#bzc')?.classList.remove('speaking');
   TTS.speak(u);
 }
-async function speak(text) {
+async function speak(text, member = CHAT.member || 'dallal') {
   hush();
-  if (!CHAT.natural) return speakBrowser(text);
+  if (!CHAT.natural) return speakBrowser(text, member);
   const seq = (VOICE.seq = (VOICE.seq || 0) + 1);
   try {
-    const r = await fetch('/api/assistant/speak', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text }) });
+    const r = await fetch('/api/assistant/speak', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text, member }) });
     if (!r.ok) throw new Error('tts');
     const blob = await r.blob(); if (seq !== VOICE.seq) return; // جاء رد أحدث أثناء التحميل
     const a = VOICE.audio = new Audio(URL.createObjectURL(blob));
     a.onplay = () => $('#bzc')?.classList.add('speaking'); a.onended = a.onpause = () => $('#bzc')?.classList.remove('speaking');
     await a.play();
-  } catch { if (seq === VOICE.seq) speakBrowser(text); }
+  } catch { if (seq === VOICE.seq) speakBrowser(text, member); }
 }
 function listen() {
   if (!SR) return;
@@ -3670,67 +3647,128 @@ function listen() {
 function setVoice(on) { VOICE.on = on; store.set('bz-voice', on ? '1' : '0'); const b = $('#bzc-spk'); if (b) { b.setAttribute('aria-pressed', on); b.title = on ? 'إيقاف الرد بالصوت' : 'الرد بالصوت'; b.classList.toggle('on', on); } if (!on) hush(); }
 const IC_MIC = '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7"/></svg>';
 const IC_SPK = '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/></svg>';
-const CHAT_SUG = ['كم سعر الخروف اليوم؟', 'كيف أبيع زيت الزيتون؟', 'وين وصل طلبي؟', 'كيف يصير الاستلام من المركز؟'];
+// ───── فريق البيزار: السكرتيرة والطبيب والمهندس والدلال، كل واحد بصورته واسمه وصوته ─────
+const TEAM_ORDER = ['sec', 'vet', 'agri', 'dallal'];
+const TEAM_SUG = {
+  sec: ['بدي الدكتور', 'ابعتلي المهندس الزراعي', 'بدي أسأل عن الأسعار', 'مين أنتو؟'],
+  vet: ['نعجتي ما عم تاكل وحرارتها عالية', 'شو برنامج تلقيح الغنم؟', 'خلطة علف تسمين للخواريف', 'دوا للديدان عند الماعز'],
+  agri: ['إيمتى بزرع القمح البعل؟', 'ورق الزيتون عم يصفرّ', 'كم سماد بحط للدونم؟', 'مبيد للمن على الخضار'],
+  dallal: ['كم سعر الخروف اليوم؟', 'كيف أبيع زيت الزيتون؟', 'وين وصل طلبي؟', 'كيف يصير الاستلام من المركز؟'],
+};
+const avatarOf = (k) => { const m = CHAT.team?.[k]; return m?.photo ? `/team-av/${m.photo}` : k === 'dallal' ? '/assets/assistant.webp' : `/assets/team/${k}.svg`; };
+const memberName = (k) => CHAT.team?.[k]?.name || 'الدلال';
+const memberRole = (k) => CHAT.team?.[k]?.role || '';
+const greetOf = (k) => ({ sec: `أهلين وسهلين، معك ${memberName('sec')} من فريق البيزار. قلّي شو بتحتاج، وبوصلك للدكتور أو المهندس أو الدلال.`,
+  vet: `أهلين، معك ${memberName('vet')}، الطبيب البيطري. احكيلي شو صاير مع غنمك أو ماعزك أو بقرك، وإذا فيك صوّرلي الحيوان.`,
+  agri: `أهلين، معك ${memberName('agri')}، المهندس الزراعي. شو زارع، ووين، وشو المشكلة؟ وإذا فيك صوّرلي الورقة أو الثمرة.`,
+  dallal: `أهلين، معك ${memberName('dallal')}، دلّال سوق البيزار. اسألني عن الأسعار أو العروض أو البيع والشراء أو حالة طلبك.` })[k];
+function teamConv() { let c = CHAT.tconv || store.get('bz-tconv'); if (!c) { c = uuid().replace(/[^A-Za-z0-9-]/g, ''); store.set('bz-tconv', c); } return (CHAT.tconv = c); }
+function chatHead() {
+  const k = CHAT.mode === 'team' ? CHAT.member : 'dallal';
+  $('#bzc-who').innerHTML = `<img class="bzc-av lg" src="${avatarOf(k)}" alt="" width="58" height="58"><div><b>${esc(CHAT.mode === 'team' ? memberName(k) : 'الدلال')}</b><small>${esc(CHAT.mode === 'team' ? memberRole(k) : 'يرد فورًا، ويحوّلك لموظف عند الحاجة')}</small></div>`;
+  $('#bzc').dataset.member = k;
+  const row = $('#bzc-team'); if (row) row.innerHTML = TEAM_ORDER.map((m) => `<button type="button" class="bzc-mem ${m === k ? 'on' : ''}" data-chat="member" data-m="${m}" aria-pressed="${m === k}" title="اطلب ${esc(memberRole(m))}"><img src="${avatarOf(m)}" alt="" width="40" height="40"><span>${esc(memberName(m))}</span></button>`).join('');
+  $('#bzc-sug').innerHTML = (CHAT.mode === 'team' ? TEAM_SUG[k] : TEAM_SUG.dallal).map((q) => `<button type="button" class="chip" data-chat="ask">${esc(q)}</button>`).join('');
+  $('#bzc-img').hidden = !(CHAT.mode === 'team' && ['vet', 'agri'].includes(k) && S.me);
+  $('#bzc-staff').hidden = k !== 'dallal';
+}
 function chatRender() {
   const log = $('#bzc-log'); if (!log) return;
-  log.innerHTML = (CHAT.msgs.length ? '' : `<div class="bzm assistant">أهلًا، أنا الدلال، أخدمك في سوق البيزار. اسألني كتابةً أو بصوتك عن الأسعار، أو العروض، أو طريقة البيع والشراء، أو حالة طلبك.</div>`)
-    + CHAT.msgs.map((m, i) => `<div class="bzm ${m.role}">${m.role === 'user' ? esc(m.text).replace(/\n/g, '<br>') : chatHtml(m.text) + (TTS ? `<button type="button" class="bzc-play" data-chat="play" data-i="${i}" aria-label="استمع للرد">${IC_SPK}</button>` : '')}</div>`).join('')
-    + (CHAT.busy ? '<div class="bzm assistant typing" aria-label="يكتب"><i></i><i></i><i></i></div>' : '');
-  $('#bzc-sug').hidden = CHAT.msgs.length > 0;
+  const k = CHAT.mode === 'team' ? CHAT.member : 'dallal';
+  const who = (m) => CHAT.mode === 'team' ? `<span class="bzm-who"><img src="${avatarOf(m.member || 'dallal')}" alt="" width="22" height="22">${esc(memberName(m.member || 'dallal'))}</span>` : '';
+  log.innerHTML = (CHAT.msgs.length ? '' : `<div class="bzm assistant">${who({ member: k })}${esc(CHAT.mode === 'team' ? greetOf(k) : 'أهلًا، أنا الدلال، أخدمك في سوق البيزار. اسألني كتابةً أو بصوتك عن الأسعار، أو العروض، أو طريقة البيع والشراء، أو حالة طلبك.')}</div>`)
+    + CHAT.msgs.map((m, i) => m.role === 'user' ? `<div class="bzm user">${m.img ? '<span class="small">📷 صورة</span><br>' : ''}${esc(m.text).replace(/\n/g, '<br>')}</div>`
+      : `<div class="bzm assistant">${who(m)}${chatHtml(m.text)}${TTS || CHAT.natural ? `<button type="button" class="bzc-play" data-chat="play" data-i="${i}" aria-label="استمع للرد">${IC_SPK}</button>` : ''}${m.id ? `<span class="bzc-rate"><button type="button" data-chat="rate" data-id="${m.id}" data-s="1" class="${m.r === 1 ? 'on' : ''}" aria-label="مفيد">👍</button><button type="button" data-chat="rate" data-id="${m.id}" data-s="-1" class="${m.r === -1 ? 'on' : ''}" aria-label="غير مفيد">👎</button></span>` : ''}</div>`).join('')
+    + (CHAT.busy ? `<div class="bzm assistant typing" aria-label="يكتب">${who({ member: k })}<i></i><i></i><i></i></div>` : '');
+  $('#bzc-sug').hidden = CHAT.msgs.length > 0 && !CHAT.switched;
   log.scrollTop = log.scrollHeight;
 }
-function chatSave() { store.set('bz-msgs', JSON.stringify(CHAT.msgs.slice(-30))); }
+function chatSave() { store.set('bz-msgs', JSON.stringify(CHAT.msgs.slice(-40))); store.set('bz-member', CHAT.member || 'sec'); }
+// يبدّل العضو الظاهر: يدخل بصورته واسمه ويرحّب
+function setMember(k, greet = true) {
+  if (!TEAM_ORDER.includes(k) || CHAT.mode !== 'team') return;
+  const changed = CHAT.member !== k; CHAT.member = k; CHAT.switched = greet;
+  chatHead(); const av = $('#bzc-who .bzc-av'); av?.classList.remove('enter'); void av?.offsetWidth; av?.classList.add('enter');
+  if (changed && greet && CHAT.msgs.length) { CHAT.msgs.push({ role: 'assistant', member: k, text: greetOf(k) }); if (VOICE.on) speak(greetOf(k), k); }
+  chatSave(); chatRender();
+}
+function shrinkImage(file) {
+  return new Promise((res, rej) => { const im = new Image(), u = URL.createObjectURL(file); im.onload = () => { const r = Math.min(1, 1280 / Math.max(im.width, im.height)), c = document.createElement('canvas'); c.width = Math.round(im.width * r); c.height = Math.round(im.height * r); c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); URL.revokeObjectURL(u); res(c.toDataURL('image/jpeg', 0.82).split(',')[1]); }; im.onerror = rej; im.src = u; });
+}
 async function chatSend(text, byVoice) {
-  text = text.trim(); if (!text || CHAT.busy) return;
-  CHAT.msgs.push({ role: 'user', text }); CHAT.busy = true; chatRender();
-  try { const r = await api('POST', '/api/assistant', { conv: chatConv(), text }); CHAT.msgs.push({ role: 'assistant', text: r.reply }); if (VOICE.on || byVoice) speak(r.reply); }
-  catch (e) { CHAT.msgs.push({ role: 'assistant', text: e.code === 'FORBIDDEN' ? 'بدأت محادثة جديدة، أعد سؤالك.' : e.message }); if (e.code === 'FORBIDDEN') chatReset(true); }
+  text = (text || '').trim(); const file = $('#bzc-file')?.files?.[0];
+  if ((!text && !file) || CHAT.busy) return;
+  CHAT.switched = false;
+  CHAT.msgs.push({ role: 'user', text: text || 'شو شايف بهالصورة؟', img: !!file }); CHAT.busy = true; chatRender();
+  try {
+    if (CHAT.mode === 'team') {
+      const image = file ? { media_type: 'image/jpeg', data: await shrinkImage(file) } : undefined; if (file) $('#bzc-file').value = '', $('#bzc-img').classList.remove('on');
+      const r = await api('POST', `/api/team/${CHAT.member}/ask`, { conv: teamConv(), text, image });
+      for (const [i, x] of r.replies.entries()) {
+        CHAT.msgs.push({ role: 'assistant', member: x.member, text: x.text, id: x.id });
+        if (x.member !== CHAT.member) { CHAT.busy = i < r.replies.length - 1; setMember(x.member, false); }
+        if (VOICE.on || byVoice) { if (i === 0 && r.replies.length > 1) { await new Promise((ok) => { speak(x.text, x.member); const wait = () => (VOICE.audio && !VOICE.audio.ended) || TTS?.speaking ? setTimeout(wait, 250) : ok(); setTimeout(wait, 600); }); } else speak(x.text, x.member); }
+      }
+    } else { const r = await api('POST', '/api/assistant', { conv: chatConv(), text }); CHAT.msgs.push({ role: 'assistant', text: r.reply }); if (VOICE.on || byVoice) speak(r.reply, 'dallal'); }
+  } catch (e) { CHAT.msgs.push({ role: 'assistant', member: CHAT.member, text: e.code === 'FORBIDDEN' ? 'بدأت محادثة جديدة، أعد سؤالك.' : e.message }); if (e.code === 'FORBIDDEN') chatReset(true); }
   CHAT.busy = false; chatSave(); chatRender();
 }
-function chatReset(keep) { CHAT.conv = null; store.del('bz-conv'); if (!keep) { CHAT.msgs = []; store.del('bz-msgs'); } chatRender(); }
-function chatOpen(on) {
-  const p = $('#bzc'); p.hidden = !on; $('#bzc-fab').setAttribute('aria-expanded', on);
+function chatReset(keep) { CHAT.conv = null; CHAT.tconv = null; store.del('bz-conv'); store.del('bz-tconv'); if (!keep) { CHAT.msgs = []; store.del('bz-msgs'); if (CHAT.mode === 'team') { CHAT.member = 'sec'; chatHead(); } } chatRender(); }
+function chatOpen(on, member) {
+  const p = $('#bzc'); if (!p) return;
+  p.hidden = !on; $('#bzc-fab').setAttribute('aria-expanded', on);
   document.body.classList.toggle('bzc-open', on);
-  if (on) { chatRender(); setTimeout(() => $('#bzc-q')?.focus(), 50); }
+  if (on) { if (member) setMember(member); else chatHead(); chatRender(); setTimeout(() => $('#bzc-q')?.focus(), 50); }
 }
 async function chatInit() {
-  try { const st = await api('GET', '/api/assistant'); CHAT.on = st.enabled; CHAT.natural = !!st.voice; } catch { CHAT.on = false; }
+  let st = null;
+  try { st = await api('GET', '/api/team'); } catch {}
+  if (st?.ready) { CHAT.mode = 'team'; CHAT.on = true; CHAT.team = st.members; CHAT.natural = !!st.voice; }
+  else { try { const a = await api('GET', '/api/assistant'); CHAT.on = a.enabled; CHAT.natural = !!a.voice; CHAT.mode = 'old'; } catch { CHAT.on = false; } }
   if (!CHAT.on || $('#bzc-fab')) return;
-  try { CHAT.msgs = JSON.parse(store.get('bz-msgs') || '[]'); } catch { CHAT.msgs = []; }
-  document.body.insertAdjacentHTML('beforeend', `<button type="button" id="bzc-fab" class="bzc-fab" aria-controls="bzc" aria-expanded="false"><img class="bzc-av" src="/assets/assistant.webp" alt="" width="36" height="36"><span>اسأل الدلال</span></button>
-  <section id="bzc" class="bzc" role="dialog" aria-label="الدلال" hidden>
-    <header class="bzc-h"><img class="bzc-av lg" src="/assets/assistant.webp" alt="" width="42" height="42"><div><b>الدلال</b><small>يرد فورًا، ويحوّلك لموظف عند الحاجة</small></div>
-      ${TTS || CHAT.natural ? `<button type="button" id="bzc-spk" class="bzc-x ${VOICE.on ? 'on' : ''}" data-chat="voice" aria-pressed="${VOICE.on}" title="${VOICE.on ? 'إيقاف الرد بالصوت' : 'الرد بالصوت'}" aria-label="الرد بالصوت">${IC_SPK}</button>` : ''}<button type="button" class="bzc-x" data-chat="new" title="محادثة جديدة" aria-label="محادثة جديدة">+</button><button type="button" class="bzc-x" data-chat="close" aria-label="إغلاق">×</button></header>
+  CHAT.member = TEAM_ORDER.includes(store.get('bz-member')) ? store.get('bz-member') : 'sec';
+  try { CHAT.msgs = JSON.parse(store.get(CHAT.mode === 'team' ? 'bz-msgs' : 'bz-msgs') || '[]'); } catch { CHAT.msgs = []; }
+  const team = CHAT.mode === 'team';
+  document.body.insertAdjacentHTML('beforeend', `<button type="button" id="bzc-fab" class="bzc-fab${team ? ' team' : ''}" aria-controls="bzc" aria-expanded="false">${team ? `<span class="bzc-stack">${TEAM_ORDER.map((m) => `<img src="${avatarOf(m)}" alt="" width="30" height="30">`).join('')}</span><span>فريق البيزار</span>` : `<img class="bzc-av" src="/assets/assistant.webp" alt="" width="36" height="36"><span>اسأل الدلال</span>`}</button>
+  <section id="bzc" class="bzc${team ? ' team' : ''}" role="dialog" aria-label="${team ? 'فريق البيزار' : 'الدلال'}" hidden>
+    <header class="bzc-h"><div class="bzc-who" id="bzc-who"></div>
+      ${TTS || CHAT.natural ? `<button type="button" id="bzc-spk" class="bzc-x ${VOICE.on ? 'on' : ''}" data-chat="voice" aria-pressed="${VOICE.on}" title="${VOICE.on ? 'إيقاف الرد بالصوت' : 'الرد بالصوت'}" aria-label="الرد بالصوت">${IC_SPK}</button>` : ''}
+      <button type="button" class="bzc-x" data-chat="new" title="محادثة جديدة" aria-label="محادثة جديدة">↺</button><button type="button" class="bzc-x" data-chat="close" aria-label="إغلاق">✕</button></header>
+    ${team ? '<div class="bzc-team" id="bzc-team" role="group" aria-label="اختر من الفريق"></div>' : ''}
     <div class="bzc-log" id="bzc-log" aria-live="polite"></div>
-    <div class="bzc-sug" id="bzc-sug">${CHAT_SUG.map((q) => `<button type="button" class="chip" data-chat="ask">${esc(q)}</button>`).join('')}</div>
-    <form class="bzc-f" id="bzc-f">${SR ? `<button type="button" id="bzc-mic" class="bzc-mic" data-chat="mic" aria-pressed="false" aria-label="اسأل بصوتك" title="اسأل بصوتك">${IC_MIC}</button>` : ''}<input id="bzc-q" name="q" maxlength="1000" autocomplete="off" placeholder="اكتب سؤالك هنا" aria-label="سؤالك"><button class="btn" type="submit">أرسل</button></form>
+    <div class="bzc-sug" id="bzc-sug"></div>
+    <form class="bzc-f" id="bzc-f">${SR ? `<button type="button" id="bzc-mic" class="bzc-mic" data-chat="mic" aria-pressed="false" aria-label="اسأل بصوتك" title="اسأل بصوتك">${IC_MIC}</button>` : ''}<label class="bzc-mic bzc-img" id="bzc-img" title="أرفق صورة" hidden>📷<input type="file" id="bzc-file" accept="image/*" capture="environment" hidden></label><input id="bzc-q" name="q" maxlength="1000" placeholder="اكتب سؤالك هنا" autocomplete="off" aria-label="سؤالك"><button class="btn" type="submit">أرسل</button></form>
     <form class="bzc-human" id="bzc-human" hidden><input name="contact" maxlength="120" placeholder="اسمك ورقم جوالك" aria-label="اسمك ورقم جوالك" required><button class="btn sm" type="submit">أرسل للموظف</button></form>
-    <button type="button" class="bzc-staff" data-chat="human">كلّم موظفًا</button>
-    <p class="bzc-note">مساعد آلي قد يخطئ. لا يبيع ولا يشتري عنك، ولا تكتب له كلمات مرور.</p>
+    <button type="button" class="bzc-staff" id="bzc-staff" data-chat="human">كلّم موظفًا</button>
+    <p class="bzc-note">${team ? 'فريق ذكاء اصطناعي قد يخطئ، ولا يغني عن معاينة الطبيب أو المهندس. لا يبيع ولا يشتري عنك.' : 'مساعد آلي قد يخطئ. لا يبيع ولا يشتري عنك، ولا تكتب له كلمات مرور.'}</p>
   </section>`);
+  chatHead();
   $('#bzc-fab').addEventListener('click', () => chatOpen($('#bzc').hidden));
   $('#bzc-f').addEventListener('submit', (e) => { e.preventDefault(); const q = $('#bzc-q'); const t = q.value; q.value = ''; chatSend(t); });
+  $('#bzc-file')?.addEventListener('change', (e) => $('#bzc-img').classList.toggle('on', !!e.target.files[0]));
   $('#bzc-human').addEventListener('submit', (e) => { e.preventDefault(); chatHuman(e.target.contact.value); });
   $('#bzc').addEventListener('click', (e) => {
     const b = e.target.closest('[data-chat]'), a = e.target.closest('a[data-chatlink]');
     if (a && phone.matches) chatOpen(false);
     if (!b) return;
-    if (b.dataset.chat === 'close') { chatOpen(false); TTS?.cancel(); VOICE.rec?.abort?.(); }
+    if (b.dataset.chat === 'close') { chatOpen(false); hush(); VOICE.rec?.abort?.(); }
     else if (b.dataset.chat === 'new') chatReset();
+    else if (b.dataset.chat === 'member') setMember(b.dataset.m);
     else if (b.dataset.chat === 'ask') chatSend(b.textContent);
     else if (b.dataset.chat === 'mic') listen();
     else if (b.dataset.chat === 'voice') setVoice(!VOICE.on);
-    else if (b.dataset.chat === 'play') speak(CHAT.msgs[+b.dataset.i]?.text || '');
+    else if (b.dataset.chat === 'play') { const m = CHAT.msgs[+b.dataset.i]; speak(m?.text || '', m?.member || 'dallal'); }
+    else if (b.dataset.chat === 'rate') { const m = CHAT.msgs.find((x) => x.id === +b.dataset.id); api('POST', `/api/team/rate/${b.dataset.id}`, { stars: +b.dataset.s }).then(() => { if (m) m.r = +b.dataset.s; chatSave(); chatRender(); toast('شكرًا لتقييمك.'); }).catch((err) => toast(err.message, true)); }
     else if (b.dataset.chat === 'human') { if (S.me) chatHuman(); else { $('#bzc-human').hidden = false; $('#bzc-human').contact.focus(); } }
   });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#bzc').hidden) chatOpen(false); });
 }
 async function chatHuman(contact) {
   try {
-    const r = await api('POST', '/api/assistant/human', { conv: chatConv(), contact });
-    CHAT.msgs.push({ role: 'assistant', text: `وصل طلبك لفريق البيزار (رقم ${r.ticket}). يتواصلون معك قريبًا${S.me ? '، ويصلك إشعار في #/notifications' : ' على الرقم الذي كتبته'}.` });
+    const r = await api('POST', '/api/assistant/human', { conv: CHAT.mode === 'team' ? teamConv() : chatConv(), contact });
+    CHAT.msgs.push({ role: 'assistant', member: 'dallal', text: `وصل طلبك لفريق البيزار (رقم ${r.ticket}). يتواصلون معك قريبًا${S.me ? '، ويصلك إشعار في #/notifications' : ' على الرقم الذي كتبته'}.` });
     $('#bzc-human').hidden = true;
-  } catch (e) { CHAT.msgs.push({ role: 'assistant', text: e.message }); }
+  } catch (e) { CHAT.msgs.push({ role: 'assistant', member: 'dallal', text: e.message }); }
   chatSave(); chatRender();
 }
 

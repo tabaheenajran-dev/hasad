@@ -1,0 +1,106 @@
+// فريق البيزار الذكي: السكرتيرة والطبيب والمهندس والدلال
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { openDb } from '../server/db.js';
+import * as PH from '../server/pharmacy.js';
+import * as TEAM from '../server/team.js';
+import { supportTickets, ASSISTANT_SCHEMA } from '../server/assistant.js';
+import { voiceFor, ttsConfig } from '../server/tts.js';
+
+const T0 = 1_800_000_000_000;
+const CFG = { key: 'k', model: 'm', hourly: 6, daily: 100 };
+const rejects = (p, c) => assert.rejects(p, (e) => e.code === c, `expected ${c}`);
+function setup() {
+  const db = openDb(); db.exec(ASSISTANT_SCHEMA);
+  const ins = db.prepare('INSERT INTO users (id,name,role,account_type,governorate) VALUES (?,?,?,?,?)');
+  ins.run(1, 'أمانات', 'system', null, null); ins.run(2, 'إيرادات', 'system', null, null); ins.run(10, 'مدير', 'admin', null, null); ins.run(12, 'تشغيل', 'ops', null, null);
+  ins.run(13, 'صيدلية الشفاء', 'user', 'vet_pharmacy', 'حلب'); ins.run(14, 'أبو أحمد', 'user', 'breeder', 'حلب'); ins.run(15, 'جار', 'user', 'breeder', 'حلب');
+  const u = (id) => db.prepare('SELECT * FROM users WHERE id=?').get(id);
+  return { db, admin: u(10), ops: u(12), ph: u(13), farmer: u(14), other: u(15) };
+}
+// نموذج وهمي يتصرف حسب الشخصية في التعليمات
+function fakeAI(log) {
+  const R = (stop, content) => ({ ok: true, json: async () => ({ stop_reason: stop, content }) });
+  return async (url, opt) => {
+    const b = JSON.parse(opt.body); log.push(b);
+    const last = b.messages.at(-1), lastText = JSON.stringify(last.content);
+    const tr = Array.isArray(last.content) && last.content[0]?.type === 'tool_result';
+    if (b.system.includes('سكرتيرة استقبال')) {
+      if (tr) return R('end_turn', [{ type: 'text', text: 'أبشر، هلّق بيكون معك الدكتور.' }]);
+      if (/نعجة|المهندس|الدلال/.test(lastText)) return R('tool_use', [{ type: 'tool_use', id: 'c1', name: 'call_colleague', input: { to: /المهندس/.test(lastText) ? 'agri' : /الدلال/.test(lastText) ? 'dallal' : 'vet' } }]);
+      return R('end_turn', [{ type: 'text', text: 'أهلين، معك ريم.' }]);
+    }
+    if (b.system.includes('طبيب بيطري خبير')) {
+      if (tr) return R('end_turn', [{ type: 'text', text: `وجدت: ${last.content[0].content}` }]);
+      if (/إيفر/.test(lastText)) return R('tool_use', [{ type: 'tool_use', id: 't1', name: 'search_pharmacy', input: { query: 'Ivermectin' } }]);
+      return R('end_turn', [{ type: 'text', text: 'أهلين، معك الدكتور. اعزل النعجة.' }]);
+    }
+    if (b.system.includes('«الدلال»')) {
+      if (tr) return R('end_turn', [{ type: 'text', text: 'حوّلت طلبك للموظفين.' }]);
+      return R('tool_use', [{ type: 'tool_use', id: 'h1', name: 'handoff_to_staff', input: { summary: 'شكوى على وزن' } }]);
+    }
+    return R('end_turn', [{ type: 'text', text: 'جواب المهندس' }]);
+  };
+}
+
+test('السكرتيرة تحوّل للطبيب فيرحّب ويجيب، والطبيب يبحث في الصيدليات المعتمدة، والمحادثة واحدة لصاحبها', async () => {
+  const s = setup(), log = [], f = fakeAI(log);
+  const st = PH.saveStore(s.db, s.ph, null, { kind: 'vet', name: 'صيدلية الشفاء', license_no: 'VP-1', governorate: 'حلب' }, T0);
+  PH.saveProduct(s.db, s.ph, null, { store_id: st.id, category: 'antiparasitic', name: 'إيفرمكتين 1%', ingredient: 'Ivermectin', pack: '50 مل', price: 8_00, currency: 'USD', stock: 5 }, T0);
+  PH.approveStore(s.db, s.ops, st.id, true, T0);
+  const conv = 'team-aaaa-1';
+  let r = await TEAM.ask(s.db, { user: s.farmer, member: 'sec', conv, text: 'عندي نعجة ما عم تاكل', now: T0, cfg: CFG, fetchImpl: f });
+  assert.equal(r.member, 'vet'); assert.equal(r.replies.length, 2);
+  assert.equal(r.replies[0].member, 'sec'); assert.match(r.replies[0].text, /أبشر/);
+  assert.equal(r.replies[1].name, 'د. أحمد الوردي'); assert.match(r.replies[1].text, /اعزل/);
+  const vetCall = log.find((b) => b.system.includes('طبيب بيطري خبير'));
+  assert.match(vetCall.system, /حوّل ريم المستخدم إليك/); assert.match(vetCall.system, /الشامية/);
+  assert.ok(!vetCall.tools.some((t) => t.name === 'call_colleague')); // لا تحويل متسلسل
+  assert.match(JSON.stringify(vetCall.messages), /ريم \(سكرتيرة البيزار\) قال/);
+  r = await TEAM.ask(s.db, { user: s.farmer, member: 'vet', conv, text: 'إيفرمكتين متوفر؟', now: T0 + 1, cfg: CFG, fetchImpl: f });
+  assert.match(r.replies[0].text, /إيفرمكتين 1%/); assert.match(r.replies[0].text, /صيدلية الشفاء/);
+  // صورة: للمسجّل فقط
+  await TEAM.ask(s.db, { user: s.farmer, member: 'vet', conv, image: { media_type: 'image/jpeg', data: 'AAAA' }, now: T0 + 2, cfg: CFG, fetchImpl: f });
+  const sent = log.at(-1).messages.at(-1).content; assert.equal(sent[0].type, 'image');
+  await rejects(TEAM.ask(s.db, { user: null, ip: '1.1.1.1', member: 'vet', conv: 'team-guest-1', text: 'x', image: { media_type: 'image/jpeg', data: 'AA' }, now: T0, cfg: CFG, fetchImpl: f }), 'LOGIN');
+  // المحادثة لصاحبها
+  await rejects(TEAM.ask(s.db, { user: s.other, member: 'vet', conv, text: 'x', now: T0, cfg: CFG, fetchImpl: f }), 'FORBIDDEN');
+  await rejects(TEAM.ask(s.db, { user: null, ip: '9.9.9.9', member: 'vet', conv, text: 'x', now: T0, cfg: CFG, fetchImpl: f }), 'FORBIDDEN');
+  const msgs = TEAM.conversation(s.db, s.farmer, conv); assert.equal(msgs.length, 7);
+  assert.deepEqual(msgs.filter((m) => m.role === 'assistant').map((m) => m.member), ['sec', 'vet', 'vet', 'vet']);
+  assert.equal(TEAM.conversation(s.db, s.other, conv).length, 0);
+  TEAM.rate(s.db, s.farmer, null, msgs[2].id, 1);
+  assert.throws(() => TEAM.rate(s.db, s.other, null, msgs[2].id, 1), (e) => e.code === 'NOT_FOUND');
+  assert.equal(TEAM.stats(s.db, s.ops, T0 + 5).ratings[0].up, 1);
+});
+
+test('«ابعتلي المهندس» والدلال يحوّل للموظفين وتظهر المحادثة في خدمة العملاء، وزائر يسأل بلا حساب', async () => {
+  const s = setup(), log = [], f = fakeAI(log);
+  const r = await TEAM.ask(s.db, { user: null, ip: '5.5.5.5', member: 'sec', conv: 'team-guest-2', text: 'ابعتلي المهندس لو سمحتي', now: T0, cfg: CFG, fetchImpl: f });
+  assert.equal(r.member, 'agri'); assert.equal(r.replies[1].text, 'جواب المهندس');
+  const d = await TEAM.ask(s.db, { user: s.farmer, member: 'dallal', conv: 'team-bbbb-1', text: 'عندي شكوى على الوزن', now: T0, cfg: CFG, fetchImpl: f });
+  assert.ok(d.ticket); assert.match(log.at(-1).system, /أنت أبو محمود، الدلال/);
+  const t = supportTickets(s.db, s.ops).find((x) => x.id === d.ticket);
+  assert.equal(t.messages[0].content, 'عندي شكوى على الوزن');
+});
+
+test('الإدارة: الأسماء والصور والتشغيل والإيقاف، وحد الساعة، والأصوات لكل عضو', async () => {
+  const s = setup(), f = fakeAI([]);
+  assert.throws(() => TEAM.setNames(s.db, s.farmer, { sec: 'لينا' }, T0), (e) => e.code === 'FORBIDDEN');
+  assert.equal(TEAM.setNames(s.db, s.admin, { sec: 'لينا' }, T0).sec.name, 'لينا');
+  assert.equal(TEAM.members(s.db).vet.name, 'د. أحمد الوردي');
+  assert.equal(TEAM.setPhoto(s.db, s.admin, 'vet', 'vet-1.jpg', T0).vet.photo, 'vet-1.jpg');
+  TEAM.setEnabled(s.db, s.admin, false, T0);
+  await rejects(TEAM.ask(s.db, { user: s.farmer, member: 'sec', conv: 'team-cccc-1', text: 'مرحبا', now: T0, cfg: CFG, fetchImpl: f }), 'UNAVAILABLE');
+  TEAM.setEnabled(s.db, s.admin, true, T0);
+  await rejects(TEAM.ask(s.db, { user: s.farmer, member: 'sec', conv: 'team-cccc-1', text: 'مرحبا', now: T0, cfg: { ...CFG, key: '' }, fetchImpl: f }), 'UNAVAILABLE');
+  for (let i = 0; i < 6; i++) await TEAM.ask(s.db, { user: s.farmer, member: 'sec', conv: 'team-cccc-1', text: 'مرحبا', now: T0 + i, cfg: CFG, fetchImpl: f });
+  await rejects(TEAM.ask(s.db, { user: s.farmer, member: 'sec', conv: 'team-cccc-1', text: 'مرحبا', now: T0 + 9, cfg: CFG, fetchImpl: f }), 'RATE_LIMIT');
+  const bad = async () => ({ ok: false, status: 500, json: async () => ({}) });
+  const r = await TEAM.ask(s.db, { user: s.other, member: 'agri', conv: 'team-dddd-1', text: 'سؤال', now: T0, cfg: CFG, fetchImpl: bad });
+  assert.match(r.replies[0].text, /ما قدرت رد/);
+  const az = ttsConfig({ AZURE_SPEECH_KEY: 'k', AZURE_SPEECH_REGION: 'r' });
+  assert.equal(voiceFor(az, 'sec').voice, 'ar-SY-AmanyNeural'); assert.equal(voiceFor(az, 'dallal').voice, 'ar-SY-LaithNeural');
+  const oa = ttsConfig({ OPENAI_API_KEY: 'k' });
+  assert.equal(voiceFor(oa, 'dallal').voice, 'onyx'); assert.notEqual(voiceFor(oa, 'sec').voice, 'onyx');
+});

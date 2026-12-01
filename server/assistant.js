@@ -53,7 +53,7 @@ function priceOf(db, minor, cur = 'USD') {
 // أسعار النشرة بالليرة السورية الكاملة، ومقابلها بالدولار حسب سعر الصرف
 const bulPrice = (fx, syp) => `${syp.toLocaleString('en-US')} ل.س${fx?.rate ? ` (نحو ${((syp * 100) / fx.rate).toFixed(2)} $)` : ''}`;
 
-const TOOLS = [
+export const TOOLS = [
   { name: 'price_bulletin', description: 'نشرة أسعار اليوم التي تنشرها إدارة البيزار: الأسواق ومحافظاتها، وسعر كل صنف وتغيّره عن السعر السابق. استعملها لأي سؤال عن الأسعار.',
     input_schema: { type: 'object', properties: { governorate: { type: 'string', description: 'اسم المحافظة لتصفية الأسواق، اختياري' } } } },
   { name: 'search_offers', description: 'العروض المنشورة المعتمدة الآن في سوق البيزار (مزاد أو سعر ثابت)، مع السعر والكمية والمكان والرابط.',
@@ -69,7 +69,7 @@ const TOOLS = [
       contact: { type: 'string', description: 'اسم الزائر ورقم جواله إن كتبهما ووافق على التواصل، للزائر غير المسجّل فقط' } } } },
 ];
 
-function runTool(db, name, input, { user, conv, now }) {
+export function runTool(db, name, input, { user, conv, now }) {
   if (name === 'price_bulletin') {
     const b = d.bulletin(db);
     const g = String(input?.governorate || '').trim();
@@ -118,7 +118,7 @@ function runTool(db, name, input, { user, conv, now }) {
   return { error: 'أداة غير معروفة' };
 }
 
-function systemPrompt(db, user, demo) {
+export function systemPrompt(db, user, demo) {
   const today = new Date().toISOString().slice(0, 10);
   return `أنت «الدلال»، دلّال سوق البيزار وموظف خدمة العملاء الآلي فيه، كالدلّال في سوق الهال يعرف الأسعار ويدلّ البائع والمشتري، لمنصة البيزار (albizar.com): سوق للأعلاف والحبوب والمواشي وزيت الزيتون في سوريا. المركز الرئيسي «مركز حصاد البلد» في منبج، ريف حلب، على الطريق الدولي.
 اليوم ${today}. ${user ? `يحادثك مستخدم مسجّل اسمه ${user.name}.` : 'يحادثك زائر غير مسجّل.'}${demo ? ' المنصة الآن في وضع تجريبي: الأرصدة والأسعار والعروض افتراضية ولا تُستقبل أموال حقيقية، فقل ذلك إن سُئلت عن الدفع.' : ''}
@@ -217,7 +217,7 @@ export async function assistantReply(db, { user, conv, text, ip, now, demo = tru
 export function requestHuman(db, { user, conv, contact, now }) {
   if (!/^[A-Za-z0-9-]{8,64}$/.test(String(conv || ''))) throw new d.AppError('INVALID', 'رقم المحادثة غير صحيح');
   if (!user && !String(contact || '').trim()) throw new d.AppError('INVALID', 'اكتب اسمك ورقم جوالك ليتصل بك الموظف');
-  const last = db.prepare("SELECT content FROM assistant_messages WHERE conv=? AND role='user' ORDER BY id DESC LIMIT 1").get(conv);
+  const last = db.prepare("SELECT content FROM (SELECT content, created_at FROM assistant_messages WHERE conv=? AND role='user' UNION ALL SELECT content, created_at FROM team_msgs WHERE conv=? AND role='user') ORDER BY created_at DESC LIMIT 1").get(conv, conv);
   return runTool(db, 'handoff_to_staff', { summary: last ? `طلب موظفًا. آخر سؤال: ${last.content}` : 'طلب التحدث إلى موظف', contact }, { user, conv, now });
 }
 
@@ -225,7 +225,8 @@ export function requestHuman(db, { user, conv, contact, now }) {
 export function supportTickets(db, actor) {
   d.requireRole(actor, 'manage');
   return db.prepare('SELECT * FROM support_tickets ORDER BY (status=\'open\') DESC, id DESC LIMIT 100').all().map((t) => ({
-    ...t, messages: db.prepare('SELECT role, content, created_at FROM assistant_messages WHERE conv=? ORDER BY id').all(t.conv),
+    ...t, messages: db.prepare(`SELECT role, content, created_at FROM assistant_messages WHERE conv=?
+      UNION ALL SELECT role, content, created_at FROM team_msgs WHERE conv=? ORDER BY created_at`).all(t.conv, t.conv),
   }));
 }
 export function closeTicket(db, actor, id, now) {

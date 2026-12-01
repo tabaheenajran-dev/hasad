@@ -1119,3 +1119,27 @@ body.auth .wrap{min-height:0;background:none}
 .exmsg.ai{background:#fff;border:1px solid var(--line)}
 .exmsg.me{background:#e8f2e6;margin-inline-start:auto}
 .linkbtn.on{font-weight:700;text-decoration:underline}
+
+/* فريق البيزار: السكرتيرة والطبيب والمهندس والدلال */
+.bzc-h>.bzc-who{display:flex;align-items:center;gap:10px}.bzc-who>div{display:grid;line-height:1.35}.bzc-who b{font-size:16px}
+.bzc.team .bzc-av.lg{width:58px;height:58px;background:#fff}
+.bzc-av.enter{animation:bzEnter .45s cubic-bezier(.2,.8,.3,1.2)}
+@keyframes bzEnter{from{transform:translateY(14px) scale(.6);opacity:0}to{transform:none;opacity:1}}
+.bzc.team.speaking .bzc-who .bzc-av{animation:bzTalk 1s ease-in-out infinite}
+@keyframes bzTalk{50%{box-shadow:0 0 0 7px #c9e26555}}
+.bzc-team{display:flex;gap:4px;padding:8px 8px 6px;background:#1f3a2f;overflow-x:auto}
+.bzc-mem{flex:1;min-width:72px;display:grid;justify-items:center;gap:3px;padding:6px 4px;border:0;border-radius:12px;background:transparent;color:#d6e4da;font:inherit;font-size:11.5px;cursor:pointer}
+.bzc-mem img{width:40px;height:40px;border-radius:50%;object-fit:cover;border:2px solid transparent;background:#fff}
+.bzc-mem span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.bzc-mem:hover{background:#ffffff12}.bzc-mem.on{background:#ffffff1c;color:#fff;font-weight:700}.bzc-mem.on img{border-color:var(--lime)}
+.bzm-who{display:flex;align-items:center;gap:6px;margin-bottom:4px;font-size:12px;font-weight:700;color:var(--green)}
+.bzm-who img{width:22px;height:22px;border-radius:50%;object-fit:cover;background:#fff;border:1px solid var(--line)}
+.bzc-rate{display:inline-flex;gap:2px;margin-inline-start:4px;vertical-align:middle}.bzc-rate button{border:0;background:none;cursor:pointer;opacity:.45;font-size:13px;padding:2px}.bzc-rate button.on,.bzc-rate button:hover{opacity:1}
+.bzc-img{display:grid;place-items:center;cursor:pointer;font-size:19px}.bzc-img[hidden]{display:none}.bzc-img.on{background:var(--lime)}
+.bzc-fab.team{padding-inline-start:8px}
+.bzc-stack{display:flex}.bzc-stack img{width:30px;height:30px;border-radius:50%;object-fit:cover;border:2px solid var(--pine);background:#fff;margin-inline-start:-9px}.bzc-stack img:first-child{margin-inline-start:0}
+.teamgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:var(--s3)}
+.teamcard{text-align:center}.teamcard img{width:110px;height:110px;border-radius:50%;object-fit:cover;background:#fff;border:3px solid var(--lime)}
+@media (prefers-reduced-motion:reduce){.bzc-av.enter,.bzc.team.speaking .bzc-who .bzc-av{animation:none}}
+.grid2{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px;align-items:end}
+.bzc-img input{display:none!important}

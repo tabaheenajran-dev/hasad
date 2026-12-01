@@ -1,7 +1,7 @@
 // خادم البيزار: واجهة برمجية + ملفات الواجهة. الوقت والترتيب والصلاحيات كلها من الخادم.
 import http from 'node:http';
 import { readFile } from 'node:fs/promises';
-import { existsSync, mkdirSync, createWriteStream, createReadStream, statSync, unlinkSync } from 'node:fs';
+import { existsSync, mkdirSync, createWriteStream, createReadStream, statSync, unlinkSync, writeFileSync, readFileSync } from 'node:fs';
 import { randomBytes, randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -23,7 +23,7 @@ import * as SV from './services.js';
 import * as GD from './groupdeals.js';
 import * as EX from './extras.js';
 import * as PH from './pharmacy.js';
-import * as AIX from './experts.js';
+import * as TEAM from './team.js';
 import * as LP from './livepush.js';
 import { xfileSlot, addXFile, listXFiles, xfileForServe, removeXFile } from './xfiles.js';
 import * as CR from './credit.js';
@@ -51,7 +51,7 @@ const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(ROOT, '..', 'public');
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.json': 'application/json', '.ttf': 'font/ttf', '.woff2': 'font/woff2', '.webp': 'image/webp', '.png': 'image/png', '.webmanifest': 'application/manifest+json; charset=utf-8' };
 
-export function createApp(db, { clock = () => Date.now(), uploads = process.env.HASAD_UPLOADS || path.join(ROOT, '..', 'uploads'), codes = makeCodeSender(), mailer = makeMailer(), assistant = assistantConfig(), expertCfg = AIX.expertConfig(), aiFetch = (...a) => fetch(...a), tts = makeTTS() } = {}) {
+export function createApp(db, { clock = () => Date.now(), uploads = process.env.HASAD_UPLOADS || path.join(ROOT, '..', 'uploads'), codes = makeCodeSender(), mailer = makeMailer(), assistant = assistantConfig(), teamCfg = TEAM.teamConfig(), aiFetch = (...a) => fetch(...a), tts = makeTTS() } = {}) {
   db.exec(ASSISTANT_SCHEMA); db.exec(SOON_SCHEMA); db.exec(PROOF_SCHEMA); db.exec(CERT_SCHEMA); db.exec(OPPX_SCHEMA);
   // عنوان الزائر: من Caddy أمام التطبيق، وإلا من الاتصال نفسه
   const clientIp = (req) => String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket.remoteAddress || '';
@@ -488,12 +488,22 @@ export function createApp(db, { clock = () => Date.now(), uploads = process.env.
     ['POST', /^\/api\/calendar\/entries\/(\d+)$/, ({ user, m, b, now }) => EX.saveEntry(db, user, +m[1], b, now)],
     ['POST', /^\/api\/calendar\/entries\/(\d+)\/delete$/, ({ user, m, now }) => EX.deleteEntry(db, user, +m[1], now)],
     // الصيدليات البيطرية والزراعية
-    ['GET', /^\/api\/experts$/, ({ user, now }) => ({ experts: AIX.EXPERTS, ready: !!expertCfg.key && AIX.enabled(db), on: AIX.enabled(db), stats: ["admin","ops"].includes(user?.role) ? AIX.stats(db, user, now) : null })],
-    ['POST', /^\/api\/experts\/toggle$/, ({ user, b, now }) => AIX.setEnabled(db, user, !!b.on, now)],
-    ['GET', /^\/api\/experts\/(vet|agri)\/convs$/, ({ user, m }) => AIX.conversations(db, user, m[1])],
-    ['GET', /^\/api\/experts\/conv\/([A-Za-z0-9-]{8,64})$/, ({ user, m }) => AIX.conversation(db, user, m[1])],
-    ['POST', /^\/api\/experts\/(vet|agri)\/ask$/, ({ user, m, b, now }) => AIX.ask(db, { user, expert: m[1], conv: b.conv, text: b.text, image: b.image, now, cfg: expertCfg, fetchImpl: aiFetch })],
-    ['POST', /^\/api\/experts\/rate\/(\d+)$/, ({ user, m, b }) => AIX.rate(db, user, +m[1], +b.stars)],
+    ['GET', /^\/api\/team$/, ({ user, now }) => ({ members: TEAM.members(db), ready: !!teamCfg.key && TEAM.enabled(db), on: TEAM.enabled(db), voice: tts.enabled ? { provider: tts.provider } : null,
+      stats: ['admin', 'ops'].includes(user?.role) ? TEAM.stats(db, user, now) : null })],
+    ['POST', /^\/api\/team\/toggle$/, ({ user, b, now }) => TEAM.setEnabled(db, user, !!b.on, now)],
+    ['POST', /^\/api\/team\/names$/, ({ user, b, now }) => TEAM.setNames(db, user, b, now)],
+    ['POST', /^\/api\/team\/photo\/(sec|vet|agri|dallal)$/, ({ user, m, b, now }) => {
+      d.requireRole(user, 'admin');
+      if (b.reset) return TEAM.setPhoto(db, user, m[1], null, now);
+      const buf = Buffer.from(String(b.data || ''), 'base64');
+      if (buf.length < 100 || buf.length > 2_000_000 || buf[0] !== 0xff || buf[1] !== 0xd8) throw new d.AppError('INVALID', 'أرسل صورة JPEG أصغر من 2 ميغابايت');
+      mkdirSync(path.join(uploads, 'team'), { recursive: true });
+      const file = `${m[1]}-${now}.jpg`; writeFileSync(path.join(uploads, 'team', file), buf);
+      return TEAM.setPhoto(db, user, m[1], file, now);
+    }],
+    ['GET', /^\/api\/team\/conv\/([A-Za-z0-9-]{8,64})$/, ({ user, m }) => TEAM.conversation(db, user, m[1])],
+    ['POST', /^\/api\/team\/(sec|vet|agri|dallal)\/ask$/, ({ req, user, m, b, now }) => TEAM.ask(db, { user, ip: clientIp(req), member: m[1], conv: b.conv, text: b.text, image: b.image, now, demo: DEMO, cfg: teamCfg, fetchImpl: aiFetch })],
+    ['POST', /^\/api\/team\/rate\/(\d+)$/, ({ req, user, m, b }) => TEAM.rate(db, user, clientIp(req), +m[1], +b.stars)],
     ['GET', /^\/api\/pharmacy$/, ({ user, url }) => ({ stores: PH.listStores(db, user, { kind: url.searchParams.get('kind') || undefined, governorate: url.searchParams.get('gov') || undefined }),
       orders: user ? PH.myOrders(db, user) : [], kinds: PH.KINDS, categories: PH.CATEGORIES, governorates: d.GOVERNORATES, fee_bps: PH.feeBps(db) })],
     ['POST', /^\/api\/pharmacy\/fee$/, ({ user, b, now }) => PH.setFee(db, user, b.bps, now)],
@@ -631,10 +641,16 @@ export function createApp(db, { clock = () => Date.now(), uploads = process.env.
         if (!tts.enabled) throw new d.AppError('TTS_OFF', 'الصوت الطبيعي غير مفعّل على الخادم', 404);
         const b = await body(req), who = currentUser(req)?.id ? `u${currentUser(req).id}` : `ip${clientIp(req)}`;
         let audio;
-        try { audio = await tts.speak(b.text, who, now); }
+        try { audio = await tts.speak(b.text, who, now, ['sec', 'vet', 'agri'].includes(b.member) ? b.member : 'dallal'); }
         catch (e) { throw new d.AppError(e.code === 'RATE' ? 'RATE' : e.code === 'INVALID' ? 'INVALID' : 'TTS_FAIL', e.code === 'RATE' ? 'طلبات صوت كثيرة. انتظر قليلًا.' : e.code === 'INVALID' ? 'لا نص للقراءة' : 'تعذّر توليد الصوت الآن', e.code === 'RATE' ? 429 : e.code === 'INVALID' ? 400 : 502); }
         res.writeHead(200, { 'Content-Type': 'audio/mpeg', 'Content-Length': audio.length, 'Cache-Control': 'private, max-age=86400', 'X-Content-Type-Options': 'nosniff' });
         return res.end(audio);
+      }
+      if (req.method === 'GET' && /^\/team-av\/(sec|vet|agri|dallal)-\d+\.jpg$/.test(url.pathname)) {
+        const full = path.join(uploads, 'team', url.pathname.slice(9));
+        if (!existsSync(full)) { res.writeHead(404); return res.end(); }
+        res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'public, max-age=31536000, immutable', 'X-Content-Type-Options': 'nosniff' });
+        return res.end(readFileSync(full));
       }
       if (req.method === 'GET' && url.pathname.startsWith('/proof/')) return serveProof(req, res, url.pathname.slice(7));
       if (req.method === 'GET' && url.pathname.startsWith('/xf/')) { // مرفقات الأقسام الجديدة، لمن يحق له رؤيتها
@@ -713,7 +729,7 @@ export function createApp(db, { clock = () => Date.now(), uploads = process.env.
           const m = re.exec(url.pathname);
           if (!m || method !== req.method) continue;
           const user = currentUser(req);
-          const b = req.method === 'POST' ? await body(req, url.pathname.startsWith('/api/experts/') ? 3_000_000 : 64_000) : {};
+          const b = req.method === 'POST' ? await body(req, url.pathname.startsWith('/api/team/') ? 3_000_000 : 64_000) : {};
           const data = await handler({ req, res, url, m, b, user, now });
           res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
           return res.end(JSON.stringify({ ok: true, now, data: data ?? null }));
