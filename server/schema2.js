@@ -57,4 +57,12 @@ CREATE TABLE IF NOT EXISTS svc_bookings (id INTEGER PRIMARY KEY, listing_id INTE
   status TEXT NOT NULL DEFAULT 'requested' CHECK (status IN ('requested','accepted','paid','done','completed','rejected','cancelled','disputed','resolved')),
   fee_bps INTEGER NOT NULL DEFAULT 0, fee INTEGER NOT NULL DEFAULT 0, refund INTEGER NOT NULL DEFAULT 0, reason TEXT,
   created_at INTEGER NOT NULL, done_at INTEGER, closed_at INTEGER, stars INTEGER, review TEXT);
+
+-- ٦) حملات التلقيح الجماعية، و٨) الشراء الجماعي للأعلاف
+CREATE TABLE IF NOT EXISTS gd_deals (id INTEGER PRIMARY KEY, kind TEXT NOT NULL CHECK (kind IN ('feed','vaccination','other')), title TEXT NOT NULL, organizer_id INTEGER NOT NULL,
+  governorate TEXT NOT NULL, village TEXT, unit TEXT NOT NULL, unit_price INTEGER NOT NULL CHECK (unit_price > 0), currency TEXT NOT NULL, min_units INTEGER NOT NULL CHECK (min_units > 0),
+  max_units INTEGER, deadline INTEGER NOT NULL, delivery_date INTEGER, description TEXT, fee_bps INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','confirmed','failed','delivered','cancelled')), note TEXT, created_at INTEGER NOT NULL, closed_at INTEGER);
+CREATE TABLE IF NOT EXISTS gd_joins (id INTEGER PRIMARY KEY, deal_id INTEGER NOT NULL REFERENCES gd_deals(id), user_id INTEGER NOT NULL REFERENCES users(id), units INTEGER NOT NULL CHECK (units > 0),
+  amount INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'held' CHECK (status IN ('held','refunded','settled')), created_at INTEGER NOT NULL);
 `;

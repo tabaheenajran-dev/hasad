@@ -20,6 +20,7 @@ import * as SAC from './sacrifice.js';
 import * as WR from './warehouse.js';
 import * as HB from './herd.js';
 import * as SV from './services.js';
+import * as GD from './groupdeals.js';
 import { xfileSlot, addXFile, listXFiles, xfileForServe, removeXFile } from './xfiles.js';
 import * as CR from './credit.js';
 import { OPPX_SCHEMA, listExtras, pageExtras, addStrategy, removeStrategy } from './oppx.js';
@@ -66,6 +67,7 @@ export function createApp(db, { clock = () => Date.now(), uploads = process.env.
     SAC.remindDue(db, now); // تذكير أقساط الأضاحي
     HB.remindDue(db, now);  // مواعيد اللقاحات في دفتر المربّي
     SV.autoComplete(db, now); // تأكيد الخدمات المنجزة بعد 48 ساعة
+    GD.closeDue(db, now);     // تثبيت الشراء الجماعي أو رد المال عند الموعد
     CR.runCredit(db, now);       // الأجل الذي حلّ موعده: يوقف الشراء بالأجل ويُبلَّغ الكفيل، بلا غرامة      // ثمن ما سُلِّم ومرّت مهلة اعتراضه يُحوَّل للبائع
   }
   const isStaff = (u) => !!u && ['admin', 'ops', 'warehouse', 'accountant'].includes(u.role);
@@ -438,6 +440,15 @@ export function createApp(db, { clock = () => Date.now(), uploads = process.env.
     ['POST', /^\/api\/services\/bookings\/(\d+)\/cancel$/, ({ user, m, b, now }) => SV.cancelBooking(db, user, +m[1], b.reason, now)],
     ['POST', /^\/api\/services\/bookings\/(\d+)\/dispute$/, ({ user, m, b, now }) => SV.dispute(db, user, +m[1], b.reason, now)],
     ['POST', /^\/api\/services\/bookings\/(\d+)\/resolve$/, ({ user, m, b, now }) => SV.resolve(db, user, +m[1], +b.refund, b.note, now)],
+    // ٦) حملات التلقيح، ٨) الشراء الجماعي
+    ['GET', /^\/api\/group$/, ({ user, url }) => ({ deals: GD.list(db, user, { governorate: url.searchParams.get('gov') || undefined }), kinds: GD.KINDS, governorates: d.GOVERNORATES, can_organize: GD.canOrganizeAny(db, user), staff: !!user && ['admin', 'ops'].includes(user.role) })],
+    ['POST', /^\/api\/group$/, ({ user, b, now }) => GD.saveDeal(db, user, null, b, now)],
+    ['POST', /^\/api\/group\/(\d+)$/, ({ user, m, b, now }) => GD.saveDeal(db, user, +m[1], b, now)],
+    ['POST', /^\/api\/group\/(\d+)\/join$/, ({ user, m, b, now }) => GD.join(db, user, +m[1], +b.units, now)],
+    ['POST', /^\/api\/group\/joins\/(\d+)\/leave$/, ({ user, m, now }) => GD.leave(db, user, +m[1], now)],
+    ['POST', /^\/api\/group\/(\d+)\/deliver$/, ({ user, m, b, now }) => GD.deliver(db, user, +m[1], b.note, now)],
+    ['POST', /^\/api\/group\/(\d+)\/cancel$/, ({ user, m, b, now }) => GD.cancelDeal(db, user, +m[1], b.reason, now)],
+    ['POST', /^\/api\/group\/(\d+)\/delete$/, ({ user, m, now }) => GD.deleteDeal(db, user, +m[1], now)],
     ['GET', /^\/api\/bookings$/, ({ user }) => BK.listBookings(db, user)],
     ['POST', /^\/api\/bookings$/, ({ user, b, now }) => BK.createBooking(db, user, b, now)],
     ['GET', /^\/api\/bookings\/(\d+)$/, ({ user, m }) => BK.getBooking(db, user, +m[1])],

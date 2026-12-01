@@ -135,7 +135,7 @@ const NAV = PANEL ? [
   ['السوق والتمويل', [['#/auctions', 'العروض والاعتماد', 'gavel'], ['#/livestock', 'المواشي', 'sheep'], ['#/opps', 'فرص الحصص', 'shares'], ['#/farm', 'تمويل الموسم', 'leaf'], ['#/credit', 'الشراء بالأجل', 'slip'], ['#/feed', 'مراكز العلف والحبوب', 'feed'], ['#/requests', 'طلبات الشراء', 'slip'], ['#/prices', 'نشرة الأسعار', 'chart']]],
   ['النماذج', [['#/notary', 'توثيق العقود لدى الكاتب بالعدل', 'slip'], ['#/print/vet', 'نموذج الشهادة البيطرية', 'slip'], ['#/verify', 'التحقق من شهادة أو عقد', 'shield']]],
 ] : [
-  ['السوق', [['#/', 'الرئيسية', 'home'], ['#/auctions', 'السوق والمزادات', 'gavel'], ['#/livestock', 'المواشي', 'sheep'], ['#/oil', 'زيت الزيتون', 'oil'], ['#/opps', 'فرص الحصص', 'shares'], ['#/mine', 'حصصي', 'slip'], ['#/record', 'سجل الأداء', 'chart'], ['#/requests', 'طلبات الشراء', 'slip'], ['#/urgent', 'بيع مستعجل', 'truck'], ['#/book', 'احجز بيعك', 'board'], ['#/services', 'المعدات والعمالة والبيطري', 'truck'], ['#/herd', 'دفتر المربّي', 'slip'], ['#/warehouse', 'إيصال المستودع', 'feed'], ['#/sacrifice', 'أضحيتك من البيزار', 'sheep'], ['#/feed', 'مراكز العلف والحبوب', 'feed'], ['#/feed/mix', 'حاسبة خلطة العلف', 'feed'], ['#/credit', 'الشراء بالأجل', 'slip'], ['#/farm', 'تمويل الموسم', 'leaf'], ['#/prices', 'نشرة الأسعار', 'chart']]],
+  ['السوق', [['#/', 'الرئيسية', 'home'], ['#/auctions', 'السوق والمزادات', 'gavel'], ['#/livestock', 'المواشي', 'sheep'], ['#/oil', 'زيت الزيتون', 'oil'], ['#/opps', 'فرص الحصص', 'shares'], ['#/mine', 'حصصي', 'slip'], ['#/record', 'سجل الأداء', 'chart'], ['#/requests', 'طلبات الشراء', 'slip'], ['#/urgent', 'بيع مستعجل', 'truck'], ['#/book', 'احجز بيعك', 'board'], ['#/group', 'الشراء الجماعي والحملات', 'feed'], ['#/services', 'المعدات والعمالة والبيطري', 'truck'], ['#/herd', 'دفتر المربّي', 'slip'], ['#/warehouse', 'إيصال المستودع', 'feed'], ['#/sacrifice', 'أضحيتك من البيزار', 'sheep'], ['#/feed', 'مراكز العلف والحبوب', 'feed'], ['#/feed/mix', 'حاسبة خلطة العلف', 'feed'], ['#/credit', 'الشراء بالأجل', 'slip'], ['#/farm', 'تمويل الموسم', 'leaf'], ['#/prices', 'نشرة الأسعار', 'chart']]],
   ['قريبًا', [['#/veg', 'سوق الخضار', 'leaf'], ['#/fruits', 'سوق الفواكه والثمار', 'fruit'], ['#/export', 'التصدير', 'ship']]],
   ['عن التطبيق', [['#/scenario', 'كيف يعمل التطبيق', 'route']]],
 ];
@@ -932,6 +932,38 @@ V.services = async () => {
   ${S.me ? `<details class="card"><summary><b>اعرض خدمتك في ${R.kinds[k]}</b></summary>${svListForm(R, k)}</details>
   <h2>حجوزاتي${isOps() ? ' وكل الحجوزات' : ''}</h2>${R.bookings.length ? R.bookings.map(svBookingCard).join('') : '<div class="card empty">لا حجوزات.</div>'}` : '<p><a href="#/login">سجّل الدخول</a> لتحجز أو تعرض خدمتك.</p>'}
   ${can('admin', 'accountant') ? `<form data-form="svFees" class="card f"><b class="full">نسبة المنصة من كل حجز مكتمل (فارغ = صفر)</b>${Object.entries(R.kinds).map(([x, t]) => `<label>${t} %<input name="${x}" type="number" min="0" max="30" step="0.01" value="${R.fees[x] ? R.fees[x] / 100 : ''}"></label>`).join('')}<div class="full"><button class="btn sm">احفظ</button></div></form>` : ''}`;
+};
+
+// ───────── ٦) حملات التلقيح و٨) الشراء الجماعي ─────────
+const GD_ST = { open: 'info', confirmed: 'ok', failed: 'bad', delivered: 'ok', cancelled: 'bad' };
+const gdForm = (R, g = {}) => `<form data-form="gdSave" data-id="${g.id ?? ''}" class="f" style="margin-top:8px">
+  ${g.id ? '' : `<label>النوع<select name="kind">${R.staff ? opts(R.kinds, 'feed') : '<option value="vaccination">حملة تلقيح للقرية</option>'}</select></label>`}
+  <label class="full">العنوان والمواصفة<input name="title" required maxlength="100" value="${esc(g.title ?? '')}" placeholder="نخالة قمح، كيس 40 كغ، شاملًا النقل إلى القرية"></label>
+  <label>المحافظة<select name="governorate" required>${govOpts(R.governorates, g.governorate)}</select></label><label>القرية<input name="village" maxlength="80" value="${esc(g.village ?? '')}"></label>
+  <label>الوحدة<input name="unit" required maxlength="20" value="${esc(g.unit ?? '')}" placeholder="كيس، رأس، طن"></label><label>سعر الوحدة شاملًا النقل<input name="unit_price" type="number" min="0.01" step="0.01" required value="${g.unit_price ? g.unit_price / 100 : ''}"></label>
+  <label>العملة<select name="currency">${['USD', 'SYP'].map((c) => `<option ${c === g.currency ? 'selected' : ''}>${c}</option>`).join('')}</select></label>
+  <label>الحد الأدنى (حمولة الشاحنة)<input name="min_units" type="number" min="1" required value="${g.min_units ?? ''}"></label><label>الحد الأقصى (اختياري)<input name="max_units" type="number" min="1" value="${g.max_units ?? ''}"></label>
+  <label>آخر موعد للانضمام<input name="deadline" type="date" required value="${dateIn(g.deadline)}"></label><label>موعد التسليم<input name="delivery_date" type="date" value="${dateIn(g.delivery_date)}"></label>
+  <label class="full">تفاصيل<input name="description" maxlength="600" value="${esc(g.description ?? '')}" placeholder="المصدر، مكان التسليم، ما يشمله السعر"></label>
+  <div class="full"><button class="btn sm">${g.id ? 'احفظ' : 'أعلن'}</button></div></form>`;
+const gdCard = (g, R) => `<div class="card"><div class="row between"><b>${esc(g.title)}</b><span class="row"><span class="tag">${esc(g.kind_label)}</span><span class="tag ${GD_ST[g.status]}">${esc(g.status_label)}</span></span></div>
+  <div class="small">${esc([g.village, g.governorate].filter(Boolean).join('، '))}، ينظّمها ${esc(g.organizer)}${g.delivery_date ? `، التسليم ${dOnly(g.delivery_date)}` : ''}</div>${g.description ? `<p class="small muted" style="margin:4px 0">${esc(g.description)}</p>` : ''}
+  <div class="tk"><span>سعر ${esc(g.unit)}</span><b class="big">${money(g.unit_price, g.currency)}</b></div>
+  <div class="tk"><span>انضم حتى الآن</span><b><span class="num">${g.joined}</span> من <span class="num">${g.min_units}</span> ${esc(g.unit)} مطلوبة${g.max_units ? `، والأقصى ${g.max_units}` : ''}</b></div>
+  <div style="height:8px;border-radius:6px;background:var(--line);overflow:hidden"><div style="height:100%;width:${Math.min(100, Math.round((g.joined / g.min_units) * 100))}%;background:var(--green,#235641)"></div></div>
+  ${g.status === 'open' ? `<p class="small muted">آخر موعد ${dOnly(g.deadline)}. إن لم يكتمل العدد يُرد المال لكل مشارك.</p>` : ''}${g.note ? `<p class="small">${esc(g.note)}</p>` : ''}
+  ${g.mine.length ? `<div class="small">مشاركتك: ${g.mine.map((j) => `${j.units} ${esc(g.unit)} (${money(j.amount, g.currency)})${j.status === 'refunded' ? ' <span class="tag">رُدّت</span>' : ''}${j.status === 'held' && g.status === 'open' ? ` <button type="button" class="btn sm ghost" data-act="gdLeave" data-id="${j.id}">انسحب</button>` : ''}`).join('، ')}</div>` : ''}
+  ${S.me && g.status === 'open' ? `<form data-form="gdJoin" data-id="${g.id}" class="row" style="margin-top:6px"><input name="units" type="number" min="1" required placeholder="العدد" style="width:110px"><span class="small">${esc(g.unit)}</span><button class="btn sm">انضم وادفع حصتك</button></form>` : ''}
+  ${g.can_manage ? `<details style="margin-top:8px"><summary class="small"><b>إدارة الصفقة</b></summary>
+    ${g.participants?.length ? `<div class="scroll"><table><tr><th>المشارك</th><th>الجوال</th><th>العدد</th></tr>${g.participants.map((p) => `<tr><td>${esc(p.name)}</td><td><bdi dir="ltr">${esc(p.phone || '—')}</bdi></td><td class="num">${p.units}</td></tr>`).join('')}</table></div>` : '<p class="small muted">لا مشاركين بعد.</p>'}
+    ${g.status === 'open' ? gdForm(R, g) : ''}
+    <div class="row" style="margin-top:6px">${g.status === 'confirmed' ? `<button type="button" class="btn sm" data-act="gdDeliver" data-id="${g.id}">سجّل التسليم</button>` : ''}${['open', 'confirmed'].includes(g.status) ? `<button type="button" class="btn sm danger" data-act="gdCancel" data-id="${g.id}">ألغِ ورُدّ المال</button>` : ''}${can('admin') && ['failed', 'delivered', 'cancelled'].includes(g.status) ? `<button type="button" class="btn sm danger" data-act="gdDel" data-id="${g.id}">احذف</button>` : ''}</div></details>` : ''}</div>`;
+V.group = async () => {
+  const R = await api('GET', `/api/group${S.gdGov ? `?gov=${encodeURIComponent(S.gdGov)}` : ''}`);
+  return `<div><h1 class="title">الشراء الجماعي وحملات التلقيح</h1><p class="lead">أهل القرية يجمعون طلباتهم في شاحنة كاملة بسعر الجملة شاملًا النقل، أو ينضمون إلى حملة تلقيح جماعية بسعر أقل للرأس. تدفع حصتك فتُحجز لدى البيزار؛ إن اكتمل العدد في الموعد ثبتت الصفقة، وإلا يُرد مالك كاملًا.</p></div>
+  <div class="row"><select data-change="gdGov" style="width:auto" aria-label="المحافظة"><option value="">كل المحافظات</option>${R.governorates.map((g) => `<option ${g === S.gdGov ? 'selected' : ''}>${g}</option>`).join('')}</select></div>
+  ${R.deals.length ? R.deals.map((g) => gdCard(g, R)).join('') : '<div class="card empty">لا صفقات مفتوحة في هذه المنطقة الآن.</div>'}
+  ${R.can_organize ? `<details class="card"><summary><b>${R.staff ? 'أعلن شراءً جماعيًا أو حملة' : 'أعلن حملة تلقيح لقرية'}</b></summary>${gdForm(R)}</details>` : S.me ? '<p class="small muted">الأطباء البيطريون المعتمدون في «البيطري المتنقل» يستطيعون إعلان حملات تلقيح من هنا.</p>' : ''}`;
 };
 
 // ───────── «احجز بيعك» ─────────
@@ -2857,6 +2889,7 @@ async function route() {
   else if (h === '/prices') view = V.prices();
   else if (h === '/fees') view = V.fees();
   else if (h === '/book') view = V.book();
+  else if (h === '/group') view = V.group();
   else if (h === '/services') view = V.services();
   else if (h === '/herd') view = V.herd();
   else if (h === '/warehouse') view = V.warehouse();
@@ -3022,6 +3055,8 @@ const FORMS = {
   svListing: (f) => run(() => api('POST', `/api/services/listings${f.dataset.id ? `/${f.dataset.id}` : ''}`, { kind: f.dataset.kind, subtype: f.subtype.value, title: f.title.value, governorate: f.governorate.value, village: f.village.value, rate: toMinor(f.rate.value), rate_unit: f.rate_unit.value, currency: f.currency.value, phone: f.phone.value, with_operator: !!f.with_operator?.checked, license_no: f.license_no?.value, description: f.description.value, ...(f.active ? { active: f.active.checked } : {}) }), 'حُفظت الخدمة.'),
   svBook: (f) => run(() => api('POST', '/api/services/book', { listing_id: +f.dataset.id, start_date: dateMs(f.start.value), units: +f.units.value, place: f.place.value, note: f.note.value }), 'أُرسل الطلب لصاحب الخدمة.'),
   svFees: (f) => run(() => { const b = {}; for (const el of f.elements) if (el.name) b[el.name] = el.value === '' ? null : Math.round(parseFloat(el.value) * 100); return api('POST', '/api/services/fees', b); }, 'حُفظت النسب.'),
+  gdSave: (f) => run(() => api('POST', `/api/group${f.dataset.id ? `/${f.dataset.id}` : ''}`, { ...(f.kind ? { kind: f.kind.value } : {}), title: f.title.value, governorate: f.governorate.value, village: f.village.value, unit: f.unit.value, unit_price: toMinor(f.unit_price.value), currency: f.currency.value, min_units: +f.min_units.value, max_units: f.max_units.value || null, deadline: dateMs(f.deadline.value) + 11 * 3600 * 1000, delivery_date: dateMs(f.delivery_date.value), description: f.description.value }), 'حُفظت الصفقة.'),
+  gdJoin: (f) => confirm('تُحجز حصتك من محفظتك حتى تثبت الصفقة أو يُرد إليك. تتابع؟') && run(() => api('POST', `/api/group/${f.dataset.id}/join`, { units: +f.units.value }), 'انضممت ودُفعت حصتك.'),
   bookNew: (f) => run(() => api('POST', '/api/bookings', { ...bookBody(f), seller_name: f.seller_name.value, phone: f.phone.value, ...(f.dataset.staff && f.seller_id.value ? { seller_id: +f.seller_id.value } : {}) }), 'أُرسل الحجز. سيتصل بك فريق البيزار.', () => route()),
   bookEdit: (f) => run(() => api('POST', `/api/bookings/${f.dataset.id}`, { ...bookBody(f), seller_name: f.seller_name.value, phone: f.phone.value, seller_id: f.seller_id.value ? +f.seller_id.value : null,
     status: f.status.value, assessor_id: f.assessor_id.value ? +f.assessor_id.value : null, sale_date: f.sale_date.value, cancel_reason: f.cancel_reason.value, staff_note: f.staff_note.value }), 'حُفظ الحجز.', () => route()),
@@ -3221,6 +3256,10 @@ const ACTS = {
   svCancel: (id) => { const r = prompt('سبب الإلغاء'); if (r === null) return; return run(() => api('POST', `/api/services/bookings/${id}/cancel`, { reason: r }), 'أُلغي.'); },
   svDispute: (id) => { const r = prompt('ما المشكلة؟'); if (!r) return; return run(() => api('POST', `/api/services/bookings/${id}/dispute`, { reason: r }), 'وصل اعتراضك للإدارة.'); },
   svResolve: (id, b) => { const v = prompt(`كم يُرد للزبون؟ (من ${+b.dataset.total / 100})`, '0'); if (v === null) return; const note = prompt('ملاحظة الحسم') || ''; return run(() => api('POST', `/api/services/bookings/${id}/resolve`, { refund: toMinor(v), note }), 'حُسم الاعتراض.'); },
+  gdLeave: (id) => confirm('تنسحب ويُرد إليك ما دفعت؟') && run(() => api('POST', `/api/group/joins/${id}/leave`), 'انسحبت ورُدّ المبلغ.'),
+  gdDeliver: (id) => { const note = prompt('ملاحظة التسليم (مكانه وموعده)'); if (note === null) return; return run(() => api('POST', `/api/group/${id}/deliver`, { note }), 'سُجّل التسليم وأُبلغ المشاركون.'); },
+  gdCancel: (id) => { const reason = prompt('سبب الإلغاء'); if (!reason) return; return run(() => api('POST', `/api/group/${id}/cancel`, { reason }), 'أُلغيت ورُدّ المال لكل مشارك.'); },
+  gdDel: (id) => confirm('حذف الصفقة من السجل؟') && run(() => api('POST', `/api/group/${id}/delete`), 'حُذفت.'),
   bookCancel: (id) => confirm('تلغي هذا الحجز؟') && run(() => api('POST', `/api/bookings/${id}/cancel`), 'أُلغي الحجز.', () => route()),
   bookDel: (id) => confirm('حذف الحجز نهائيًا؟ العرض الذي نشأ منه، إن وُجد، يبقى.') && run(() => api('POST', `/api/bookings/${id}/delete`), 'حُذف الحجز.', () => route()),
   asDel: (id) => confirm('حذف المقيّم نهائيًا؟ حجوزاته التي لم تُقيَّم تعود إلى «تم الاتصال».') && run(() => api('POST', `/api/assessors/${id}/delete`), 'حُذف المقيّم.', () => route()),
