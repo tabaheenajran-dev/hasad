@@ -104,8 +104,8 @@ const CALL = (M, me) => ({ name: 'call_colleague', description: `حوّل الم
   input_schema: { type: 'object', properties: { to: { type: 'string', enum: Object.keys(M).filter((k) => k !== me) }, note: { type: 'string', description: 'ملخص حالة الزبون لزميلك: ما طلبه وما قاله من تفاصيل (النوع، العدد، الأعراض، المحصول، المنطقة...)' } }, required: ['to', 'note'] } });
 const REMEMBER = { name: 'remember_customer', description: 'احفظ حقيقة مهمة ودائمة قالها الزبون عن نفسه أو عن حلاله أو أرضه لتتذكرها في المحادثات القادمة (مثل: عنده 40 راس عواس بمنبج؛ يزرع 50 دونم قمح بعل؛ حالة اليوم: إسهال دموي بالخواريف عمر شهر وأُعطي كذا). جملة قصيرة مع التاريخ للحالات. لا تحفظ أرقام حسابات أو كلمات سر.',
   input_schema: { type: 'object', properties: { fact: { type: 'string' } }, required: ['fact'] } };
-const FOLLOWUP = { name: 'schedule_followup', description: 'جدول متابعة: يصل الزبون إشعار منك بعد عدد الأيام لتسأله عن الحالة (مثل: كيف صارت النعجة بعد العلاج؟). استعمله بعد كل علاج أو مشكلة تحتاج متابعة، وأخبر الزبون أنك ستتابع معه.',
-  input_schema: { type: 'object', properties: { days: { type: 'integer', minimum: 1, maximum: 14 }, note: { type: 'string', description: 'سؤال المتابعة كما سيصل للزبون، باللهجة' } }, required: ['days', 'note'] } };
+const FOLLOWUP = { name: 'schedule_followup', description: 'جدول متابعة: يصل الزبون إشعار منك بعد يوم أو يومين لتسأله عن الحالة (مثل: كيف صارت النعجة بعد العلاج؟). استعمله بعد كل علاج أو مشكلة تحتاج متابعة، وأخبر الزبون أنك ستتابع معه. وإن رجع الزبون من المتابعة والحالة لسا ما تحسنت، جدول متابعة جديدة بعد يومين، وهكذا كل يومين حتى تتحسن.',
+  input_schema: { type: 'object', properties: { days: { type: 'integer', minimum: 1, maximum: 2 }, note: { type: 'string', description: 'سؤال المتابعة كما سيصل للزبون، باللهجة' } }, required: ['days', 'note'] } };
 const OFFER = { name: 'offer_product', description: 'أظهر للزبون زر طلب جاهز لصنف وجدته بأداة البحث (دواء أو مبيد من صيدليات البيزار، أو علف من مراكزه)، مع الكمية المقترحة. استعمله حين توصي بصنف متوفر في البيزار.',
   input_schema: { type: 'object', properties: { kind: { type: 'string', enum: ['pharmacy', 'feed'] }, id: { type: 'integer', description: 'رقم الصنف من نتيجة البحث' }, qty: { type: 'integer', minimum: 1, maximum: 1000 } }, required: ['kind', 'id'] } };
 const SEARCH_PH = (kind) => ({ name: 'search_pharmacy', description: kind === 'vet' ? 'ابحث في أصناف الصيدليات البيطرية المعتمدة في البيزار (أدوية، لقاحات، مضادات طفيليات، فيتامينات): الاسم والمادة الفعالة والعبوة والسعر والصيدلية ومحافظتها والوصفة.' : 'ابحث في أصناف الصيدليات الزراعية المعتمدة في البيزار (مبيدات، أسمدة، بذور): الاسم والمادة الفعالة والعبوة والسعر والصيدلية ومحافظتها.',
@@ -403,7 +403,7 @@ function memoryOf(db, user) {
 }
 function scheduleFollowup(db, user, member, conv, input, now) {
   if (!user) return { error: 'الزبون غير مسجّل' };
-  const days = Math.min(14, Math.max(1, Math.round(+input?.days || 2))), note = txt(input?.note, 240);
+  const days = Math.min(2, Math.max(1, Math.round(+input?.days || 2))), note = txt(input?.note, 240);
   if (!note) return { error: 'اكتب سؤال المتابعة' };
   need(one(db, 'SELECT COUNT(*) n FROM team_followups WHERE user_id=? AND sent_at IS NULL', user.id).n < 10, 'RATE_LIMIT', 'متابعات كثيرة معلّقة');
   run(db, 'INSERT INTO team_followups (user_id,member,conv,note,due_at,created_at) VALUES (?,?,?,?,?,?)', user.id, member, conv, note, now + days * 86400_000, now);

@@ -223,3 +223,8 @@ test('مرجع المكافحة: الآفة بأسمائها الشائعة ← 
   assert.ok(pestGuide('مبيد للقمح من الشوفان البري').every((x) => x.type === 'أعشاب'));
   assert.ok(pestGuide('xyz').none);
 });
+test('المتابعة: بعد يوم أو يومين فقط (أي رقم أكبر يُقصّر إلى يومين)', async () => {
+  const src = (await import('node:fs')).readFileSync(new URL('../server/team.js', import.meta.url), 'utf8');
+  assert.match(src, /days: \{ type: 'integer', minimum: 1, maximum: 2 \}/);
+  assert.match(src, /Math\.min\(2, Math\.max\(1, Math\.round\(\+input\?\.days \|\| 2\)\)\)/);
+});
