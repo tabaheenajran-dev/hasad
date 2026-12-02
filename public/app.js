@@ -3752,12 +3752,12 @@ async function chatInit() {
   CHAT.member = 'sec'; // السكرتيرة أول من يرد كلما فُتح التطبيق
   try { CHAT.msgs = JSON.parse(store.get(CHAT.mode === 'team' ? 'bz-msgs' : 'bz-msgs') || '[]'); } catch { CHAT.msgs = []; }
   const team = CHAT.mode === 'team';
-  document.body.insertAdjacentHTML('beforeend', `<button type="button" id="bzc-fab" class="bzc-fab${team ? ' team' : ''}" aria-controls="bzc" aria-expanded="false">${team ? `<span class="bzc-stack">${TEAM_ORDER.map((m) => `<img src="${avatarOf(m)}" alt="" width="30" height="30">`).join('')}</span><span>فريق البيزار</span>` : `<img class="bzc-av" src="/assets/assistant.webp" alt="" width="36" height="36"><span>اسأل الدلال</span>`}</button>
+  document.body.insertAdjacentHTML('beforeend', `<button type="button" id="bzc-fab" class="bzc-fab${team ? ' team' : ''}" aria-controls="bzc" aria-expanded="false">${team ? `<img class="bzc-av" src="${avatarOf('sec')}" alt="" width="36" height="36"><span>فريق البيزار</span>` : `<img class="bzc-av" src="/assets/assistant.webp" alt="" width="36" height="36"><span>اسأل الدلال</span>`}</button>
   <section id="bzc" class="bzc${team ? ' team' : ''}" role="dialog" aria-label="${team ? 'فريق البيزار' : 'الدلال'}" hidden>
     <header class="bzc-h"><div class="bzc-who" id="bzc-who"></div>
       ${TTS || CHAT.natural ? `<button type="button" id="bzc-spk" class="bzc-x ${VOICE.on ? 'on' : ''}" data-chat="voice" aria-pressed="${VOICE.on}" title="${VOICE.on ? 'إيقاف الرد بالصوت' : 'الرد بالصوت'}" aria-label="الرد بالصوت">${IC_SPK}</button>` : ''}
       <button type="button" class="bzc-x" data-chat="new" title="محادثة جديدة" aria-label="محادثة جديدة">↺</button><button type="button" class="bzc-x" data-chat="close" aria-label="إغلاق">✕</button></header>
-    ${team ? '<div class="bzc-team" id="bzc-team" role="group" aria-label="اختر من الفريق"></div>' : ''}
+    
     <div class="bzc-log" id="bzc-log" aria-live="polite"></div>
     <div class="bzc-sug" id="bzc-sug"></div>
     <form class="bzc-f" id="bzc-f">${SR ? `<button type="button" id="bzc-mic" class="bzc-mic" data-chat="mic" aria-pressed="false" aria-label="اسأل بصوتك" title="اسأل بصوتك">${IC_MIC}</button>` : ''}<label class="bzc-mic bzc-img" id="bzc-img" title="أرفق صورة" hidden>📷<input type="file" id="bzc-file" accept="image/*" capture="environment" hidden></label><input id="bzc-q" name="q" maxlength="1000" placeholder="اكتب سؤالك هنا" autocomplete="off" aria-label="سؤالك"><button class="btn" type="submit">أرسل</button></form>
