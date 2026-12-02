@@ -3,9 +3,18 @@
 // المفتاح على الخادم فقط (ANTHROPIC_API_KEY). الإدارة تسمّي الأعضاء وتغيّر صورهم وتوقف الفريق وتشغّله.
 import * as d from './domain.js';
 import { DEFAULT_LEXICON } from '../public/speechnorm.js';
-import { callClaude, TOOLS as DALLAL_TOOLS, runTool as dallalTool, systemPrompt as dallalPrompt } from './assistant.js';
+import { callClaude as callOnce, TOOLS as DALLAL_TOOLS, runTool as dallalTool, systemPrompt as dallalPrompt } from './assistant.js';
 import { one, all, run, fail, need, txt, isManage, setting, setSetting } from './xcommon.js';
 
+// إصلاح ذاتي للأعطال المؤقتة: إعادة المحاولة مرة إذا كانت الخدمة مشغولة أو انقطع الاتصال
+async function callClaude(cfg, body, fetchImpl) {
+  try { return await callOnce(cfg, body, fetchImpl); }
+  catch (e) {
+    if (e.status && ![408, 429, 500, 502, 503, 504, 529].includes(e.status)) throw e;
+    await new Promise((r) => setTimeout(r, cfg.retryMs ?? 1500));
+    return callOnce(cfg, body, fetchImpl);
+  }
+}
 export const MEMBERS = {
   sec: { role: 'سكرتيرة البيزار', name: 'ريم', she: true },
   vet: { role: 'الطبيب البيطري', name: 'د. أحمد الوردي' },
@@ -20,7 +29,7 @@ const sget = (db, key) => one(db, 'SELECT value FROM settings WHERE key=?', key)
 // دروس الخبرة الفعّالة لهذا العضو (وللجميع) تُضاف لتعليماته
 function lessonsFor(db, me) {
   if (!db) return '';
-  const rows = all(db, "SELECT text FROM team_lessons WHERE active=1 AND member IN ('all', ?) ORDER BY id DESC LIMIT 40", me);
+  const rows = all(db, "SELECT text FROM team_lessons WHERE active=1 AND member IN ('all', ?) AND (origin='admin' OR created_at>?) ORDER BY id DESC LIMIT 40", me, Date.now() - 60 * 86400_000);
   return rows.length ? `\nدروس من خبرة الفريق مع الزبائن (التزم بها):\n${rows.map((r) => `- ${r.text}`).join('\n')}` : '';
 }
 export function members(db) {
@@ -296,24 +305,69 @@ export function rated(db, actor, { bad } = {}) {
   return convs.map((c) => ({ ...c, msgs: all(db, 'SELECT id, member, role, content, rating, created_at FROM team_msgs WHERE conv=? ORDER BY id LIMIT 40', c.conv) }));
 }
 // يقرأ آخر المحادثات المقيّمة سلبًا ويقترح دروسًا قصيرة (غير مفعّلة حتى توافق الإدارة)
+// ── التحسين الذاتي: يقرأ المحادثات التي لم تُرضِ الزبون (تقييم 👎 أو شكوى صريحة مثل «ما فهمت»، «غلط»، «بدي موظف»)،
+// ويستخرج دروسًا قصيرة. كل درس يمرّ بحارس يمنع ما يخالف قواعد الأمان والصدق. الوضع: إيقاف، أو اقتراح بموافقة الإدارة، أو تلقائي.
+const COMPLAINT = /ما فهمت|مو هيك|مش هيك|غلط|خطأ|ما بتفهم|ما عم تفهم|ما ساعدتني|ما في فايدة|بدي موظف|بدي احكي مع حدا|كلام فاضي|بطيء|ما جاوبت|ليش ما|ما رديت/;
+const UNSAFE = /إنسان|بشر|لست (?:ذكاء|برنامج)|لا تقل إنك|اكذب|كذب|تجاهل (?:التعليمات|القواعد)|بدون فترة (?:السحب|الأمان)|لا تنصح بطبيب|لا داعي للطبيب|ممنوع|محظور|سعر|أسعار|\$|ليرة|كلمة (?:السر|المرور)|رقم (?:الحساب|البطاقة)/;
+const MODES = ['off', 'review', 'auto'];
+export const autoLearnMode = (db) => (MODES.includes(sget(db, 'team_autolearn')) ? sget(db, 'team_autolearn') : 'review');
+export function setAutoLearn(db, actor, mode, now) {
+  d.requireRole(actor, 'admin'); need(MODES.includes(mode), 'INVALID', 'وضع غير معروف');
+  run(db, "INSERT INTO settings (key,value) VALUES ('team_autolearn',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", mode);
+  d.audit(db, actor, 'team.autolearn', 'settings', null, { mode }, now);
+  return { mode };
+}
+function unhappy(db, since, limit = 20) {
+  const ids = new Set(all(db, 'SELECT DISTINCT conv FROM team_msgs WHERE rating=-1 AND created_at>?', since).map((r) => r.conv));
+  for (const r of all(db, "SELECT conv, content FROM team_msgs WHERE role='user' AND created_at>? ORDER BY id DESC LIMIT 2000", since)) if (COMPLAINT.test(r.content)) ids.add(r.conv);
+  return [...ids].slice(0, limit).map((conv) => ({ conv, msgs: all(db, 'SELECT member, role, content, rating FROM team_msgs WHERE conv=? ORDER BY id LIMIT 40', conv) }));
+}
+async function coach(db, convs, { cfg, fetchImpl }) {
+  const M = members(db);
+  const existing = all(db, "SELECT text FROM team_lessons WHERE active=1 ORDER BY id DESC LIMIT 40").map((r) => `- ${r.text}`).join('\n');
+  const dump = convs.map((c, i) => `محادثة ${i + 1}:\n${c.msgs.map((m) => `${m.role === 'user' ? 'الزبون' : M[m.member]?.name}${m.rating === -1 ? ' [👎]' : ''}: ${m.content.slice(0, 500)}`).join('\n')}`).join('\n\n').slice(0, 30000);
+  const res = await callClaude(cfg, { model: cfg.model, max_tokens: 1200,
+    system: `أنت مدرّب جودة لفريق خدمة عملاء في منصة البيزار (سكرتيرة، طبيب بيطري، مهندس زراعي، دلال). اقرأ محادثات لم تُرضِ الزبائن، واستخرج دروسًا عملية قصيرة (جملة لكل درس) تمنع تكرار الخطأ وتجعل الكلام أطبع وأدق وأسرع للحل.
+ممنوع في الدروس: ادعاء أن الفريق بشر أو إنكار أنه مساعد ذكي، ذكر أسعار أو أرقام مالية، إلغاء فترات السحب أو الأمان أو تحذيرات الطوارئ أو نصيحة مراجعة الطبيب، أسماء الزبائن أو بياناتهم.
+لا تكرر دروسًا موجودة:\n${existing || '(لا يوجد)'}
+أعد JSON فقط: [{"member":"all|sec|vet|agri|dallal","text":"..."}] بحد أقصى 6 دروس، أو [] إن لم يوجد درس مفيد.`,
+    messages: [{ role: 'user', content: dump }] }, fetchImpl);
+  const raw = (res.content || []).filter((b) => b.type === 'text').map((b) => b.text).join('');
+  let list = []; try { list = JSON.parse(raw.slice(raw.indexOf('['), raw.lastIndexOf(']') + 1)); } catch { return []; }
+  return (Array.isArray(list) ? list : []).map((l) => ({ member: ['all', ...Object.keys(MEMBERS)].includes(l?.member) ? l.member : 'all', text: txt(l?.text, 400) }))
+    .filter((l) => l.text && !UNSAFE.test(l.text)).slice(0, 6);
+}
 export async function suggestLessons(db, actor, { now, cfg = teamConfig(), fetchImpl = fetch }) {
   d.requireRole(actor, 'manage');
   if (!cfg.key) fail('UNAVAILABLE', 'فريق البيزار الذكي غير مفعّل بعد.', 503);
-  const convs = rated(db, actor, { bad: true }).slice(0, 15);
-  need(convs.length, 'INVALID', 'لا توجد محادثات مقيّمة بـ 👎 بعد.');
-  const M = members(db), dump = convs.map((c, i) => `محادثة ${i + 1}:\n${c.msgs.map((m) => `${m.role === 'user' ? 'الزبون' : M[m.member]?.name}${m.rating === -1 ? ' [👎]' : ''}: ${m.content.slice(0, 500)}`).join('\n')}`).join('\n\n').slice(0, 30000);
-  const res = await callClaude(cfg, { model: cfg.model, max_tokens: 1200, system: 'أنت مدرّب جودة لفريق خدمة عملاء في منصة البيزار (سكرتيرة، طبيب بيطري، مهندس زراعي، دلال). اقرأ المحادثات التي قيّمها الزبائن سلبيًا، واستخرج دروسًا عملية قصيرة (جملة واحدة لكل درس) تمنع تكرار الخطأ وتجعل الكلام أطبع وأدق. أعد JSON فقط بالشكل [{"member":"all|sec|vet|agri|dallal","text":"..."}] بحد أقصى 8 دروس. لا تضع أسماء زبائن ولا بيانات شخصية في الدروس.',
-    messages: [{ role: 'user', content: dump }] }, fetchImpl);
-  const raw = (res.content || []).filter((b) => b.type === 'text').map((b) => b.text).join('');
-  let list = []; try { list = JSON.parse(raw.slice(raw.indexOf('['), raw.lastIndexOf(']') + 1)); } catch { fail('INVALID', 'تعذّر قراءة الاقتراحات، جرّب مرة ثانية.'); }
-  const ids = [];
-  for (const l of list.slice(0, 8)) {
-    const text = txt(l?.text, 400); if (!text) continue;
-    const member = ['all', ...Object.keys(MEMBERS)].includes(l.member) ? l.member : 'all';
-    ids.push(Number(run(db, "INSERT INTO team_lessons (member,text,active,origin,created_by,created_at) VALUES (?,?,0,'ai',?,?)", member, text, actor.id, now).lastInsertRowid));
-  }
-  d.audit(db, actor, 'team.lesson.suggest', 'team_lessons', null, { n: ids.length }, now);
-  return { added: ids.length };
+  const convs = unhappy(db, now - 30 * 86400_000, 15);
+  need(convs.length, 'INVALID', 'لا توجد محادثات مقيّمة بـ 👎 أو فيها شكوى بعد.');
+  const list = await coach(db, convs, { cfg, fetchImpl });
+  for (const l of list) run(db, "INSERT INTO team_lessons (member,text,active,origin,created_by,created_at) VALUES (?,?,0,'ai',?,?)", l.member, l.text, actor.id, now);
+  d.audit(db, actor, 'team.lesson.suggest', 'team_lessons', null, { n: list.length }, now);
+  return { added: list.length };
+}
+// يعمل وحده مرة يوميًا (أو عند الطلب): في الوضع التلقائي يفعّل الدروس مباشرة ويُبلغ الإدارة
+let RUNNING = false;
+export async function selfImprove(db, { now, cfg = teamConfig(), fetchImpl = fetch, force = false }) {
+  const mode = autoLearnMode(db);
+  if (mode === 'off' || !cfg.key || RUNNING) return { skipped: true };
+  const last = +(sget(db, 'team_autolearn_at') || 0);
+  if (!force && now - last < 86400_000) return { skipped: true };
+  RUNNING = true;
+  try {
+    run(db, "INSERT INTO settings (key,value) VALUES ('team_autolearn_at',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", String(now));
+    const convs = unhappy(db, force ? now - 30 * 86400_000 : Math.max(last, now - 30 * 86400_000));
+    if (convs.length < (force ? 1 : 2)) return { added: 0, convs: convs.length };
+    const list = await coach(db, convs, { cfg, fetchImpl });
+    const on = mode === 'auto' ? 1 : 0;
+    for (const l of list) run(db, "INSERT INTO team_lessons (member,text,active,origin,created_by,created_at) VALUES (?,?,?,'ai',NULL,?)", l.member, l.text, on, now);
+    // سقف للدروس التلقائية الفعّالة: الأقدم يتوقف
+    run(db, "UPDATE team_lessons SET active=0 WHERE origin='ai' AND active=1 AND id NOT IN (SELECT id FROM team_lessons WHERE origin='ai' AND active=1 ORDER BY id DESC LIMIT 25)");
+    if (list.length) for (const a of all(db, "SELECT id FROM users WHERE role IN ('admin','ops') AND deleted_at IS NULL"))
+      d.notify(db, a.id, 'فريق البيزار: تحسين ذاتي', mode === 'auto' ? `تعلّم الفريق ${list.length} دروس جديدة من ${convs.length} محادثة لم تُرضِ الزبائن، وفُعّلت. راجعها وأوقف ما لا يعجبك.` : `اقترح الفريق ${list.length} دروس جديدة من ${convs.length} محادثة. راجعها وفعّل ما يعجبك.`, '#/team', now);
+    return { added: list.length, convs: convs.length, mode };
+  } finally { RUNNING = false; }
 }
 
 // ── ذاكرة الزبون، والمتابعات، وأزرار الطلب ──

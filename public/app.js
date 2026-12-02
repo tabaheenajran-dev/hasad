@@ -1177,12 +1177,20 @@ V.team = async () => {
   const av = (k) => (R.members[k].photo ? `/team-av/${R.members[k].photo}` : k === 'dallal' ? '/assets/assistant.webp' : `/assets/team/${k}.svg`);
   const mg = S.me && ['admin', 'ops'].includes(S.me.role);
   const MEM = S.me && !mg ? await api('GET', '/api/team/memory').catch(() => null) : null;
-  const [LS, RT] = mg ? await Promise.all([api('GET', '/api/team/lessons'), api('GET', '/api/team/rated')]) : [[], []];
+  const [LR, RT] = mg ? await Promise.all([api('GET', '/api/team/lessons'), api('GET', '/api/team/rated')]) : [{ lessons: [] }, []];
+  const LS = LR.lessons || [];
   const MN = { all: 'كل الفريق', ...Object.fromEntries(ord.map((k) => [k, R.members[k].name])) };
   const learn = mg ? `<details class="card"><summary><b>خبرة الفريق وتحسينه</b> <span class="small muted">(${LS.filter((l) => l.active).length} درسًا فعّالًا)</span></summary>
     <p class="small">الفريق لا يتعلّم وحده. أنت تعلّمه: كل «درس» تكتبه هنا يُضاف لتعليمات العضو فورًا ويلتزم به في كل محادثة. تقدر تقرأ المحادثات التي قيّمها أصحابها 👍👎، وتطلب من النظام اقتراح دروس من التقييمات السلبية، ثم تفعّل ما يعجبك منها.</p>
     <form data-form="teamLesson" class="row" style="gap:8px;flex-wrap:wrap"><select name="member" style="width:auto">${Object.entries(MN).map(([k, t]) => `<option value="${k}">${esc(t)}</option>`).join('')}</select>
       <input name="text" maxlength="400" required placeholder="مثال: إذا سأل عن جرعة، اسأله عن وزن الحيوان أولًا" style="flex:1;min-width:220px"><button class="btn">أضف الدرس</button></form>
+    <div class="card" style="background:#f6faf3;margin:10px 0"><b>🔧 الإصلاح الذاتي</b>
+      <p class="small">كل يوم يراجع الفريق نفسه: يقرأ المحادثات التي قيّمها الزبون 👎 أو اشتكى فيها («ما فهمت»، «غلط»، «بدي موظف»)، ويستخرج دروسًا تمنع تكرار الخطأ. كل درس يمرّ بحارس يرفض ما يخالف الصدق والأمان (ادعاء أنه إنسان، أسعار من عنده، إلغاء تحذيرات الطبيب). وفي الأعطال المؤقتة يعيد المحاولة وحده.</p>
+      <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center"><select data-change="teamAutoLearn" style="width:auto" ${S.me?.role === 'admin' ? '' : 'disabled'}>
+        ${[['off', 'إيقاف'], ['review', 'يقترح وأنا أوافق'], ['auto', 'تلقائي بالكامل (يفعّل ويبلغني)']].map(([k, t]) => `<option value="${k}" ${LR.mode === k ? 'selected' : ''}>${t}</option>`).join('')}</select>
+        <button type="button" class="btn sm ghost" data-act="teamSelfRun">راجع الآن</button>
+        <span class="small muted">${LR.last ? `آخر مراجعة: ${new Date(LR.last).toLocaleString('ar', { numberingSystem: 'latn' })}` : 'لم تُجرَ مراجعة بعد'}</span></div>
+      <p class="small muted" style="margin:6px 0 0">الدروس التلقائية تنتهي بعد 60 يومًا ما لم تثبّتها بتعديلها، وأقصى عدد فعّال 25.</p></div>
     <div class="row" style="gap:8px;margin:8px 0"><button type="button" class="btn sm ghost" data-act="teamSuggest">اقترح دروسًا من التقييمات 👎</button></div>
     ${LS.length ? LS.map((l) => `<div class="row between" style="border-top:1px solid var(--line);padding:6px 0;gap:8px;${l.active ? '' : 'opacity:.6'}"><div class="small"><b>${esc(MN[l.member] || l.member)}:</b> ${esc(l.text)} ${l.origin === 'ai' ? '<span class="chip sm">مقترح</span>' : ''}</div>
       <div class="row" style="gap:6px;flex-shrink:0"><button type="button" class="btn sm ${l.active ? 'ghost' : ''}" data-act="teamLessonToggle" data-id="${l.id}:${l.active ? 0 : 1}">${l.active ? 'إيقاف' : 'تفعيل'}</button><button type="button" class="linkbtn" data-act="teamLessonDel" data-id="${l.id}">حذف</button></div></div>`).join('') : '<p class="small muted">لا دروس بعد.</p>'}
@@ -3200,6 +3208,7 @@ document.addEventListener('change', async (e) => {
   if (e.target.matches('[data-change="gdGov"]')) { S.gdGov = e.target.value || null; route(); return; }
   if (e.target.matches('[data-change="calGov"]')) { S.calGov = e.target.value || null; route(); return; }
   if (e.target.matches('[data-change="phGov"]')) { S.phGov = e.target.value || null; route(); return; }
+  if (e.target.matches('[data-change="teamAutoLearn"]')) { run(() => api('POST', '/api/team/autolearn', { mode: e.target.value }), 'حُفظ وضع الإصلاح الذاتي.'); return; }
   if (e.target.id === 'userSel' || e.target.matches('[data-usersel]')) {
     try { e.target.value ? await api('POST', '/api/login', { user_id: +e.target.value }) : await api('POST', '/api/logout'); await refreshMe(); if (!S.me && !PANEL) location.hash = '#/site'; route(); } catch (err) { toast(err.message, true); }
   }
@@ -3567,6 +3576,7 @@ const ACTS = {
   chatHide: async (id) => { try { await api('POST', `/api/live/chat/msg/${id}/hide`); $(`.chatmsg[data-id="${id}"]`)?.classList.add('hid'); } catch (e) { toast(e.message, true); } },
   chatBan: async (id) => { if (!confirm('إيقاف هذا الشخص عن الكتابة في البث وإخفاء رسائله؟')) return; try { await api('POST', `/api/live/chat/ban/${id}`, { on: true }); toast('أُوقف عن الكتابة.'); } catch (e) { toast(e.message, true); } },
   teamOpen: (k) => { if (!$('#bzc')) return toast('الفريق غير متاح الآن.', true); chatOpen(true, k); },
+  teamSelfRun: () => run(async () => { const r = await api('POST', '/api/team/autolearn/run'); toast(r.skipped ? 'الإصلاح الذاتي متوقف، أو المفتاح غير مضبوط.' : r.added ? `تعلّم ${r.added} دروس من ${r.convs} محادثة${r.mode === 'auto' ? ' وفُعّلت' : '، راجعها وفعّل ما يعجبك'}.` : 'لا محادثات تحتاج تحسينًا الآن 👍'); }),
   teamSuggest: () => run(async () => { const r = await api('POST', '/api/team/lessons/suggest'); toast(`اقتُرح ${r.added} درسًا. راجعها وفعّل ما يعجبك.`); }),
   teamLessonToggle: (v) => { const [id, on] = String(v).split(':'); run(() => api('POST', `/api/team/lessons/${id}/toggle`, { on: on === '1' }), on === '1' ? 'فُعّل الدرس.' : 'أُوقف الدرس.'); },
   lexTry: () => { const f = $('[data-form=lexSave]'); const t = f.say.value || f.word.value; if (!t) return toast('اكتب الكلمة أولًا.', true); playSample(`${t}`, f.m.value); },

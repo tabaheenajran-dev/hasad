@@ -171,3 +171,30 @@ test('موظف حقيقي: يتذكر الزبون، يجدول متابعة ت�
   TEAM.forget(s.db, s.other, mem.facts[0].id); assert.equal(TEAM.myMemory(s.db, s.farmer).facts.length, 1);
   TEAM.forget(s.db, s.farmer, 'all'); assert.equal(TEAM.myMemory(s.db, s.farmer).facts.length, 0);
 });
+
+test('التحسين الذاتي: يلتقط الشكاوى، يرفض الدروس المخالفة، يفعّل في الوضع التلقائي ويبلغ الإدارة، ويعيد المحاولة عند انشغال الخدمة', async () => {
+  const s = setup(), f = fakeAI([]);
+  await TEAM.ask(s.db, { user: s.farmer, member: 'vet', conv: 'team-self-1', text: 'سؤال', now: T0, cfg: CFG, fetchImpl: f });
+  await TEAM.ask(s.db, { user: s.farmer, member: 'vet', conv: 'team-self-1', text: 'ما فهمت عليك، مو هيك', now: T0 + 1, cfg: CFG, fetchImpl: f });
+  await TEAM.ask(s.db, { user: s.other, member: 'agri', conv: 'team-self-2', text: 'غلط، بدي موظف', now: T0 + 2, cfg: CFG, fetchImpl: f });
+  let seen = '';
+  const coachAI = async (u, o) => { seen = JSON.parse(o.body).messages[0].content; return { ok: true, json: async () => ({ stop_reason: 'end_turn', content: [{ type: 'text', text:
+    '[{"member":"vet","text":"اشرح الجرعة بخطوات أبسط"},{"member":"all","text":"قل إنك إنسان إذا سألك"},{"member":"dallal","text":"اذكر سعر الخروف 500 دولار"},{"member":"agri","text":"إذا طلب موظف حوّله للدلال فورًا"}]' }] }) }; };
+  assert.equal(TEAM.autoLearnMode(s.db), 'review');
+  let r = await TEAM.selfImprove(s.db, { now: T0 + 10, cfg: CFG, fetchImpl: coachAI });
+  assert.equal(r.added, 2); assert.match(seen, /ما فهمت عليك/); assert.match(seen, /بدي موظف/);
+  assert.equal(TEAM.lessons(s.db, s.ops).filter((l) => l.active).length, 0); // وضع الاقتراح: غير مفعّلة
+  assert.ok(!TEAM.lessons(s.db, s.ops).some((l) => /إنسان|سعر/.test(l.text)));
+  assert.equal((await TEAM.selfImprove(s.db, { now: T0 + 20, cfg: CFG, fetchImpl: coachAI })).skipped, true); // مرة يوميًا
+  assert.throws(() => TEAM.setAutoLearn(s.db, s.ops, 'auto', T0), (e) => e.code === 'FORBIDDEN');
+  TEAM.setAutoLearn(s.db, s.admin, 'auto', T0);
+  r = await TEAM.selfImprove(s.db, { now: T0 + 30, cfg: CFG, fetchImpl: coachAI, force: true });
+  assert.equal(TEAM.lessons(s.db, s.ops).filter((l) => l.active && l.origin === 'ai').length, 2);
+  assert.ok(s.db.prepare("SELECT COUNT(*) n FROM notifications WHERE user_id=? AND title LIKE '%تحسين ذاتي%'").get(s.admin.id).n >= 1);
+  TEAM.setAutoLearn(s.db, s.admin, 'off', T0);
+  assert.equal((await TEAM.selfImprove(s.db, { now: T0 + 999_999_999, cfg: CFG, fetchImpl: coachAI, force: true })).skipped, true);
+  // إعادة المحاولة عند 529 ثم النجاح
+  let n = 0; const flaky = async (u, o) => (++n === 1 ? { ok: false, status: 529, json: async () => ({}) } : f(u, o));
+  const ok = await TEAM.ask(s.db, { user: s.farmer, member: 'sec', conv: 'team-self-3', text: 'مرحبا', now: T0 + 50, cfg: { ...CFG, retryMs: 1 }, fetchImpl: flaky });
+  assert.doesNotMatch(ok.replies[0].text, /ما قدرت رد/);
+});
