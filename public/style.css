@@ -1163,6 +1163,7 @@ body.bzs-open .bzc,body.bzs-open .bzc-fab{visibility:hidden}
 .bzs-mic{width:76px;height:76px;border:0;border-radius:50%;background:var(--lime);color:var(--pine);cursor:pointer;display:grid;place-items:center;box-shadow:0 8px 26px #0006}
 .bzs-mic .ic{width:34px;height:34px}
 .bzstage[data-state=listen] .bzs-mic{background:#c0392b;color:#fff;animation:bzsTalk 1.2s infinite}
+.bzstage[data-state=listen] .bzs-mic{outline:calc(var(--lvl,0) * 18px) solid #ff6b5b66;outline-offset:3px;transition:outline-width .1s}
 .bzs-txt{border:1px solid #ffffff55;background:none;color:#fff;border-radius:999px;padding:10px 16px;font:inherit;cursor:pointer}
 @media (prefers-reduced-motion:reduce){.bzs-pic.enter,.bzstage.speaking .bzs-pic,.bzstage[data-state=listen] .bzs-mic{animation:none}}
 
