@@ -198,3 +198,21 @@ test('التحسين الذاتي: يلتقط الشكاوى، يرفض الدر
   const ok = await TEAM.ask(s.db, { user: s.farmer, member: 'sec', conv: 'team-self-3', text: 'مرحبا', now: T0 + 50, cfg: { ...CFG, retryMs: 1 }, fetchImpl: flaky });
   assert.doesNotMatch(ok.replies[0].text, /ما قدرت رد/);
 });
+
+test('الاستماع الذاتي: يسمع صوته، يلتقط الكلمة الملفوظة غلط، يتحقق من الإملاء الجديد بالسماع، ويضيفه لقاموس النطق', async () => {
+  const s = setup(), f = fakeAI([]);
+  await TEAM.ask(s.db, { user: s.farmer, member: 'vet', conv: 'team-hear-1', text: 'سؤال', now: Date.now(), cfg: CFG, fetchImpl: f });
+  s.db.prepare("UPDATE team_msgs SET content='شوف يا غالي، النعجة لازم تتعزل مبكير' WHERE role='assistant'").run();
+  // صوت وهمي يعيد النص، و«سمع» وهمي يُسقط كلمة «مبكير» حين تُكتب بإملائها، ويسمعها حين تُكتب «مْبَكِّير»
+  const tts = { enabled: true, speak: async (t) => Buffer.from(t) };
+  const stt = { enabled: true, transcribe: async (b) => String(b).replace('مبكير', 'مبكي ر') };
+  const coachAI = async () => ({ ok: true, json: async () => ({ stop_reason: 'end_turn', content: [{ type: 'text', text: '[{"word":"مبكير","say":"مْبَكِّير"},{"word":"النعجة","say":"النعجة"}]' }] }) });
+  const r = await TEAM.selfListen(s.db, { now: Date.now(), cfg: CFG, fetchImpl: coachAI, tts, stt, mode: 'review' });
+  assert.equal(r.added, 1);
+  const w = TEAM.lexicon(s.db, { all: true }).find((x) => x.word === 'مبكير');
+  assert.equal(w.say, 'مْبَكِّير'); assert.equal(w.active, 0); assert.equal(w.origin, 'ai');
+  assert.ok(!TEAM.lexicon(s.db).some((x) => x.word === 'مبكير')); // غير مطبّق حتى يُعتمد
+  TEAM.approveWord(s.db, s.ops, w.id, 1);
+  assert.ok(TEAM.lexicon(s.db).some((x) => x.word === 'مبكير'));
+  assert.equal((await TEAM.selfListen(s.db, { now: Date.now(), cfg: CFG, fetchImpl: coachAI, tts: { enabled: false }, stt })).skipped, true);
+});

@@ -70,7 +70,7 @@ export function createApp(db, { clock = () => Date.now(), uploads = process.env.
     d.expireFeedOrders(db, now);
     d.expireRequests(db, now);
     TEAM.runFollowups(db, now);
-    TEAM.selfImprove(db, { now, cfg: teamCfg, fetchImpl: aiFetch }).catch((e) => console.error('selfImprove:', e.message));
+    TEAM.selfImprove(db, { now, cfg: teamCfg, fetchImpl: aiFetch, tts, stt }).catch((e) => console.error('selfImprove:', e.message));
     d.accrueStorage(db, now);
     d.runInvestPlans(db, now);  // الاستثمار الشهري التلقائي في يومه
     d.releaseDue(db, now);
@@ -492,7 +492,7 @@ export function createApp(db, { clock = () => Date.now(), uploads = process.env.
     ['POST', /^\/api\/calendar\/entries\/(\d+)$/, ({ user, m, b, now }) => EX.saveEntry(db, user, +m[1], b, now)],
     ['POST', /^\/api\/calendar\/entries\/(\d+)\/delete$/, ({ user, m, now }) => EX.deleteEntry(db, user, +m[1], now)],
     // الصيدليات البيطرية والزراعية
-    ['GET', /^\/api\/team$/, ({ user, now }) => ({ members: TEAM.members(db), ready: !!teamCfg.key && TEAM.enabled(db), on: TEAM.enabled(db), voice: tts.enabled ? { provider: tts.provider } : null, stt: stt.enabled, lexicon: TEAM.lexicon(db),
+    ['GET', /^\/api\/team$/, ({ user, now }) => ({ members: TEAM.members(db), ready: !!teamCfg.key && TEAM.enabled(db), on: TEAM.enabled(db), voice: tts.enabled ? { provider: tts.provider } : null, stt: stt.enabled, lexicon: TEAM.lexicon(db), lexiconAll: ['admin', 'ops'].includes(user?.role) ? TEAM.lexicon(db, { all: true }) : undefined,
       stats: ['admin', 'ops'].includes(user?.role) ? TEAM.stats(db, user, now) : null })],
     ['POST', /^\/api\/team\/toggle$/, ({ user, b, now }) => TEAM.setEnabled(db, user, !!b.on, now)],
     ['POST', /^\/api\/team\/names$/, ({ user, b, now }) => TEAM.setNames(db, user, b, now)],
@@ -510,10 +510,11 @@ export function createApp(db, { clock = () => Date.now(), uploads = process.env.
     ['GET', /^\/api\/team\/memory$/, ({ user }) => TEAM.myMemory(db, user)],
     ['POST', /^\/api\/team\/memory\/(all|\d+)\/delete$/, ({ user, m }) => TEAM.forget(db, user, m[1])],
     ['POST', /^\/api\/team\/lexicon$/, ({ user, b, now }) => TEAM.saveWord(db, user, b, now)],
+    ['POST', /^\/api\/team\/lexicon\/(\d+)\/approve$/, ({ user, m, now }) => TEAM.approveWord(db, user, +m[1], now)],
     ['POST', /^\/api\/team\/lexicon\/(\d+)\/delete$/, ({ user, m, now }) => TEAM.deleteWord(db, user, +m[1], now)],
     ['GET', /^\/api\/team\/lessons$/, ({ user }) => ({ lessons: TEAM.lessons(db, user), mode: TEAM.autoLearnMode(db), last: +(db.prepare("SELECT value FROM settings WHERE key='team_autolearn_at'").get()?.value || 0) || null })],
     ['POST', /^\/api\/team\/autolearn$/, ({ user, b, now }) => TEAM.setAutoLearn(db, user, b.mode, now)],
-    ['POST', /^\/api\/team\/autolearn\/run$/, ({ user, now }) => { d.requireRole(user, 'manage'); return TEAM.selfImprove(db, { now, cfg: teamCfg, fetchImpl: aiFetch, force: true }); }],
+    ['POST', /^\/api\/team\/autolearn\/run$/, ({ user, now }) => { d.requireRole(user, 'manage'); return TEAM.selfImprove(db, { now, cfg: teamCfg, fetchImpl: aiFetch, force: true, tts, stt }); }],
     ['POST', /^\/api\/team\/lessons$/, ({ user, b, now }) => TEAM.saveLesson(db, user, null, b, now)],
     ['POST', /^\/api\/team\/lessons\/suggest$/, ({ user, now }) => TEAM.suggestLessons(db, user, { now, cfg: teamCfg, fetchImpl: aiFetch })],
     ['POST', /^\/api\/team\/lessons\/(\d+)$/, ({ user, m, b, now }) => TEAM.saveLesson(db, user, +m[1], b, now)],

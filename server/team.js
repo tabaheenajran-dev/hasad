@@ -2,7 +2,7 @@
 // كل عضو بشخصيته واسمه ولهجته الشامية، ويستطيع أن يستدعي زميله («ابعتلي المهندس» ← «أبشر، هلّق بيكون معك»).
 // المفتاح على الخادم فقط (ANTHROPIC_API_KEY). الإدارة تسمّي الأعضاء وتغيّر صورهم وتوقف الفريق وتشغّله.
 import * as d from './domain.js';
-import { DEFAULT_LEXICON } from '../public/speechnorm.js';
+import { DEFAULT_LEXICON, applyLexicon } from '../public/speechnorm.js';
 import { callClaude as callOnce, TOOLS as DALLAL_TOOLS, runTool as dallalTool, systemPrompt as dallalPrompt } from './assistant.js';
 import { one, all, run, fail, need, txt, isManage, setting, setSetting } from './xcommon.js';
 
@@ -349,7 +349,14 @@ export async function suggestLessons(db, actor, { now, cfg = teamConfig(), fetch
 }
 // يعمل وحده مرة يوميًا (أو عند الطلب): في الوضع التلقائي يفعّل الدروس مباشرة ويُبلغ الإدارة
 let RUNNING = false;
-export async function selfImprove(db, { now, cfg = teamConfig(), fetchImpl = fetch, force = false }) {
+function notifyAdmins(db, mode, lessons, convs, heard, now) {
+  const words = heard?.added || 0;
+  if (!lessons && !words) return;
+  const parts = [lessons ? `${lessons} دروس من ${convs} محادثة لم تُرضِ الزبائن` : '', words ? `${words} كلمات صحّح نطقها بعد ما سمع صوته` : ''].filter(Boolean).join('، و');
+  for (const a of all(db, "SELECT id FROM users WHERE role IN ('admin','ops') AND deleted_at IS NULL"))
+    d.notify(db, a.id, 'فريق البيزار: تحسين ذاتي', mode === 'auto' ? `تعلّم الفريق ${parts}، وفُعّلت. راجعها وأوقف ما لا يعجبك.` : `اقترح الفريق ${parts}. راجعها وفعّل ما يعجبك.`, '#/team', now);
+}
+export async function selfImprove(db, { now, cfg = teamConfig(), fetchImpl = fetch, force = false, tts, stt }) {
   const mode = autoLearnMode(db);
   if (mode === 'off' || !cfg.key || RUNNING) return { skipped: true };
   const last = +(sget(db, 'team_autolearn_at') || 0);
@@ -357,16 +364,16 @@ export async function selfImprove(db, { now, cfg = teamConfig(), fetchImpl = fet
   RUNNING = true;
   try {
     run(db, "INSERT INTO settings (key,value) VALUES ('team_autolearn_at',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", String(now));
+    const heard = await selfListen(db, { now, cfg, fetchImpl, tts, stt, mode }).catch((e) => ({ error: e.message }));
     const convs = unhappy(db, force ? now - 30 * 86400_000 : Math.max(last, now - 30 * 86400_000));
-    if (convs.length < (force ? 1 : 2)) return { added: 0, convs: convs.length };
+    if (convs.length < (force ? 1 : 2)) { notifyAdmins(db, mode, 0, 0, heard, now); return { added: 0, convs: convs.length, words: heard.added || 0 }; }
     const list = await coach(db, convs, { cfg, fetchImpl });
     const on = mode === 'auto' ? 1 : 0;
     for (const l of list) run(db, "INSERT INTO team_lessons (member,text,active,origin,created_by,created_at) VALUES (?,?,?,'ai',NULL,?)", l.member, l.text, on, now);
     // سقف للدروس التلقائية الفعّالة: الأقدم يتوقف
     run(db, "UPDATE team_lessons SET active=0 WHERE origin='ai' AND active=1 AND id NOT IN (SELECT id FROM team_lessons WHERE origin='ai' AND active=1 ORDER BY id DESC LIMIT 25)");
-    if (list.length) for (const a of all(db, "SELECT id FROM users WHERE role IN ('admin','ops') AND deleted_at IS NULL"))
-      d.notify(db, a.id, 'فريق البيزار: تحسين ذاتي', mode === 'auto' ? `تعلّم الفريق ${list.length} دروس جديدة من ${convs.length} محادثة لم تُرضِ الزبائن، وفُعّلت. راجعها وأوقف ما لا يعجبك.` : `اقترح الفريق ${list.length} دروس جديدة من ${convs.length} محادثة. راجعها وفعّل ما يعجبك.`, '#/team', now);
-    return { added: list.length, convs: convs.length, mode };
+    notifyAdmins(db, mode, list.length, convs.length, heard, now);
+    return { added: list.length, convs: convs.length, mode, words: heard.added || 0 };
   } finally { RUNNING = false; }
 }
 
@@ -428,20 +435,69 @@ export function forget(db, user, id) {
 }
 
 // ── قاموس النطق ──
-export function lexicon(db) {
+function lexCols(db) {
+  const cols = all(db, 'PRAGMA table_info(tts_lexicon)').map((c) => c.name);
+  if (!cols.includes('active')) db.exec("ALTER TABLE tts_lexicon ADD COLUMN active INTEGER NOT NULL DEFAULT 1");
+  if (!cols.includes('origin')) db.exec("ALTER TABLE tts_lexicon ADD COLUMN origin TEXT NOT NULL DEFAULT 'admin'");
+}
+// الكلمات الفعّالة فقط تُطبّق على الصوت؛ all=true للوحة الإدارة (مع المقترحات الموقوفة)
+export function lexicon(db, { all: everything = false } = {}) {
+  lexCols(db);
   if (!one(db, 'SELECT 1 x FROM settings WHERE key=?', 'lexicon_seeded')) {
     const ins = db.prepare('INSERT OR IGNORE INTO tts_lexicon (word,say,created_at) VALUES (?,?,?)');
     for (const e of DEFAULT_LEXICON) ins.run(e.word, e.say, Date.now());
     run(db, "INSERT OR REPLACE INTO settings (key,value) VALUES ('lexicon_seeded','1')");
   }
-  return all(db, 'SELECT id, word, say FROM tts_lexicon ORDER BY word');
+  return all(db, `SELECT id, word, say, active, origin FROM tts_lexicon ${everything ? '' : 'WHERE active=1'} ORDER BY active, word`);
 }
 export function saveWord(db, actor, b, now) {
   d.requireRole(actor, 'manage');
   const word = txt(b.word, 40)?.replace(/[\u064B-\u0652\u0670]/g, ''), say = txt(b.say, 60);
   need(word && say, 'INVALID', 'اكتب الكلمة وطريقة نطقها');
-  run(db, 'INSERT INTO tts_lexicon (word,say,created_at) VALUES (?,?,?) ON CONFLICT(word) DO UPDATE SET say=excluded.say', word, say, now);
+  lexCols(db);
+  run(db, "INSERT INTO tts_lexicon (word,say,created_at,active,origin) VALUES (?,?,?,1,'admin') ON CONFLICT(word) DO UPDATE SET say=excluded.say, active=1, origin='admin'", word, say, now);
   d.audit(db, actor, 'tts.lexicon', 'tts_lexicon', null, { word, say }, now);
-  return lexicon(db);
+  return lexicon(db, { all: true });
 }
-export function deleteWord(db, actor, id, now) { d.requireRole(actor, 'manage'); run(db, 'DELETE FROM tts_lexicon WHERE id=?', id); d.audit(db, actor, 'tts.lexicon.delete', 'tts_lexicon', id, null, now); return lexicon(db); }
+export function deleteWord(db, actor, id, now) { d.requireRole(actor, 'manage'); run(db, 'DELETE FROM tts_lexicon WHERE id=?', id); d.audit(db, actor, 'tts.lexicon.delete', 'tts_lexicon', id, null, now); return lexicon(db, { all: true }); }
+export function approveWord(db, actor, id, now) { d.requireRole(actor, 'manage'); lexCols(db); run(db, "UPDATE tts_lexicon SET active=1, origin='admin' WHERE id=?", id); d.audit(db, actor, 'tts.lexicon.approve', 'tts_lexicon', id, null, now); return lexicon(db, { all: true }); }
+
+// ── الاستماع الذاتي: الفريق يسمع صوته ويصلّح نطقه ──
+// يأخذ جملًا من ردوده الأخيرة، يحوّلها صوتًا بنفس صوت العضو، ثم يحوّل الصوت نصًا ويقارن: الكلمة التي لم «تُسمع» كما كُتبت
+// يُرجّح أن الصوت لفظها غلط؛ يقترح لها إملاءً يُلفظ صحيحًا، ويتحقق بسماعه مرة ثانية قبل إضافته لقاموس النطق.
+const norm = (w) => String(w).replace(/[ً-ْٰـ]/g, '').replace(/[أإآٱ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').replace(/^(و|ف|ب|ل|ال)(?=..)/, '');
+const wordsOf = (t) => String(t).split(/[^ء-يً-ْٰ]+/).filter((w) => norm(w).length >= 3);
+export async function selfListen(db, { now, cfg = teamConfig(), fetchImpl = fetch, tts, stt, mode = autoLearnMode(db) }) {
+  if (!tts?.enabled || !stt?.enabled || mode === 'off' || !cfg.key) return { skipped: true };
+  const lex = lexicon(db, { all: true }), known = new Set(lex.map((w) => norm(w.word)));
+  const sample = all(db, "SELECT member, content FROM team_msgs WHERE role='assistant' AND created_at>? ORDER BY RANDOM() LIMIT 4", now - 7 * 86400_000);
+  if (!sample.length) return { checked: 0, added: 0 };
+  const miss = new Map();
+  for (const m of sample) {
+    const text = m.content.replace(/\n/g, ' ').slice(0, 220);
+    try {
+      const audio = await tts.speak(applyLexicon(text, lex.filter((w) => w.active)), 'selfcheck', now, m.member);
+      const heard = new Set(wordsOf(await stt.transcribe(audio, 'audio/mpeg')).map(norm));
+      for (const w of wordsOf(text)) { const n = norm(w); if (!heard.has(n) && !known.has(n) && ![...heard].some((h) => h.includes(n))) miss.set(n, { word: w.replace(/[ً-ْٰ]/g, ''), member: m.member }); }
+    } catch (e) { console.error('selfListen:', e.message); }
+  }
+  if (!miss.size) return { checked: sample.length, added: 0 };
+  const cand = [...miss.values()].slice(0, 8);
+  const res = await callClaude(cfg, { model: cfg.model, max_tokens: 600,
+    system: 'أنت خبير نطق باللهجة الشامية السورية. لكل كلمة: إن كانت كلمة شامية تُلفظ عادة بطريقة تختلف عن إملائها الفصيح (القاف همزة، تسكين أوله، إمالة…) فاكتب إملاءً بالحركات يجعل قارئًا آليًا عربيًا يلفظها كما يلفظها الدمشقي. وإن كانت كلمة فصيحة عادية أو اسمًا علميًا فتجاهلها. أعد JSON فقط: [{"word":"...","say":"..."}].',
+    messages: [{ role: 'user', content: cand.map((c) => c.word).join('، ') }] }, fetchImpl);
+  const raw = (res.content || []).filter((b) => b.type === 'text').map((b) => b.text).join('');
+  let list = []; try { list = JSON.parse(raw.slice(raw.indexOf('['), raw.lastIndexOf(']') + 1)); } catch { return { checked: sample.length, added: 0 }; }
+  let added = 0;
+  for (const l of (Array.isArray(list) ? list : []).slice(0, 8)) {
+    const word = txt(l?.word, 40)?.replace(/[ً-ْٰ]/g, ''), say = txt(l?.say, 60);
+    if (!word || !say || norm(word) === norm(say) && word === say) continue;
+    try { // تحقق بالسماع: الإملاء الجديد يُسمع كالكلمة المقصودة
+      const heard = (await stt.transcribe(await tts.speak(say, 'selfcheck', now, cand.find((c) => norm(c.word) === norm(word))?.member || 'sec'), 'audio/mpeg')).split(/\s+/).map(norm);
+      if (!heard.some((h) => h === norm(word) || h === norm(say) || h.includes(norm(word).slice(1)))) continue;
+    } catch { continue; }
+    run(db, "INSERT OR IGNORE INTO tts_lexicon (word,say,created_at,active,origin) VALUES (?,?,?,?,'ai')", word, say, now, mode === 'auto' ? 1 : 0);
+    added++;
+  }
+  return { checked: sample.length, added };
+}
