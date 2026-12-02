@@ -1174,9 +1174,10 @@ const TEAM_ABOUT = { sec: 'تستقبلك وتفهم حاجتك وتوصلك ل�
 V.team = async () => {
   const R = await api('GET', '/api/team'), ord = ['sec', 'vet', 'agri', 'dallal'];
   const av = (k) => (R.members[k].photo ? `/team-av/${R.members[k].photo}` : k === 'dallal' ? '/assets/assistant.webp' : `/assets/team/${k}.svg`);
-  return `<div><h1 class="title">فريق البيزار</h1><p class="lead">سكرتيرة وطبيب بيطري ومهندس زراعي ودلّال، بالذكاء الاصطناعي، يردّون عليك بالكتابة وبالصوت في أي وقت. اطلب أي واحد منهم، أو قل للسكرتيرة «ابعتلي الدكتور».</p>
-  <div class="teamgrid">${ord.map((k) => `<div class="card teamcard"><img src="${av(k)}" alt="${esc(R.members[k].name)}"><h2 style="margin:8px 0 0">${esc(R.members[k].name)}</h2><p class="small muted" style="margin:2px 0 6px">${esc(R.members[k].role)}</p><p class="small">${TEAM_ABOUT[k]}</p>
-    ${R.ready ? `<button type="button" class="btn wide" data-act="teamOpen" data-id="${k}">اطلب ${esc(R.members[k].name)}</button>` : ''}</div>`).join('')}</div>
+  return `<div><h1 class="title">فريق البيزار</h1><p class="lead">سكرتيرة وطبيب بيطري ومهندس زراعي ودلّال، بالذكاء الاصطناعي، يردّون عليك بالكتابة وبالصوت في أي وقت. تستقبلك السكرتيرة وتحوّلك لمن تحتاج.</p>
+  <div class="card teamcard" style="max-width:420px;margin-inline:auto"><img src="${av('sec')}" alt="${esc(R.members.sec.name)}"><h2 style="margin:8px 0 0">${esc(R.members.sec.name)}</h2><p class="small muted" style="margin:2px 0 6px">${esc(R.members.sec.role)}</p>
+    <p class="small">تستقبلك وتسمع طلبك، وتحوّلك للشخص المناسب في الفريق: ${ord.filter((k) => k !== 'sec').map((k) => `${esc(R.members[k].name)} (${esc(R.members[k].role)})`).join('، ')}.</p>
+    ${R.ready ? '<button type="button" class="btn wide" data-act="teamOpen" data-id="sec">تكلّم مع ${esc(R.members.sec.name)}</button>' : ''}</div>
   ${R.ready ? '' : '<div class="card empty">الفريق غير متاح الآن.</div>'}
   <p class="small muted">إجابات الذكاء الاصطناعي إرشادية ولا تغني عن معاينة الطبيب البيطري أو المهندس الزراعي. اقرأ نشرة الدواء أو المبيد والتزم بها، وفي الحالات الطارئة أو عند الاشتباه بمرض معدٍ اتصل بالطبيب البيطري الرسمي في منطقتك فورًا.</p>
   ${S.me?.role === 'admin' || isOps() ? `<details class="card" open><summary><b>إدارة الفريق</b></summary>
@@ -3710,7 +3711,9 @@ function chatSave() { store.set('bz-msgs', JSON.stringify(CHAT.msgs.slice(-40)))
 function setMember(k, greet = true) {
   if (!TEAM_ORDER.includes(k) || CHAT.mode !== 'team') return;
   const changed = CHAT.member !== k; CHAT.member = k; CHAT.switched = greet;
-  chatHead(); if (STAGE.on) stageWho(k, true); const av = $('#bzc-who .bzc-av'); av?.classList.remove('enter'); void av?.offsetWidth; av?.classList.add('enter');
+  // في المكان نفسه: يخرج الحالي، ثم يدخل من حُوِّل إليه
+  const show = () => { chatHead(); if (STAGE.on) stageWho(k, true); const av = $('#bzc-who .bzc-av'); av?.classList.remove('enter'); void av?.offsetWidth; av?.classList.add('enter'); };
+  if (changed) { $('#bzc-who')?.classList.add('leave'); $('#bzs-who')?.classList.add('leave'); setTimeout(() => { $('#bzc-who')?.classList.remove('leave'); $('#bzs-who')?.classList.remove('leave'); show(); }, 320); } else show();
   if (changed && greet && CHAT.msgs.length) { CHAT.msgs.push({ role: 'assistant', member: k, text: greetOf(k) }); if (VOICE.on) speak(greetOf(k), k); }
   chatSave(); chatRender();
 }
