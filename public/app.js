@@ -3711,13 +3711,53 @@ function stageOpen() {
   if (!$('#bzstage')) document.body.insertAdjacentHTML('beforeend', `<div id="bzstage" class="bzstage" role="dialog" aria-label="مكالمة صوتية مع فريق البيزار" data-state="idle">
     <button type="button" class="bzs-x" data-stage="close" aria-label="رجوع للمحادثة">✕</button>
     <div class="bzs-who" id="bzs-who"></div><p class="bzs-st" id="bzs-st"></p><div class="bzs-cap" id="bzs-cap" aria-live="polite"></div>
-    <div class="bzs-ctl">${SR ? `<button type="button" class="bzs-mic" data-stage="mic" aria-label="احكي">${IC_MIC}</button>` : '<p class="small">متصفحك لا يدعم الكلام، اكتب من المحادثة.</p>'}<button type="button" class="bzs-txt" data-stage="close">اكتب بدل الكلام</button></div></div>`);
+    <div class="bzs-ctl">${SR || canRec() ? `<button type="button" class="bzs-mic" data-stage="mic" aria-label="احكي">${IC_MIC}</button>` : '<p class="small">متصفحك لا يدعم الكلام، اكتب من المحادثة.</p>'}<button type="button" class="bzs-txt" data-stage="close">اكتب بدل الكلام</button></div></div>`);
   STAGE.on = true; $('#bzstage').hidden = false; document.body.classList.add('bzs-open');
   stageWho(CHAT.member, true); stageCaption(''); stageState('idle');
   $('#bzstage').onclick = (e) => { const b = e.target.closest('[data-stage]'); if (!b) return; if (b.dataset.stage === 'close') stageClose(); else if (b.dataset.stage === 'mic') listen(); };
 }
-function stageClose() { STAGE.on = false; VOICE.rec?.abort?.(); hush(); HOLD.stop(); const g = $('#bzstage'); if (g) g.hidden = true; document.body.classList.remove('bzs-open'); chatRender(); }
+function stageClose() { STAGE.on = false; VOICE.rec?.abort?.(); REC.stop(); hush(); HOLD.stop(); const g = $('#bzstage'); if (g) g.hidden = true; document.body.classList.remove('bzs-open'); chatRender(); }
+// التسجيل وإرسال الصوت للخادم: يفهم الشامي ويعمل على الآيفون؛ يتوقف وحده بعد ثانية ونصف من السكوت
+const REC = { on: false, stop() {} };
+const canRec = () => !!(CHAT.stt && navigator.mediaDevices?.getUserMedia && window.MediaRecorder);
+async function listenRec() {
+  if (REC.on) { REC.stop(); return; }
+  hush();
+  const q = $('#bzc-q'), mic = $('#bzc-mic');
+  let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }); }
+  catch { toast('اسمح للمتصفح باستعمال الميكروفون ثم أعد المحاولة.', true); stageState('idle'); return; }
+  const mime = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus'].find((t) => MediaRecorder.isTypeSupported?.(t)) || '';
+  const mr = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined), parts = [];
+  mr.ondataavailable = (e) => { if (e.data?.size) parts.push(e.data); };
+  const AC = window.AudioContext || window.webkitAudioContext, ac = new AC(), an = ac.createAnalyser(); an.fftSize = 1024;
+  ac.createMediaStreamSource(stream).connect(an);
+  const buf = new Uint8Array(an.fftSize), t0 = Date.now(); let said = false, loud = t0;
+  const tick = setInterval(() => {
+    an.getByteTimeDomainData(buf); let e = 0; for (const v of buf) { const x = (v - 128) / 128; e += x * x; }
+    const rms = Math.sqrt(e / buf.length), now = Date.now();
+    if (rms > 0.035) { said = true; loud = now; }
+    if ((said && now - loud > 1500) || now - t0 > 45_000 || (!said && now - t0 > 8000)) REC.stop();
+  }, 100);
+  const ui = (on) => { VOICE.listening = on; mic?.classList.toggle('on', on); mic?.setAttribute('aria-pressed', String(on)); if (q) q.placeholder = on ? 'تكلّم الآن… وسكوتك يرسل' : 'اكتب سؤالك هنا'; };
+  REC.stop = () => { if (!REC.on) return; REC.on = false; clearInterval(tick); try { mr.stop(); } catch {} };
+  mr.onstop = async () => {
+    stream.getTracks().forEach((t) => t.stop()); ac.close?.(); ui(false);
+    if (!said || !parts.length) { stageState('idle'); return; }
+    stageState('think'); if (q) q.placeholder = 'عم أفهم كلامك…';
+    const blob = new Blob(parts, { type: (mr.mimeType || mime || 'audio/webm').split(';')[0] });
+    try {
+      const r = await fetch('/api/team/stt', { method: 'POST', headers: { 'content-type': blob.type }, body: blob });
+      const j = await r.json(); if (!j.ok) throw new Error(j.message);
+      const t = j.data.text;
+      if (q) q.placeholder = 'اكتب سؤالك هنا';
+      if (t) { stageCaption(t, true); chatSend(t, true); } else { toast('ما سمعت كلامًا واضحًا، جرّب مرة ثانية.', true); stageState('idle'); }
+    } catch (e) { toast(e.message || 'تعذّر فهم التسجيل، اكتب سؤالك.', true); stageState('idle'); if (q) q.placeholder = 'اكتب سؤالك هنا'; }
+  };
+  REC.on = true; ui(true); stageState('listen'); mr.start(250);
+}
 function listen() {
+  if (canRec()) return listenRec();
   if (!SR) return;
   if (VOICE.listening) { VOICE.rec?.stop(); return; }
   hush();
@@ -3830,7 +3870,7 @@ function chatOpen(on, member) {
 async function chatInit() {
   let st = null;
   try { st = await api('GET', '/api/team'); } catch {}
-  if (st?.ready) { CHAT.mode = 'team'; CHAT.on = true; CHAT.team = st.members; CHAT.natural = !!st.voice; }
+  if (st?.ready) { CHAT.mode = 'team'; CHAT.on = true; CHAT.team = st.members; CHAT.natural = !!st.voice; CHAT.stt = !!st.stt; }
   else { try { const a = await api('GET', '/api/assistant'); CHAT.on = a.enabled; CHAT.natural = !!a.voice; CHAT.mode = 'old'; } catch { CHAT.on = false; } }
   if (!CHAT.on || $('#bzc-fab')) return;
   CHAT.member = 'sec'; // السكرتيرة أول من يرد كلما فُتح التطبيق
@@ -3844,7 +3884,7 @@ async function chatInit() {
     
     <div class="bzc-log" id="bzc-log" aria-live="polite"></div>
     <div class="bzc-sug" id="bzc-sug"></div>
-    <form class="bzc-f" id="bzc-f">${SR ? `<button type="button" id="bzc-mic" class="bzc-mic" data-chat="mic" aria-pressed="false" aria-label="اسأل بصوتك" title="اسأل بصوتك">${IC_MIC}</button>` : ''}<label class="bzc-mic bzc-img" id="bzc-img" title="أرفق صورة" hidden>📷<input type="file" id="bzc-file" accept="image/*" capture="environment" hidden></label><input id="bzc-q" name="q" maxlength="1000" placeholder="اكتب سؤالك هنا" autocomplete="off" aria-label="سؤالك"><button class="btn" type="submit">أرسل</button></form>
+    <form class="bzc-f" id="bzc-f">${SR || canRec() ? `<button type="button" id="bzc-mic" class="bzc-mic" data-chat="mic" aria-pressed="false" aria-label="اسأل بصوتك" title="اسأل بصوتك">${IC_MIC}</button>` : ''}<label class="bzc-mic bzc-img" id="bzc-img" title="أرفق صورة" hidden>📷<input type="file" id="bzc-file" accept="image/*" capture="environment" hidden></label><input id="bzc-q" name="q" maxlength="1000" placeholder="اكتب سؤالك هنا" autocomplete="off" aria-label="سؤالك"><button class="btn" type="submit">أرسل</button></form>
     <form class="bzc-human" id="bzc-human" hidden><input name="contact" maxlength="120" placeholder="اسمك ورقم جوالك" aria-label="اسمك ورقم جوالك" required><button class="btn sm" type="submit">أرسل للموظف</button></form>
     <button type="button" class="bzc-staff" id="bzc-staff" data-chat="human">كلّم موظفًا</button>
     <p class="bzc-note">${team ? 'فريق البيزار الذكي، يخدمك على مدار الساعة. نصائحه لا تغني عن معاينة الطبيب أو المهندس عند الحاجة. تقييمك 👍👎 يساعدنا نحسّن الفريق، وقد يطّلع فريق الجودة على المحادثة التي تقيّمها.' : 'مساعد آلي قد يخطئ. لا يبيع ولا يشتري عنك، ولا تكتب له كلمات مرور.'}</p>

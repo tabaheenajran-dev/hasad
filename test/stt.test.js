@@ -1,0 +1,20 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { Readable } from 'node:stream';
+import { makeSTT, sttConfig } from '../server/stt.js';
+const req = (buf, type) => Object.assign(Readable.from([buf]), { headers: { 'content-type': type } });
+test('تحويل الكلام إلى نص عبر ElevenLabs: الصيغة، الحجم، الحد، والنتيجة', async () => {
+  assert.equal(sttConfig({}).enabled, false);
+  const sent = [];
+  const fake = async (url, o) => { sent.push({ url, o }); return { ok: true, json: async () => ({ text: '  عندي نعجة   ما عم تاكل ' }) }; };
+  const s = makeSTT(sttConfig({ ELEVENLABS_API_KEY: 'k' }), { fetchImpl: fake });
+  assert.equal(s.enabled, true);
+  const r = await s.fromRequest(req(Buffer.alloc(5000, 1), 'audio/webm;codecs=opus'), 'u1');
+  assert.equal(r.text, 'عندي نعجة ما عم تاكل');
+  assert.match(sent[0].url, /\/v1\/speech-to-text$/); assert.equal(sent[0].o.headers['xi-api-key'], 'k');
+  assert.equal(sent[0].o.body.get('language_code'), 'ara'); assert.equal(sent[0].o.body.get('model_id'), 'scribe_v2');
+  assert.equal((await s.fromRequest(req(Buffer.alloc(100), 'audio/webm'), 'u1')).text, '');
+  await assert.rejects(s.fromRequest(req(Buffer.alloc(5000), 'video/mp4'), 'u1'), (e) => e.code === 'INVALID');
+  const bad = makeSTT(sttConfig({ ELEVENLABS_API_KEY: 'k' }), { fetchImpl: async () => ({ ok: false, status: 401 }) });
+  await assert.rejects(bad.fromRequest(req(Buffer.alloc(5000), 'audio/mp4'), 'u2'), (e) => e.code === 'UPSTREAM');
+});

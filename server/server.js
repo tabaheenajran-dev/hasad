@@ -24,6 +24,7 @@ import * as GD from './groupdeals.js';
 import * as EX from './extras.js';
 import * as PH from './pharmacy.js';
 import * as TEAM from './team.js';
+import { makeSTT } from './stt.js';
 import * as LP from './livepush.js';
 import { xfileSlot, addXFile, listXFiles, xfileForServe, removeXFile } from './xfiles.js';
 import * as CR from './credit.js';
@@ -51,7 +52,7 @@ const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(ROOT, '..', 'public');
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.json': 'application/json', '.ttf': 'font/ttf', '.woff2': 'font/woff2', '.webp': 'image/webp', '.png': 'image/png', '.webmanifest': 'application/manifest+json; charset=utf-8' };
 
-export function createApp(db, { clock = () => Date.now(), uploads = process.env.HASAD_UPLOADS || path.join(ROOT, '..', 'uploads'), codes = makeCodeSender(), mailer = makeMailer(), assistant = assistantConfig(), teamCfg = TEAM.teamConfig(), aiFetch = (...a) => fetch(...a), tts = makeTTS() } = {}) {
+export function createApp(db, { clock = () => Date.now(), uploads = process.env.HASAD_UPLOADS || path.join(ROOT, '..', 'uploads'), codes = makeCodeSender(), mailer = makeMailer(), assistant = assistantConfig(), teamCfg = TEAM.teamConfig(), stt = makeSTT(), aiFetch = (...a) => fetch(...a), tts = makeTTS() } = {}) {
   db.exec(ASSISTANT_SCHEMA); db.exec(SOON_SCHEMA); db.exec(PROOF_SCHEMA); db.exec(CERT_SCHEMA); db.exec(OPPX_SCHEMA);
   // عنوان الزائر: من Caddy أمام التطبيق، وإلا من الاتصال نفسه
   const clientIp = (req) => String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket.remoteAddress || '';
@@ -488,7 +489,7 @@ export function createApp(db, { clock = () => Date.now(), uploads = process.env.
     ['POST', /^\/api\/calendar\/entries\/(\d+)$/, ({ user, m, b, now }) => EX.saveEntry(db, user, +m[1], b, now)],
     ['POST', /^\/api\/calendar\/entries\/(\d+)\/delete$/, ({ user, m, now }) => EX.deleteEntry(db, user, +m[1], now)],
     // الصيدليات البيطرية والزراعية
-    ['GET', /^\/api\/team$/, ({ user, now }) => ({ members: TEAM.members(db), ready: !!teamCfg.key && TEAM.enabled(db), on: TEAM.enabled(db), voice: tts.enabled ? { provider: tts.provider } : null,
+    ['GET', /^\/api\/team$/, ({ user, now }) => ({ members: TEAM.members(db), ready: !!teamCfg.key && TEAM.enabled(db), on: TEAM.enabled(db), voice: tts.enabled ? { provider: tts.provider } : null, stt: stt.enabled,
       stats: ['admin', 'ops'].includes(user?.role) ? TEAM.stats(db, user, now) : null })],
     ['POST', /^\/api\/team\/toggle$/, ({ user, b, now }) => TEAM.setEnabled(db, user, !!b.on, now)],
     ['POST', /^\/api\/team\/names$/, ({ user, b, now }) => TEAM.setNames(db, user, b, now)],
@@ -710,6 +711,13 @@ export function createApp(db, { clock = () => Date.now(), uploads = process.env.
       if (pu) {
         const data = await uploadProof(req, +pu[1], currentUser(req), now);
         res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+        return res.end(JSON.stringify({ ok: true, now, data }));
+      }
+      if (req.method === 'POST' && url.pathname === '/api/team/stt') { // كلام الزبون ← نص (يفهم الشامي ويعمل على الآيفون)
+        let data, status = 200;
+        try { data = await stt.fromRequest(req, currentUser(req)?.id ? `u${currentUser(req).id}` : `ip${clientIp(req)}`, now); }
+        catch (e) { status = e.status || 502; res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }); console.error('stt:', e.message); return res.end(JSON.stringify({ ok: false, now, code: e.code || 'UPSTREAM', message: e.code === 'UPSTREAM' ? 'تعذّر فهم التسجيل الآن، جرّب مرة ثانية أو اكتب سؤالك.' : e.message })); }
+        res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
         return res.end(JSON.stringify({ ok: true, now, data }));
       }
       const lc = req.method === 'POST' && /^\/api\/live\/(\d+)\/chunk$/.exec(url.pathname);
