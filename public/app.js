@@ -3657,7 +3657,7 @@ if (TTS) { pickVoice(); TTS.addEventListener?.('voiceschanged', pickVoice); }
 // ما يُقرأ: بلا روابط ولا رموز، والعملة بالكلمات
 const spoken = (t) => speechText(applyLexicon(t, CHAT.lex)); // «د.» تُقرأ «الدكتور»، والوحدات والرموز تُنطق كلامًا
 // الصوت الطبيعي من الخادم إن فُعّل (Azure أو OpenAI أو ElevenLabs)، وإلا صوت المتصفح
-function hush() { TTS?.cancel(); const a = VOICE.audio; if (a) { VOICE.audio = null; a.pause(); if (a.src.startsWith('blob:')) URL.revokeObjectURL(a.src); } VOICE.end?.(); talking(false); }
+function hush() { VOICE.seq = (VOICE.seq || 0) + 1; TTS?.cancel(); const a = VOICE.audio; if (a) { VOICE.audio = null; a.pause(); if (a.src.startsWith('blob:')) URL.revokeObjectURL(a.src); } VOICE.end?.(); talking(false); }
 // صوت أنثوي للسكرتيرة وذكوري للباقين حين يُقرأ بصوت المتصفح
 const FEMALE = /female|woman|amany|zariyah|salma|laila|hoda|mouna|sana|fatima|rana|reem|maged?a/i;
 function speakBrowser(text, member) {
@@ -3686,25 +3686,41 @@ function unlockAudio() {
   if (!VOICE.unlocked && !VOICE.audio) { const a = VOICE.el; a.src = SILENT; a.play().then(() => { VOICE.unlocked = true; }).catch(() => {}); }
 }
 document.addEventListener('pointerdown', (e) => { if (e.target.closest?.('#bzc, #bzstage, #bzc-fab')) unlockAudio(); }, true);
-// يرجع وعدًا يكتمل حين ينتهي الكلام فعلًا (لا حين يبدأ التحميل). pre: صوت جُلب مسبقًا
-async function speak(text, member = CHAT.member || 'dallal', pre) {
-  hush();
-  if (!CHAT.natural) return speakBrowser(text, member);
-  const seq = (VOICE.seq = (VOICE.seq || 0) + 1);
-  const blob = await (pre || fetchVoice(text, member));
-  if (seq !== VOICE.seq) return; // جاء رد أحدث أثناء التحميل
-  if (!blob) return speakBrowser(text, member);
+// الرد يُقسَّم جملًا: تبدأ الجملة الأولى فور جاهزيتها والباقي يتحمّل وهو يحكي (بدل انتظار صوت الرد كاملًا)
+function chunksOf(text) {
+  const sents = String(text || '').split(/\n+|(?<=[^\d\s][.!؟?…])\s+/).map((x) => x.trim()).filter(Boolean), out = [];
+  for (const x of sents) { const last = out.at(-1); if (last != null && (out.length === 1 ? last.length < 40 : last.length + x.length < 220)) out[out.length - 1] = `${last}\n${x}`; else out.push(x); }
+  return out.length ? out : [String(text || '')];
+}
+function playBlob(blob, seq) {
   const a = VOICE.audio = VOICE.el || (VOICE.el = new Audio());
   a.src = URL.createObjectURL(blob);
-  await new Promise((done) => {
+  return new Promise((done) => {
     let started = false, fin = false;
-    const end = () => { if (fin) return; fin = true; a.onplaying = a.onended = a.onpause = a.onerror = null; if (VOICE.end === end) VOICE.end = null; if (VOICE.audio === a) VOICE.audio = null; talking(false); done(); };
+    const end = () => { if (fin) return; fin = true; a.onplaying = a.onended = a.onpause = a.onerror = null; if (VOICE.end === end) VOICE.end = null; if (VOICE.audio === a) VOICE.audio = null; done(); };
     VOICE.end = end; // يُستدعى من hush عند المقاطعة حتى لو لم يبدأ الصوت بعد
-    a.onplaying = () => { started = true; talking(true); };
+    a.onplaying = () => { started = true; if (seq === VOICE.seq) talking(true); };
     a.onended = a.onerror = end;
     a.onpause = () => { if (started) end(); }; // تغيير المصدر قد يطلق «توقّف» قديمًا قبل البدء، فلا نعتدّ به
     a.play().catch(end);
   });
+}
+// يرجع وعدًا يكتمل حين ينتهي الكلام فعلًا. pre: صوت الجملة الأولى إن جُلب مسبقًا
+async function speak(text, member = CHAT.member || 'dallal', pre) {
+  hush();
+  if (!CHAT.natural) return speakBrowser(text, member);
+  const seq = VOICE.seq, parts = chunksOf(text), jobs = [];
+  const get = (i) => (i < parts.length ? (jobs[i] ??= i === 0 && pre ? Promise.resolve(pre) : fetchVoice(parts[i], member)) : null);
+  get(0); get(1);
+  for (let i = 0; i < parts.length; i++) {
+    const blob = await get(i);
+    if (seq !== VOICE.seq) return; // قوطع أو جاء رد أحدث
+    if (!blob) { if (i === 0) return speakBrowser(text, member); continue; }
+    get(i + 2);
+    await playBlob(blob, seq);
+    if (seq !== VOICE.seq) return;
+  }
+  talking(false);
 }
 // ───── المكالمة الصوتية: صورة الشخص كاملة في الصفحة وحده، وتتبدّل حين يُستدعى زميله ─────
 const STAGE = { on: false };
@@ -3767,7 +3783,7 @@ function stageOpen() {
   const cam = $('#bzs-cam input');
   cam.onchange = () => { const f = cam.files[0]; cam.value = ''; if (!f) return; if (!S.me) return toast('سجّل الدخول لترسل صورة.', true); hush(); REC.stop(); stageCaption('📷 أرسلت صورة', true); chatSend('', true, f); };
 }
-function stageClose() { STAGE.on = false; VOICE.rec?.abort?.(); REC.stop(); hush(); HOLD.stop(); const g = $('#bzstage'); if (g) g.hidden = true; document.body.classList.remove('bzs-open'); chatRender(); }
+function stageClose() { STAGE.on = false; STAGE.stream?.getTracks().forEach((t) => t.stop()); STAGE.stream = null; VOICE.rec?.abort?.(); REC.stop(); hush(); HOLD.stop(); const g = $('#bzstage'); if (g) g.hidden = true; document.body.classList.remove('bzs-open'); chatRender(); }
 // التسجيل وإرسال الصوت للخادم: يفهم الشامي ويعمل على الآيفون؛ يتوقف وحده بعد ثانية ونصف من السكوت
 const REC = { on: false, stop() {} };
 const canRec = () => !!(CHAT.stt && navigator.mediaDevices?.getUserMedia && window.MediaRecorder);
@@ -3775,9 +3791,12 @@ async function listenRec() {
   if (REC.on) { REC.stop(); return; }
   hush();
   const q = $('#bzc-q'), mic = $('#bzc-mic');
-  let stream;
-  try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }); }
-  catch { toast('اسمح للمتصفح باستعمال الميكروفون ثم أعد المحاولة.', true); stageState('idle'); return; }
+  // استجابة فورية: الحالة تتغيّر لحظة الضغط، والميكروفون يبقى مفتوحًا طول المكالمة فلا يُطلب كل مرة
+  stageState('listen'); mic?.classList.add('on');
+  let stream = STAGE.on && STAGE.stream?.active ? STAGE.stream : null;
+  try { stream ||= await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }); }
+  catch { mic?.classList.remove('on'); toast('اسمح للمتصفح باستعمال الميكروفون ثم أعد المحاولة.', true); stageState('idle'); return; }
+  if (STAGE.on) STAGE.stream = stream;
   const mime = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus'].find((t) => MediaRecorder.isTypeSupported?.(t)) || '';
   const mr = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined), parts = [];
   mr.ondataavailable = (e) => { if (e.data?.size) parts.push(e.data); };
@@ -3794,12 +3813,12 @@ async function listenRec() {
     const th = Math.max(0.008, Math.min(floor, 0.05) * 2.5 + 0.004); peak = Math.max(peak, rms);
     lvl?.style.setProperty('--lvl', Math.min(1, rms / (th * 4)).toFixed(2)); // حلقة الميكروفون تنبض مع صوتك
     if (now - t0 >= 300 && rms > th) { if (++hits >= 2) { said = true; loud = now; } } else hits = 0;
-    if ((said && now - loud > 1500) || now - t0 > 45_000 || (!said && now - t0 > 9000)) REC.stop();
+    if ((said && now - loud > 1100) || now - t0 > 45_000 || (!said && now - t0 > 9000)) REC.stop();
   }, 100);
   const ui = (on) => { VOICE.listening = on; mic?.classList.toggle('on', on); mic?.setAttribute('aria-pressed', String(on)); if (q) q.placeholder = on ? 'تكلّم الآن… وسكوتك يرسل' : 'اكتب سؤالك هنا'; };
   REC.stop = () => { if (!REC.on) return; REC.on = false; clearInterval(tick); try { mr.stop(); } catch {} };
   mr.onstop = async () => {
-    stream.getTracks().forEach((t) => t.stop()); ac.close?.(); ui(false); lvl?.style.removeProperty('--lvl');
+    if (!STAGE.on || STAGE.stream !== stream) stream.getTracks().forEach((t) => t.stop()); ac.close?.(); ui(false); lvl?.style.removeProperty('--lvl');
     // ما تبيّن كلام واضح: إن وصل صوت أصلًا نرسله للفهم احتياطًا، وإلا نقول للزبون بدل السكوت
     if (!parts.length || (!said && peak < 0.01)) { toast('ما وصلني صوتك — تأكد أن الميكروفون شغّال وقرّبه منك، أو اكتب سؤالك.', true); stageState('idle'); return; }
     stageState('think'); if (q) q.placeholder = 'عم أفهم كلامك…';
@@ -3908,7 +3927,7 @@ async function chatSend(text, byVoice, fileArg) {
   try {
     if (CHAT.mode === 'team') {
       const image = file ? { media_type: 'image/jpeg', data: await shrinkImage(file) } : undefined; if (file && !fileArg) $('#bzc-file').value = '', $('#bzc-img').classList.remove('on');
-      const r = await api('POST', `/api/team/${CHAT.member}/ask`, { conv: teamConv(), text, image, defer: true });
+      const r = await api('POST', `/api/team/${CHAT.member}/ask`, { conv: teamConv(), text, image, defer: true, voice: STAGE.on && byVoice });
       const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
       const voiced = VOICE.on || byVoice; let lastSpeech = null;
       const say = async (x, waitVoice, pre) => {
@@ -3933,7 +3952,7 @@ async function chatSend(text, byVoice, fileArg) {
         try {
           [p] = await Promise.all([pk, wait(3000)]);
           // صوت الزميل يُجهَّز والرنة شغّالة، فيرد فور ما تسكت الموسيقى بلا فراغ
-          if (voiced && p.replies[0]) pre = await Promise.race([fetchVoice(p.replies[0].text, p.replies[0].member), wait(15000).then(() => null)]);
+          if (voiced && p.replies[0]) pre = await Promise.race([fetchVoice(chunksOf(p.replies[0].text)[0], p.replies[0].member), wait(15000).then(() => null)]);
         } finally { HOLD.stop(); }
         CHAT.busy = false;
         for (const [i, x] of p.replies.entries()) await say(x, i < p.replies.length - 1, i === 0 ? pre : undefined);

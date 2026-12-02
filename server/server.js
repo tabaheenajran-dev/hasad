@@ -506,7 +506,7 @@ export function createApp(db, { clock = () => Date.now(), uploads = process.env.
       return TEAM.setPhoto(db, user, m[1], file, now);
     }],
     ['GET', /^\/api\/team\/conv\/([A-Za-z0-9-]{8,64})$/, ({ user, m }) => TEAM.conversation(db, user, m[1])],
-    ['POST', /^\/api\/team\/(sec|vet|agri|dallal)\/ask$/, ({ req, user, m, b, now }) => TEAM.ask(db, { user, ip: clientIp(req), member: m[1], conv: b.conv, text: b.text, image: b.image, now, demo: DEMO, defer: !!b.defer, cfg: teamCfg, fetchImpl: aiFetch })],
+    ['POST', /^\/api\/team\/(sec|vet|agri|dallal)\/ask$/, ({ req, user, m, b, now }) => TEAM.ask(db, { user, ip: clientIp(req), member: m[1], conv: b.conv, text: b.text, image: b.image, now, demo: DEMO, defer: !!b.defer, voice: !!b.voice, cfg: teamCfg, fetchImpl: aiFetch })],
     ['GET', /^\/api\/team\/memory$/, ({ user }) => TEAM.myMemory(db, user)],
     ['POST', /^\/api\/team\/memory\/(all|\d+)\/delete$/, ({ user, m }) => TEAM.forget(db, user, m[1])],
     ['POST', /^\/api\/team\/lexicon$/, ({ user, b, now }) => TEAM.saveWord(db, user, b, now)],

@@ -160,15 +160,17 @@ function buildMessages(M, rows, me) {
   return out;
 }
 
-async function speakAs(db, M, member, { user, conv, now, demo, cfg, fetchImpl, rows, img, intro, allowCall }) {
-  const system = `${member === 'dallal' ? dallalPrompt(db, user, demo) : PROMPTS[member](M)}\n${TEAM_RULES(M, member)}\nاليوم ${new Date(now).toISOString().slice(0, 10)}. ${user ? `اسم المستخدم: ${user.name}.` : 'المستخدم زائر غير مسجّل.'}${intro ? `\n${intro}` : ''}${memoryOf(db, user)}`;
+// على المكالمة الصوتية الرد الطويل يعني انتظارًا طويلًا وكلامًا مملًا؛ فيحكي مثل الهاتف: مختصر ثم يسأل
+const VOICE_CALL = 'الزبون معك على مكالمة صوتية الآن: احكِ مثل الهاتف بجمل قصيرة، من جملتين إلى أربع، أهم شي أولًا (الإجراء العاجل أو الجواب المباشر)، بلا قوائم ولا عناوين. إن كان الموضوع يحتاج تفصيلًا (جرعات وبرنامج كامل) أعطِ الأهم واعرض: «بدك فصّلك الجرعات؟» ولا تحذف تحذيرًا ضروريًا للسلامة.';
+async function speakAs(db, M, member, { user, conv, now, demo, cfg, fetchImpl, rows, img, intro, allowCall, voice }) {
+  const system = `${member === 'dallal' ? dallalPrompt(db, user, demo) : PROMPTS[member](M)}\n${TEAM_RULES(M, member)}\nاليوم ${new Date(now).toISOString().slice(0, 10)}. ${user ? `اسم المستخدم: ${user.name}.` : 'المستخدم زائر غير مسجّل.'}${intro ? `\n${intro}` : ''}${voice ? `\n${VOICE_CALL}` : ''}${memoryOf(db, user)}`;
   const tools = [...OWN_TOOLS[member], ...(user ? [REMEMBER, ...(member === 'dallal' ? [FOLLOWUP] : [])] : []), ...(allowCall ? [CALL(M, member)] : [])].filter((x) => user || !['schedule_followup', 'offer_product'].includes(x.name));
   const messages = buildMessages(M, rows, member);
   if (img) { const last = messages.at(-1); last.content = [img, { type: 'text', text: last.content }]; }
   if (!messages.length || messages.at(-1).role !== 'user') messages.push({ role: 'user', content: 'تابع.' });
   let reply = '', handoff = null, ticket = null, note = ''; const offers = [];
   for (let round = 0; round < 5; round++) {
-    const res = await callClaude(cfg, { model: cfg.model, max_tokens: ['vet', 'agri'].includes(member) ? 2200 : 1000, system, ...(tools.length ? { tools } : {}), messages }, fetchImpl);
+    const res = await callClaude(cfg, { model: cfg.model, max_tokens: voice ? 700 : ['vet', 'agri'].includes(member) ? 2200 : 1000, system, ...(tools.length ? { tools } : {}), messages }, fetchImpl);
     const blocks = res.content || [];
     reply = blocks.filter((b) => b.type === 'text').map((b) => b.text).join('\n').trim();
     const uses = blocks.filter((b) => b.type === 'tool_use');
@@ -196,7 +198,7 @@ const save = (db, { user, ip, member, conv, role, content, image, now }) =>
 // التحويلات المعلّقة: ريم تقول «خليك على الخط» فورًا، والزميل يرد في طلب ثانٍ (pickup) بينما تسمع موسيقى الانتظار
 const PENDING = new Map();
 const introFor = (M, from, note) => `${M[from].name} حوّلت/حوّل الزبون إليك الآن وهو ينتظر على الخط${note ? `، وكتبت لك: «${note}»` : ''}. استقبله كموظف يرد على مكالمة محوّلة: شكره على الانتظار بكلمة، وسلّم عليه باسمه إن عرفته، وعرّف باسمك وصفتك بجملة قصيرة، وبيّن أنك فهمت وضعه دون أن تعيد عليه أسئلة جاوب عنها، ثم ادخل في مساعدته مباشرة. لا تقل إنك قرأت ملاحظة.`;
-export async function ask(db, { user, ip, member, conv, text, image, now, demo = true, defer = false, cfg = teamConfig(), fetchImpl = fetch }) {
+export async function ask(db, { user, ip, member, conv, text, image, now, demo = true, defer = false, voice = false, cfg = teamConfig(), fetchImpl = fetch }) {
   need(member in MEMBERS, 'INVALID', 'اختر عضوًا من الفريق.');
   if (!cfg.key) fail('UNAVAILABLE', 'فريق البيزار الذكي غير مفعّل بعد.', 503);
   need(enabled(db), 'UNAVAILABLE', 'فريق البيزار متوقف مؤقتًا.', 503);
@@ -225,17 +227,17 @@ export async function ask(db, { user, ip, member, conv, text, image, now, demo =
   const replies = [];
   let ticket = null, final = member;
   try {
-    const a = await speakAs(db, M, member, { user, conv, now, demo, cfg, fetchImpl, rows: hist(), img, allowCall: true });
+    const a = await speakAs(db, M, member, { user, conv, now, demo, cfg, fetchImpl, rows: hist(), img, allowCall: true, voice });
     ticket = a.ticket;
     if (a.reply) replies.push({ id: save(db, { user, ip, member, conv, role: 'assistant', content: a.reply, now }), member, name: M[member].name, text: a.reply, offers: a.offers });
     if (a.handoff && defer) {
       for (const [k, v] of PENDING) if (v.at < now - 300_000) PENDING.delete(k);
-      PENDING.set(conv, { from: member, to: a.handoff, note: a.note, img, at: now, uid: user?.id ?? null, ip: user ? null : ip });
+      PENDING.set(conv, { from: member, to: a.handoff, note: a.note, img, voice, at: now, uid: user?.id ?? null, ip: user ? null : ip });
       return { replies, member: a.handoff, pending: true, ticket };
     }
     if (a.handoff) {
       final = a.handoff;
-      const b = await speakAs(db, M, final, { user, conv, now, demo, cfg, fetchImpl, rows: hist(), img, intro: introFor(M, member, a.note), allowCall: false });
+      const b = await speakAs(db, M, final, { user, conv, now, demo, cfg, fetchImpl, rows: hist(), img, intro: introFor(M, member, a.note), allowCall: false, voice });
       ticket ??= b.ticket; a.offers = b.offers;
       const text = b.reply || `أهلين، معك ${M[final].name}. تفضّل، شو بتحتاج؟`;
       replies.push({ id: save(db, { user, ip, member: final, conv, role: 'assistant', content: text, now }), member: final, name: M[final].name, text, offers: b.offers });
@@ -258,7 +260,7 @@ export async function pickup(db, { user, ip, conv, now, demo = true, cfg = teamC
   const rows = all(db, 'SELECT member, role, content, has_image FROM team_msgs WHERE conv=? ORDER BY id DESC LIMIT 16', conv).reverse();
   let text, ticket = null, offers = [];
   try {
-    const b = await speakAs(db, M, to, { user, conv, now, demo, cfg, fetchImpl, rows, img: p.img, intro: introFor(M, p.from, p.note), allowCall: false });
+    const b = await speakAs(db, M, to, { user, conv, now, demo, cfg, fetchImpl, rows, img: p.img, intro: introFor(M, p.from, p.note), allowCall: false, voice: p.voice });
     text = b.reply || `أهلين، شكرًا على انتظارك، معك ${M[to].name}. تفضّل، شو بتحتاج؟`; ticket = b.ticket; offers = b.offers;
   } catch (e) { console.error('team pickup:', e.status || '', e.message); text = `شكرًا على انتظارك، معك ${M[to].name}. صار عندي ضغط هلّق، فيك تعيد سؤالك بعد لحظات؟`; }
   const id = save(db, { user, ip, member: to, conv, role: 'assistant', content: text, now });

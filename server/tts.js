@@ -44,6 +44,9 @@ export function ttsConfig(env = process.env) {
 
 // يجهّز النص للقراءة: بلا روابط ولا رموز، والعملات بالكلمات، وبحد أقصى للطول
 // إعدادات الطبيعية في ElevenLabs قابلة للضبط من .env (ثبات أقل = تعبير أكثر)
+// سرعة الكلام لكل عضو (0.7 إلى 1.2): المهندس افتراضيًا أبطأ قليلًا لأن صوته سريع بطبعه
+const SPEED = { sec: 1, vet: 1, agri: 0.88, dallal: 1 };
+function speedOf(env, member) { const m = ['sec', 'vet', 'agri'].includes(member) ? member : 'dallal', v = parseFloat(env[`ELEVENLABS_SPEED_${m.toUpperCase()}`] ?? env.ELEVENLABS_SPEED); return Number.isFinite(v) && v >= 0.7 && v <= 1.2 ? v : SPEED[m]; }
 const num = (v, d) => { const n = parseFloat(v); return Number.isFinite(n) && n >= 0 && n <= 1 ? n : d; };
 export function speakable(text) {
   return speechText(T(text), 1500);
@@ -63,7 +66,7 @@ export function makeTTS(cfg = ttsConfig(), { fetchImpl = fetch } = {}) {
         body: JSON.stringify({ model: T(env.TTS_MODEL) || 'gpt-4o-mini-tts', voice, input: text, response_format: 'mp3', instructions: style }) });
     } else if (provider === 'elevenlabs') {
       r = await fetchImpl(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voice)}?output_format=mp3_44100_64`, { method: 'POST', headers: { 'xi-api-key': T(env.ELEVENLABS_API_KEY), 'content-type': 'application/json', accept: 'audio/mpeg' },
-        body: JSON.stringify({ text, model_id: T(env.ELEVENLABS_MODEL) || 'eleven_multilingual_v2', voice_settings: { stability: num(env.ELEVENLABS_STABILITY, 0.45), similarity_boost: num(env.ELEVENLABS_SIMILARITY, 0.8), style: num(env.ELEVENLABS_STYLE, 0.2), use_speaker_boost: true } }) });
+        body: JSON.stringify({ text, model_id: T(env.ELEVENLABS_MODEL) || 'eleven_multilingual_v2', voice_settings: { stability: num(env.ELEVENLABS_STABILITY, 0.45), similarity_boost: num(env.ELEVENLABS_SIMILARITY, 0.8), style: num(env.ELEVENLABS_STYLE, 0.2), use_speaker_boost: true, speed: speedOf(env, member) } }) });
     } else throw Object.assign(new Error('no provider'), { code: 'TTS_OFF' });
     if (!r.ok) throw Object.assign(new Error(`TTS ${provider} ${r.status}`), { code: 'TTS_FAIL' });
     return Buffer.from(await r.arrayBuffer());
@@ -75,7 +78,7 @@ export function makeTTS(cfg = ttsConfig(), { fetchImpl = fetch } = {}) {
       const t = speakable(text);
       if (!t) throw Object.assign(new Error('empty'), { code: 'INVALID' });
       const h = (hits.get(who) || []).filter((x) => now - x < 600_000);
-      if (h.length >= 40) throw Object.assign(new Error('rate'), { code: 'RATE' });
+      if (h.length >= 150) throw Object.assign(new Error('rate'), { code: 'RATE' });
       hits.set(who, [...h, now]);
       const k = key(t, member);
       if (cache.has(k)) { const v = cache.get(k); cache.delete(k); cache.set(k, v); return v; }
