@@ -3614,13 +3614,16 @@ function hush() { TTS?.cancel(); if (VOICE.audio) { VOICE.audio.pause(); URL.rev
 // صوت أنثوي للسكرتيرة وذكوري للباقين حين يُقرأ بصوت المتصفح
 const FEMALE = /female|woman|amany|zariyah|salma|laila|hoda|mouna|sana|fatima|rana|reem|maged?a/i;
 function speakBrowser(text, member) {
-  if (!TTS) return;
-  const u = new SpeechSynthesisUtterance(spoken(text)), vs = TTS.getVoices().filter((v) => /^ar/i.test(v.lang));
-  const she = member === 'sec', v = (she ? vs.find((x) => FEMALE.test(x.name)) : vs.find((x) => /^ar[-_]SY/i.test(x.lang) && !FEMALE.test(x.name)) || vs.find((x) => !FEMALE.test(x.name))) || VOICE.ar;
-  u.lang = v?.lang || 'ar-SA'; if (v) u.voice = v; u.rate = 0.95; u.pitch = she && !(v && FEMALE.test(v.name)) ? 1.35 : member === 'vet' ? 0.9 : 1;
-  u.onstart = () => talking(true); u.onend = () => talking(false);
-  TTS.speak(u);
+  if (!TTS) return Promise.resolve();
+  return new Promise((done) => {
+    const u = new SpeechSynthesisUtterance(spoken(text)), vs = TTS.getVoices().filter((v) => /^ar/i.test(v.lang));
+    const she = member === 'sec', v = (she ? vs.find((x) => FEMALE.test(x.name)) : vs.find((x) => /^ar[-_]SY/i.test(x.lang) && !FEMALE.test(x.name)) || vs.find((x) => !FEMALE.test(x.name))) || VOICE.ar;
+    u.lang = v?.lang || 'ar-SA'; if (v) u.voice = v; u.rate = 0.95; u.pitch = she && !(v && FEMALE.test(v.name)) ? 1.35 : member === 'vet' ? 0.9 : 1;
+    u.onstart = () => talking(true); u.onend = u.onerror = () => { talking(false); done(); };
+    TTS.speak(u); setTimeout(done, 30000);
+  });
 }
+// يرجع وعدًا يكتمل حين ينتهي الكلام فعلًا (لا حين يبدأ التحميل)
 async function speak(text, member = CHAT.member || 'dallal') {
   hush();
   if (!CHAT.natural) return speakBrowser(text, member);
@@ -3630,9 +3633,12 @@ async function speak(text, member = CHAT.member || 'dallal') {
     if (!r.ok) throw new Error('tts');
     const blob = await r.blob(); if (seq !== VOICE.seq) return; // جاء رد أحدث أثناء التحميل
     const a = VOICE.audio = new Audio(URL.createObjectURL(blob));
-    a.onplay = () => talking(true); a.onended = a.onpause = () => talking(false);
-    await a.play();
-  } catch { if (seq === VOICE.seq) speakBrowser(text, member); }
+    await new Promise((done) => {
+      a.onplay = () => talking(true);
+      a.onended = a.onpause = a.onerror = () => { talking(false); done(); };
+      a.play().catch(done);
+    });
+  } catch { if (seq === VOICE.seq) return speakBrowser(text, member); }
 }
 // ───── المكالمة الصوتية: صورة الشخص كاملة في الصفحة وحده، وتتبدّل حين يُستدعى زميله ─────
 const STAGE = { on: false };
@@ -3658,11 +3664,16 @@ const HOLD = {
           bg.gain.setValueAtTime(0.35, t); bg.gain.exponentialRampToValueAtTime(0.001, t + 1.4); b.connect(bg).connect(out); b.start(t); b.stop(t + 1.5); }
         i++;
       };
-      tick(); this.timer = setInterval(tick, 300);
+      // رنّتان مثل رنة الهاتف أولًا، ثم لحن الانتظار
+      const ring = (t0) => { for (const [st, en] of [[0, 1], [1.4, 2.4]]) { const o = ac.createOscillator(), o2 = ac.createOscillator(), g = ac.createGain(); o.frequency.value = 425; o2.frequency.value = 450;
+        g.gain.setValueAtTime(0, t0 + st); g.gain.linearRampToValueAtTime(0.35, t0 + st + 0.04); g.gain.setValueAtTime(0.35, t0 + en - 0.05); g.gain.linearRampToValueAtTime(0, t0 + en);
+        o.connect(g); o2.connect(g); g.connect(out); o.start(t0 + st); o2.start(t0 + st); o.stop(t0 + en); o2.stop(t0 + en); } };
+      ring(ac.currentTime);
+      this.delay = setTimeout(() => { if (!this.out) return; tick(); this.timer = setInterval(tick, 300); }, 2900);
     } catch {}
   },
   stop() {
-    clearInterval(this.timer); this.timer = null;
+    clearInterval(this.timer); clearTimeout(this.delay); this.timer = null;
     const ac = this.ac, out = this.out; if (!ac || !out) return;
     try { out.gain.cancelScheduledValues(ac.currentTime); out.gain.setValueAtTime(out.gain.value, ac.currentTime); out.gain.linearRampToValueAtTime(0, ac.currentTime + 0.4); setTimeout(() => out.disconnect(), 500); } catch {}
     this.out = null;
@@ -3761,23 +3772,29 @@ async function chatSend(text, byVoice) {
       const image = file ? { media_type: 'image/jpeg', data: await shrinkImage(file) } : undefined; if (file) $('#bzc-file').value = '', $('#bzc-img').classList.remove('on');
       const r = await api('POST', `/api/team/${CHAT.member}/ask`, { conv: teamConv(), text, image, defer: true });
       const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
-      const spoke = () => new Promise((ok) => { const w = () => (VOICE.audio && !VOICE.audio.ended && !VOICE.audio.paused) || TTS?.speaking ? setTimeout(w, 250) : ok(); setTimeout(w, 600); });
-      const say = async (x, last) => {
+      const voiced = VOICE.on || byVoice;
+      const say = async (x, waitVoice) => {
         if (x.member !== CHAT.member) setMember(x.member, false);
-        CHAT.busy = !last; CHAT.msgs.push({ role: 'assistant', member: x.member, text: x.text, id: x.id }); chatRender();
+        CHAT.msgs.push({ role: 'assistant', member: x.member, text: x.text, id: x.id }); chatRender();
         if (STAGE.on) stageCaption(x.text);
-        if (VOICE.on || byVoice) { speak(x.text, x.member); if (!last) await spoke(); }
+        if (voiced) { const p = speak(x.text, x.member); if (waitVoice) await p; }
       };
-      for (const [i, x] of r.replies.entries()) await say(x, !r.pending && i === r.replies.length - 1);
+      // طلب رد الزميل يبدأ فورًا بالتوازي مع كلام السكرتيرة، كي لا يطول الانتظار
+      const pk = r.pending ? api('POST', '/api/team/pickup', { conv: teamConv() }) : null;
+      pk?.catch(() => {});
+      CHAT.busy = !!r.pending;
+      for (const [i, x] of r.replies.entries()) await say(x, !!r.pending || i < r.replies.length - 1);
       if (r.pending) {
-        // «خليك على الخط»: سطر التحويل، الزميل يظهر، وموسيقى انتظار حتى يرد
+        // انتهت جملة التحويل: يسكت صوت السكرتيرة، وتبدأ رنة الانتظار حتى يرد الزميل
+        hush();
         const from = CHAT.member;
         CHAT.msgs.push({ role: 'sys', text: `حوّلت ${memberName(from)} المحادثة إلى ${memberName(r.member)}، ${memberRole(r.member)} — على الخط لحظات 🎵` });
         CHAT.busy = true; setMember(r.member, false); chatRender(); if (STAGE.on) stageState('hold');
         HOLD.start();
         let p;
-        try { [p] = await Promise.all([api('POST', '/api/team/pickup', { conv: teamConv() }), wait(3500)]); } finally { HOLD.stop(); }
-        for (const [i, x] of p.replies.entries()) await say(x, i === p.replies.length - 1);
+        try { [p] = await Promise.all([pk, wait(3000)]); } finally { HOLD.stop(); }
+        CHAT.busy = false;
+        for (const [i, x] of p.replies.entries()) await say(x, i < p.replies.length - 1);
       }
     } else { const r = await api('POST', '/api/assistant', { conv: chatConv(), text }); CHAT.msgs.push({ role: 'assistant', text: r.reply }); if (VOICE.on || byVoice) speak(r.reply, 'dallal'); }
   } catch (e) { CHAT.msgs.push({ role: 'assistant', member: CHAT.member, text: e.code === 'FORBIDDEN' ? 'بدأت محادثة جديدة، أعد سؤالك.' : e.message }); if (e.code === 'FORBIDDEN') chatReset(true); }
