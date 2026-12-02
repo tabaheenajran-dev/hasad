@@ -18,14 +18,14 @@ test('تنظيف النص: بلا روابط ولا رموز، والعملات 
   assert.equal(speakable('السعر **$25** للكيس، و 1,000 ل.س رابطه #/feed/3 😀'), 'السعر 25 دولار للكيس، و 1,000 ليرة سورية رابطه');
 });
 
-test('الذاكرة والحد: نص مكرر لا يُطلب مرتين، و40 طلبًا لكل جهة في 10 دقائق', async () => {
+test('الذاكرة والحد: نص مكرر لا يُطلب مرتين، و150 طلبًا (الرد يُقرأ جملًا) لكل جهة في 10 دقائق', async () => {
   let calls = 0, sent;
   const fake = async (url, opt) => { calls++; sent = { url, opt }; return { ok: true, arrayBuffer: async () => new Uint8Array([0xff, 0xf3, 1, 2]).buffer }; };
   const t = makeTTS(ttsConfig({ AZURE_SPEECH_KEY: 'k', AZURE_SPEECH_REGION: 'westeurope' }), { fetchImpl: fake });
   const a = await t.speak('أهلًا بك في البيزار <script>', 'u1', 0), b = await t.speak('أهلًا بك في البيزار <script>', 'u1', 1);
   assert.equal(calls, 1); assert.deepEqual(a, b);
   assert.match(sent.url, /westeurope\.tts\.speech\.microsoft\.com/); assert.match(sent.opt.body, /ar-SY-LaithNeural/); assert.match(sent.opt.body, /&lt;script/, 'النص مُهرَّب داخل SSML'); assert.doesNotMatch(sent.opt.body, /<script/);
-  for (let i = 2; i < 40; i++) await t.speak(`نص ${i}`, 'u1', i);
+  for (let i = 2; i < 150; i++) await t.speak(`نص ${i}`, 'u1', i);
   await assert.rejects(t.speak('نص أخير', 'u1', 50), { code: 'RATE' });
   assert.ok(await t.speak('نص أخير', 'u2', 50), 'جهة أخرى لا تتأثر');
 });
