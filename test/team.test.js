@@ -116,3 +116,24 @@ test('التحويل مع الانتظار على الخط: ريم ترد فور
   await rejects(TEAM.pickup(s.db, { user: s.farmer, conv: 'team-hold-1', now: T0, cfg: CFG, fetchImpl: f }), 'NOT_FOUND');
   assert.deepEqual(TEAM.conversation(s.db, s.farmer, 'team-hold-1').map((m) => m.member), ['sec', 'sec', 'vet']);
 });
+
+test('خبرة الفريق: دروس الإدارة تدخل تعليمات العضو، والاقتراحات من 👎 تُحفظ غير مفعّلة، والمحادثات المقيّمة فقط تظهر للإدارة', async () => {
+  const s = setup(), log = [], f = fakeAI(log);
+  assert.throws(() => TEAM.saveLesson(s.db, s.farmer, null, { member: 'vet', text: 'x' }, T0), (e) => e.code === 'FORBIDDEN');
+  TEAM.saveLesson(s.db, s.ops, null, { member: 'vet', text: 'في سوريا يسمّون الإيفرمكتين «إبرة الديدان»' }, T0);
+  TEAM.saveLesson(s.db, s.ops, null, { member: 'agri', text: 'درس للمهندس فقط' }, T0);
+  const r = await TEAM.ask(s.db, { user: s.farmer, member: 'vet', conv: 'team-learn-1', text: 'سؤال', now: T0, cfg: CFG, fetchImpl: f });
+  assert.match(log.at(-1).system, /إبرة الديدان/); assert.doesNotMatch(log.at(-1).system, /درس للمهندس/);
+  assert.match(log.at(-1).system, /لا «د\.» و«م\.»/);
+  await TEAM.ask(s.db, { user: s.other, member: 'vet', conv: 'team-learn-2', text: 'سؤال خاص غير مقيّم', now: T0, cfg: CFG, fetchImpl: f });
+  TEAM.rate(s.db, s.farmer, null, r.replies[0].id, -1);
+  const rated = TEAM.rated(s.db, s.ops, {});
+  assert.equal(rated.length, 1); assert.equal(rated[0].conv, 'team-learn-1');
+  const coach = async (u, o) => ({ ok: true, json: async () => ({ stop_reason: 'end_turn', content: [{ type: 'text', text: '[{"member":"vet","text":"اسأل عن وزن الحيوان قبل الجرعة"},{"member":"zzz","text":"درس عام"}]' }] }) });
+  assert.equal((await TEAM.suggestLessons(s.db, s.ops, { now: T0, cfg: CFG, fetchImpl: coach })).added, 2);
+  const L = TEAM.lessons(s.db, s.ops);
+  assert.equal(L.filter((l) => l.origin === 'ai' && !l.active).length, 2); assert.ok(L.some((l) => l.member === 'all' && l.text === 'درس عام'));
+  TEAM.toggleLesson(s.db, s.ops, L.find((l) => l.origin === 'ai' && l.member === 'vet').id, true, T0);
+  await TEAM.ask(s.db, { user: s.farmer, member: 'vet', conv: 'team-learn-1', text: 'سؤال آخر', now: T0 + 1, cfg: CFG, fetchImpl: f });
+  assert.match(log.at(-1).system, /اسأل عن وزن الحيوان/); assert.doesNotMatch(log.at(-1).system, /درس عام/);
+});

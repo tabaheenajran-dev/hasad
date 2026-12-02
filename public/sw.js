@@ -1,6 +1,6 @@
 // عامل الخدمة: يحفظ هيكل التطبيق ليفتح دون اتصال. بيانات السوق والأرصدة لا تُحفظ أبدًا، فهي من الخادم فقط.
-const CACHE = 'hasad-shell-v75';
-const SHELL = ['/', '/style.css', '/app.js', '/vendor/qrcode.js', '/manifest.webmanifest', '/icons/icon-192.png',
+const CACHE = 'hasad-shell-v77';
+const SHELL = ['/', '/style.css', '/app.js', '/speechnorm.js', '/vendor/qrcode.js', '/manifest.webmanifest', '/icons/icon-192.png',
   '/assets/noto-arabic-regular.ttf', '/assets/noto-arabic-bold.ttf', '/assets/aref-ruqaa-bold.woff2', '/assets/hero.webp'];
 self.addEventListener('install', (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())));
 self.addEventListener('activate', (e) => e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())));

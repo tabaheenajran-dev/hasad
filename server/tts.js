@@ -1,3 +1,4 @@
+import { speechText } from '../public/speechnorm.js';
 // صوت «الدلال» الطبيعي: تحويل الرد إلى كلام بصوت بشري من مزوّد خارجي، بدل صوت المتصفح الآلي.
 // يُختار المزوّد من متغيرات البيئة (المفاتيح يكتبها المسؤول على الخادم فقط):
 //   Azure:      AZURE_SPEECH_KEY + AZURE_SPEECH_REGION [+ TTS_VOICE، الافتراضي ar-SY-LaithNeural: صوت رجل بلهجة سورية]
@@ -43,9 +44,7 @@ export function ttsConfig(env = process.env) {
 
 // يجهّز النص للقراءة: بلا روابط ولا رموز، والعملات بالكلمات، وبحد أقصى للطول
 export function speakable(text) {
-  return T(text).replace(/https?:\/\/\S+/g, '').replace(/#\/[a-z0-9/?=&-]+/gi, '').replace(/[*_`#>|]/g, '')
-    .replace(/ل\.س/g, ' ليرة سورية').replace(/\$\s?([\d,.]+)/g, '$1 دولار').replace(/\$/g, ' دولار')
-    .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, '').replace(/\s+/g, ' ').trim().slice(0, 700);
+  return speechText(T(text), 1500);
 }
 
 export function makeTTS(cfg = ttsConfig(), { fetchImpl = fetch } = {}) {

@@ -1,4 +1,5 @@
 // واجهة البيزار. العرض فقط هنا؛ كل الحسابات الملزمة والوقت والصلاحيات على الخادم.
+import { speechText } from './speechnorm.js';
 const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -1174,11 +1175,26 @@ const TEAM_ABOUT = { sec: 'تستقبلك وتفهم حاجتك وتوصلك ل�
 V.team = async () => {
   const R = await api('GET', '/api/team'), ord = ['sec', 'vet', 'agri', 'dallal'];
   const av = (k) => (R.members[k].photo ? `/team-av/${R.members[k].photo}` : k === 'dallal' ? '/assets/assistant.webp' : `/assets/team/${k}.svg`);
+  const mg = S.me && ['admin', 'ops'].includes(S.me.role);
+  const [LS, RT] = mg ? await Promise.all([api('GET', '/api/team/lessons'), api('GET', '/api/team/rated')]) : [[], []];
+  const MN = { all: 'كل الفريق', ...Object.fromEntries(ord.map((k) => [k, R.members[k].name])) };
+  const learn = mg ? `<details class="card"><summary><b>خبرة الفريق وتحسينه</b> <span class="small muted">(${LS.filter((l) => l.active).length} درسًا فعّالًا)</span></summary>
+    <p class="small">الفريق لا يتعلّم وحده. أنت تعلّمه: كل «درس» تكتبه هنا يُضاف لتعليمات العضو فورًا ويلتزم به في كل محادثة. تقدر تقرأ المحادثات التي قيّمها أصحابها 👍👎، وتطلب من النظام اقتراح دروس من التقييمات السلبية، ثم تفعّل ما يعجبك منها.</p>
+    <form data-form="teamLesson" class="row" style="gap:8px;flex-wrap:wrap"><select name="member" style="width:auto">${Object.entries(MN).map(([k, t]) => `<option value="${k}">${esc(t)}</option>`).join('')}</select>
+      <input name="text" maxlength="400" required placeholder="مثال: إذا سأل عن جرعة، اسأله عن وزن الحيوان أولًا" style="flex:1;min-width:220px"><button class="btn">أضف الدرس</button></form>
+    <div class="row" style="gap:8px;margin:8px 0"><button type="button" class="btn sm ghost" data-act="teamSuggest">اقترح دروسًا من التقييمات 👎</button></div>
+    ${LS.length ? LS.map((l) => `<div class="row between" style="border-top:1px solid var(--line);padding:6px 0;gap:8px;${l.active ? '' : 'opacity:.6'}"><div class="small"><b>${esc(MN[l.member] || l.member)}:</b> ${esc(l.text)} ${l.origin === 'ai' ? '<span class="chip sm">مقترح</span>' : ''}</div>
+      <div class="row" style="gap:6px;flex-shrink:0"><button type="button" class="btn sm ${l.active ? 'ghost' : ''}" data-act="teamLessonToggle" data-id="${l.id}:${l.active ? 0 : 1}">${l.active ? 'إيقاف' : 'تفعيل'}</button><button type="button" class="linkbtn" data-act="teamLessonDel" data-id="${l.id}">حذف</button></div></div>`).join('') : '<p class="small muted">لا دروس بعد.</p>'}
+    <h3 style="margin-top:14px">محادثات قيّمها أصحابها</h3>
+    ${RT.length ? RT.map((c) => `<details style="border-top:1px solid var(--line);padding:6px 0"><summary class="small">${c.down ? `👎 ${c.down}` : ''} ${c.up ? `👍 ${c.up}` : ''} · ${new Date(c.last).toLocaleString('ar', { numberingSystem: 'latn' })}</summary>
+      ${c.msgs.map((m) => `<p class="small" style="margin:4px 0;${m.rating === -1 ? 'background:#fdecea;padding:4px;border-radius:6px' : ''}"><b>${m.role === 'user' ? 'الزبون' : esc(MN[m.member] || '')}:</b> ${esc(m.content)}</p>`).join('')}</details>`).join('') : '<p class="small muted">لا تقييمات بعد.</p>'}
+  </details>` : '';
   return `<div><h1 class="title">فريق البيزار</h1><p class="lead">سكرتيرة وطبيب بيطري ومهندس زراعي ودلّال، بالذكاء الاصطناعي، يردّون عليك بالكتابة وبالصوت في أي وقت. تستقبلك السكرتيرة وتحوّلك لمن تحتاج.</p>
   <div class="card teamcard" style="max-width:420px;margin-inline:auto"><img src="${av('sec')}" alt="${esc(R.members.sec.name)}"><h2 style="margin:8px 0 0">${esc(R.members.sec.name)}</h2><p class="small muted" style="margin:2px 0 6px">${esc(R.members.sec.role)}</p>
     <p class="small">تستقبلك وتسمع طلبك، وتحوّلك للشخص المناسب في الفريق: ${ord.filter((k) => k !== 'sec').map((k) => `${esc(R.members[k].name)} (${esc(R.members[k].role)})`).join('، ')}.</p>
     ${R.ready ? '<button type="button" class="btn wide" data-act="teamOpen" data-id="sec">تكلّم مع ${esc(R.members.sec.name)}</button>' : ''}</div>
   ${R.ready ? '' : '<div class="card empty">الفريق غير متاح الآن.</div>'}
+  ${learn}
   <p class="small muted">إجابات الذكاء الاصطناعي إرشادية ولا تغني عن معاينة الطبيب البيطري أو المهندس الزراعي. اقرأ نشرة الدواء أو المبيد والتزم بها، وفي الحالات الطارئة أو عند الاشتباه بمرض معدٍ اتصل بالطبيب البيطري الرسمي في منطقتك فورًا.</p>
   ${S.me?.role === 'admin' || isOps() ? `<details class="card" open><summary><b>إدارة الفريق</b></summary>
     <p class="small">${R.ready ? 'يعمل الآن.' : R.on ? 'متوقف: لم يُضبط مفتاح ANTHROPIC_API_KEY على الخادم.' : 'أوقفته الإدارة.'} ${R.voice ? `الصوت الطبيعي مفعّل (${esc(R.voice.provider)})، ولكل عضو صوته.` : 'الصوت من المتصفح (لم يُضبط مزوّد صوت على الخادم).'}
@@ -3313,6 +3329,7 @@ const FORMS = {
   lvSettings: (f) => run(() => api('POST', '/api/live/settings', { mode: f.mode.value, page_id: f.page_id.value, page_url: f.page_url.value, rtmp: f.rtmp.value, api: f.api.value, ...(f.token.value ? { token: f.token.value } : {}), ...(f.key.value ? { key: f.key.value } : {}) }), 'حُفظت إعدادات البث.'),
   chatSend: async (f) => { try { await api('POST', `/api/live/chat/${f.dataset.ch}`, { text: f.text.value }); f.text.value = ''; chatPoll(); } catch (e) { toast(e.message, true); } },
   lotSet: (f) => run(() => api('POST', '/api/live/general/lot', { auction_id: f.lot.value ? +f.lot.value : null }), 'تغيّر العرض المعروض للمزايدة.'),
+  teamLesson: (f) => run(() => api('POST', '/api/team/lessons', { member: f.member.value, text: f.text.value }), 'أُضيف الدرس، والفريق يلتزم به من الآن.'),
   teamNames: (f) => run(() => api('POST', '/api/team/names', Object.fromEntries(['sec', 'vet', 'agri', 'dallal'].map((k) => [k, f[k].value]))), 'حُفظت الأسماء. تظهر للناس بعد تحديث الصفحة.'),
   teamPhoto: async (f) => { const file = f.f.files[0]; if (!file) return; run(async () => api('POST', `/api/team/photo/${f.dataset.id}`, { data: await shrinkImage(file) }), 'تغيّرت الصورة.'); },
   bookNew: (f) => run(() => api('POST', '/api/bookings', { ...bookBody(f), seller_name: f.seller_name.value, phone: f.phone.value, ...(f.dataset.staff && f.seller_id.value ? { seller_id: +f.seller_id.value } : {}) }), 'أُرسل الحجز. سيتصل بك فريق البيزار.', () => route()),
@@ -3538,6 +3555,9 @@ const ACTS = {
   chatHide: async (id) => { try { await api('POST', `/api/live/chat/msg/${id}/hide`); $(`.chatmsg[data-id="${id}"]`)?.classList.add('hid'); } catch (e) { toast(e.message, true); } },
   chatBan: async (id) => { if (!confirm('إيقاف هذا الشخص عن الكتابة في البث وإخفاء رسائله؟')) return; try { await api('POST', `/api/live/chat/ban/${id}`, { on: true }); toast('أُوقف عن الكتابة.'); } catch (e) { toast(e.message, true); } },
   teamOpen: (k) => { if (!$('#bzc')) return toast('الفريق غير متاح الآن.', true); chatOpen(true, k); },
+  teamSuggest: () => run(async () => { const r = await api('POST', '/api/team/lessons/suggest'); toast(`اقتُرح ${r.added} درسًا. راجعها وفعّل ما يعجبك.`); }),
+  teamLessonToggle: (v) => { const [id, on] = String(v).split(':'); run(() => api('POST', `/api/team/lessons/${id}/toggle`, { on: on === '1' }), on === '1' ? 'فُعّل الدرس.' : 'أُوقف الدرس.'); },
+  teamLessonDel: (id) => { if (confirm('حذف هذا الدرس؟')) run(() => api('POST', `/api/team/lessons/${id}/delete`), 'حُذف.'); },
   teamToggle: (on) => run(() => api('POST', '/api/team/toggle', { on: on === '1' }), 'تم.'),
   teamPhotoReset: (k) => run(() => api('POST', `/api/team/photo/${k}`, { reset: true }), 'رجعت الصورة الأصلية.'),
   bookCancel: (id) => confirm('تلغي هذا الحجز؟') && run(() => api('POST', `/api/bookings/${id}/cancel`), 'أُلغي الحجز.', () => route()),
@@ -3608,7 +3628,7 @@ const VOICE = { on: store.get('bz-voice') === '1', ar: null, rec: null, listenin
 function pickVoice() { const vs = TTS?.getVoices() || []; VOICE.ar = vs.find((v) => /^ar[-_]SY/i.test(v.lang)) || vs.find((v) => /^ar[-_](JO|LB|SA|EG)/i.test(v.lang)) || vs.find((v) => /^ar/i.test(v.lang)) || null; }
 if (TTS) { pickVoice(); TTS.addEventListener?.('voiceschanged', pickVoice); }
 // ما يُقرأ: بلا روابط ولا رموز، والعملة بالكلمات
-const spoken = (t) => t.replace(/#\/[a-z0-9/-]+/gi, '').replace(/\*\*/g, '').replace(/ل\.س/g, ' ليرة سورية').replace(/\$/g, ' دولار').replace(/[()]/g, '، ').replace(/\s+/g, ' ').trim();
+const spoken = (t) => speechText(t); // «د.» تُقرأ «الدكتور»، والوحدات والرموز تُنطق كلامًا
 // الصوت الطبيعي من الخادم إن فُعّل (Azure أو OpenAI أو ElevenLabs)، وإلا صوت المتصفح
 function hush() { TTS?.cancel(); if (VOICE.audio) { VOICE.audio.pause(); URL.revokeObjectURL(VOICE.audio.src); VOICE.audio = null; } talking(false); }
 // صوت أنثوي للسكرتيرة وذكوري للباقين حين يُقرأ بصوت المتصفح
@@ -3827,7 +3847,7 @@ async function chatInit() {
     <form class="bzc-f" id="bzc-f">${SR ? `<button type="button" id="bzc-mic" class="bzc-mic" data-chat="mic" aria-pressed="false" aria-label="اسأل بصوتك" title="اسأل بصوتك">${IC_MIC}</button>` : ''}<label class="bzc-mic bzc-img" id="bzc-img" title="أرفق صورة" hidden>📷<input type="file" id="bzc-file" accept="image/*" capture="environment" hidden></label><input id="bzc-q" name="q" maxlength="1000" placeholder="اكتب سؤالك هنا" autocomplete="off" aria-label="سؤالك"><button class="btn" type="submit">أرسل</button></form>
     <form class="bzc-human" id="bzc-human" hidden><input name="contact" maxlength="120" placeholder="اسمك ورقم جوالك" aria-label="اسمك ورقم جوالك" required><button class="btn sm" type="submit">أرسل للموظف</button></form>
     <button type="button" class="bzc-staff" id="bzc-staff" data-chat="human">كلّم موظفًا</button>
-    <p class="bzc-note">${team ? 'فريق البيزار الذكي، يخدمك على مدار الساعة. نصائحه لا تغني عن معاينة الطبيب أو المهندس عند الحاجة.' : 'مساعد آلي قد يخطئ. لا يبيع ولا يشتري عنك، ولا تكتب له كلمات مرور.'}</p>
+    <p class="bzc-note">${team ? 'فريق البيزار الذكي، يخدمك على مدار الساعة. نصائحه لا تغني عن معاينة الطبيب أو المهندس عند الحاجة. تقييمك 👍👎 يساعدنا نحسّن الفريق، وقد يطّلع فريق الجودة على المحادثة التي تقيّمها.' : 'مساعد آلي قد يخطئ. لا يبيع ولا يشتري عنك، ولا تكتب له كلمات مرور.'}</p>
   </section>`);
   chatHead();
   $('#bzc-fab').addEventListener('click', () => chatOpen($('#bzc').hidden));

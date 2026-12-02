@@ -107,4 +107,8 @@ CREATE TABLE IF NOT EXISTS team_msgs (id INTEGER PRIMARY KEY, user_id INTEGER RE
 CREATE INDEX IF NOT EXISTS team_conv ON team_msgs(conv, id);
 CREATE INDEX IF NOT EXISTS team_user ON team_msgs(user_id, created_at);
 CREATE INDEX IF NOT EXISTS team_time ON team_msgs(created_at);
+
+-- خبرة فريق البيزار: دروس تكتبها الإدارة (أو يقترحها النظام من التقييمات) وتُضاف لتعليمات الأعضاء
+CREATE TABLE IF NOT EXISTS team_lessons (id INTEGER PRIMARY KEY, member TEXT NOT NULL CHECK (member IN ('all','sec','vet','agri','dallal')), text TEXT NOT NULL,
+  active INTEGER NOT NULL DEFAULT 1, origin TEXT NOT NULL DEFAULT 'admin' CHECK (origin IN ('admin','ai')), created_by INTEGER REFERENCES users(id), created_at INTEGER NOT NULL);
 `;
