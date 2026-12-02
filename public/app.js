@@ -3749,7 +3749,7 @@ async function chatInit() {
   if (st?.ready) { CHAT.mode = 'team'; CHAT.on = true; CHAT.team = st.members; CHAT.natural = !!st.voice; }
   else { try { const a = await api('GET', '/api/assistant'); CHAT.on = a.enabled; CHAT.natural = !!a.voice; CHAT.mode = 'old'; } catch { CHAT.on = false; } }
   if (!CHAT.on || $('#bzc-fab')) return;
-  CHAT.member = TEAM_ORDER.includes(store.get('bz-member')) ? store.get('bz-member') : 'sec';
+  CHAT.member = 'sec'; // السكرتيرة أول من يرد كلما فُتح التطبيق
   try { CHAT.msgs = JSON.parse(store.get(CHAT.mode === 'team' ? 'bz-msgs' : 'bz-msgs') || '[]'); } catch { CHAT.msgs = []; }
   const team = CHAT.mode === 'team';
   document.body.insertAdjacentHTML('beforeend', `<button type="button" id="bzc-fab" class="bzc-fab${team ? ' team' : ''}" aria-controls="bzc" aria-expanded="false">${team ? `<span class="bzc-stack">${TEAM_ORDER.map((m) => `<img src="${avatarOf(m)}" alt="" width="30" height="30">`).join('')}</span><span>فريق البيزار</span>` : `<img class="bzc-av" src="/assets/assistant.webp" alt="" width="36" height="36"><span>اسأل الدلال</span>`}</button>
