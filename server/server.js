@@ -502,7 +502,8 @@ export function createApp(db, { clock = () => Date.now(), uploads = process.env.
       return TEAM.setPhoto(db, user, m[1], file, now);
     }],
     ['GET', /^\/api\/team\/conv\/([A-Za-z0-9-]{8,64})$/, ({ user, m }) => TEAM.conversation(db, user, m[1])],
-    ['POST', /^\/api\/team\/(sec|vet|agri|dallal)\/ask$/, ({ req, user, m, b, now }) => TEAM.ask(db, { user, ip: clientIp(req), member: m[1], conv: b.conv, text: b.text, image: b.image, now, demo: DEMO, cfg: teamCfg, fetchImpl: aiFetch })],
+    ['POST', /^\/api\/team\/(sec|vet|agri|dallal)\/ask$/, ({ req, user, m, b, now }) => TEAM.ask(db, { user, ip: clientIp(req), member: m[1], conv: b.conv, text: b.text, image: b.image, now, demo: DEMO, defer: !!b.defer, cfg: teamCfg, fetchImpl: aiFetch })],
+    ['POST', /^\/api\/team\/pickup$/, ({ req, user, b, now }) => TEAM.pickup(db, { user, ip: clientIp(req), conv: b.conv, now, demo: DEMO, cfg: teamCfg, fetchImpl: aiFetch })],
     ['POST', /^\/api\/team\/rate\/(\d+)$/, ({ req, user, m, b }) => TEAM.rate(db, user, clientIp(req), +m[1], +b.stars)],
     ['GET', /^\/api\/pharmacy$/, ({ user, url }) => ({ stores: PH.listStores(db, user, { kind: url.searchParams.get('kind') || undefined, governorate: url.searchParams.get('gov') || undefined }),
       orders: user ? PH.myOrders(db, user) : [], kinds: PH.KINDS, categories: PH.CATEGORIES, governorates: d.GOVERNORATES, fee_bps: PH.feeBps(db) })],

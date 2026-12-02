@@ -105,3 +105,14 @@ test('الإدارة: الأسماء والصور والتشغيل والإيق�
   const oa = ttsConfig({ OPENAI_API_KEY: 'k' });
   assert.equal(voiceFor(oa, 'dallal').voice, 'onyx'); assert.notEqual(voiceFor(oa, 'sec').voice, 'onyx');
 });
+
+test('التحويل مع الانتظار على الخط: ريم ترد فورًا، والزميل يرد في طلب ثانٍ لصاحب المحادثة فقط', async () => {
+  const s = setup(), log = [], f = fakeAI(log);
+  const r = await TEAM.ask(s.db, { user: s.farmer, member: 'sec', conv: 'team-hold-1', text: 'عندي نعجة مريضة', now: T0, defer: true, cfg: CFG, fetchImpl: f });
+  assert.equal(r.pending, true); assert.equal(r.member, 'vet'); assert.equal(r.replies.length, 1); assert.equal(r.replies[0].member, 'sec');
+  await rejects(TEAM.pickup(s.db, { user: s.other, conv: 'team-hold-1', now: T0, cfg: CFG, fetchImpl: f }), 'NOT_FOUND');
+  const p = await TEAM.pickup(s.db, { user: s.farmer, conv: 'team-hold-1', now: T0 + 1, cfg: CFG, fetchImpl: f });
+  assert.equal(p.replies[0].member, 'vet'); assert.match(log.at(-1).system, /ينتظر على الخط/);
+  await rejects(TEAM.pickup(s.db, { user: s.farmer, conv: 'team-hold-1', now: T0, cfg: CFG, fetchImpl: f }), 'NOT_FOUND');
+  assert.deepEqual(TEAM.conversation(s.db, s.farmer, 'team-hold-1').map((m) => m.member), ['sec', 'sec', 'vet']);
+});

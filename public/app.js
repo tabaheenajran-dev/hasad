@@ -3636,7 +3636,37 @@ async function speak(text, member = CHAT.member || 'dallal') {
 // ───── المكالمة الصوتية: صورة الشخص كاملة في الصفحة وحده، وتتبدّل حين يُستدعى زميله ─────
 const STAGE = { on: false };
 function talking(on) { $('#bzc')?.classList.toggle('speaking', on); $('#bzstage')?.classList.toggle('speaking', on); if (!on && STAGE.on && !VOICE.listening && !CHAT.busy) stageState('idle'); else if (on) stageState('speak'); }
-const STAGE_TXT = { idle: 'اضغط الميكروفون واحكي', listen: 'عم يسمعك…', think: 'عم يفكّر…', speak: 'عم يحكي…' };
+const STAGE_TXT = { idle: 'اضغط الميكروفون واحكي', listen: 'عم يسمعك…', think: 'عم يفكّر…', speak: 'عم يحكي…', hold: 'على الخط… لحظات ويرد عليك 🎵' };
+// موسيقى انتظار هادئة تُولَّد في المتصفح (لحن بسيط من تأليفنا، بلا ملفات ولا حقوق)
+const HOLD = {
+  start() {
+    try {
+      const C = window.AudioContext || window.webkitAudioContext; if (!C) return;
+      const ac = this.ac = this.ac || new C(); ac.resume?.();
+      const out = this.out = ac.createGain(); out.gain.value = 0; out.connect(ac.destination);
+      out.gain.linearRampToValueAtTime(0.09, ac.currentTime + 0.6);
+      const notes = [523.25, 659.25, 783.99, 659.25, 587.33, 698.46, 880, 698.46, 523.25, 659.25, 783.99, 1046.5, 987.77, 783.99, 659.25, 587.33];
+      const bass = [130.81, 174.61, 130.81, 196];
+      let i = 0;
+      const tick = () => {
+        const t = ac.currentTime, f = notes[i % notes.length];
+        const o = ac.createOscillator(), g = ac.createGain(); o.type = 'triangle'; o.frequency.value = f;
+        g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.5, t + 0.03); g.gain.exponentialRampToValueAtTime(0.001, t + 0.55);
+        o.connect(g).connect(out); o.start(t); o.stop(t + 0.6);
+        if (i % 4 === 0) { const b = ac.createOscillator(), bg = ac.createGain(); b.type = 'sine'; b.frequency.value = bass[(i / 4) % bass.length];
+          bg.gain.setValueAtTime(0.35, t); bg.gain.exponentialRampToValueAtTime(0.001, t + 1.4); b.connect(bg).connect(out); b.start(t); b.stop(t + 1.5); }
+        i++;
+      };
+      tick(); this.timer = setInterval(tick, 300);
+    } catch {}
+  },
+  stop() {
+    clearInterval(this.timer); this.timer = null;
+    const ac = this.ac, out = this.out; if (!ac || !out) return;
+    try { out.gain.cancelScheduledValues(ac.currentTime); out.gain.setValueAtTime(out.gain.value, ac.currentTime); out.gain.linearRampToValueAtTime(0, ac.currentTime + 0.4); setTimeout(() => out.disconnect(), 500); } catch {}
+    this.out = null;
+  },
+};
 function stageState(st) { const g = $('#bzstage'); if (!g) return; g.dataset.state = st; $('#bzs-st').textContent = STAGE_TXT[st] || ''; }
 function stageCaption(t, mine) { const c = $('#bzs-cap'); if (!c) return; c.innerHTML = t ? `${mine ? '<span class="small">أنت: </span>' : ''}${esc(spoken(t))}` : ''; c.classList.toggle('mine', !!mine); }
 function stageWho(k, enter) {
@@ -3654,7 +3684,7 @@ function stageOpen() {
   stageWho(CHAT.member, true); stageCaption(''); stageState('idle');
   $('#bzstage').onclick = (e) => { const b = e.target.closest('[data-stage]'); if (!b) return; if (b.dataset.stage === 'close') stageClose(); else if (b.dataset.stage === 'mic') listen(); };
 }
-function stageClose() { STAGE.on = false; VOICE.rec?.abort?.(); hush(); const g = $('#bzstage'); if (g) g.hidden = true; document.body.classList.remove('bzs-open'); chatRender(); }
+function stageClose() { STAGE.on = false; VOICE.rec?.abort?.(); hush(); HOLD.stop(); const g = $('#bzstage'); if (g) g.hidden = true; document.body.classList.remove('bzs-open'); chatRender(); }
 function listen() {
   if (!SR) return;
   if (VOICE.listening) { VOICE.rec?.stop(); return; }
@@ -3728,21 +3758,25 @@ async function chatSend(text, byVoice) {
   try {
     if (CHAT.mode === 'team') {
       const image = file ? { media_type: 'image/jpeg', data: await shrinkImage(file) } : undefined; if (file) $('#bzc-file').value = '', $('#bzc-img').classList.remove('on');
-      const r = await api('POST', `/api/team/${CHAT.member}/ask`, { conv: teamConv(), text, image });
+      const r = await api('POST', `/api/team/${CHAT.member}/ask`, { conv: teamConv(), text, image, defer: true });
       const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
       const spoke = () => new Promise((ok) => { const w = () => (VOICE.audio && !VOICE.audio.ended && !VOICE.audio.paused) || TTS?.speaking ? setTimeout(w, 250) : ok(); setTimeout(w, 600); });
-      for (const [i, x] of r.replies.entries()) {
-        if (x.member !== CHAT.member) {
-          // تحويل احترافي: سطر «تم التحويل»، ثم الزميل «يكتب…» لحظة، ثم يدخل ويرد
-          CHAT.msgs.push({ role: 'sys', text: `حوّلت ${memberName(CHAT.member)} المحادثة إلى ${memberName(x.member)}، ${memberRole(x.member)}` });
-          CHAT.busy = true; setMember(x.member, false); chatRender();
-          await wait(1400);
-        }
-        CHAT.busy = i < r.replies.length - 1;
-        CHAT.msgs.push({ role: 'assistant', member: x.member, text: x.text, id: x.id }); chatRender();
+      const say = async (x, last) => {
+        if (x.member !== CHAT.member) setMember(x.member, false);
+        CHAT.busy = !last; CHAT.msgs.push({ role: 'assistant', member: x.member, text: x.text, id: x.id }); chatRender();
         if (STAGE.on) stageCaption(x.text);
-        if (VOICE.on || byVoice) { speak(x.text, x.member); if (i < r.replies.length - 1) await spoke(); }
-        else if (i < r.replies.length - 1) await wait(700);
+        if (VOICE.on || byVoice) { speak(x.text, x.member); if (!last) await spoke(); }
+      };
+      for (const [i, x] of r.replies.entries()) await say(x, !r.pending && i === r.replies.length - 1);
+      if (r.pending) {
+        // «خليك على الخط»: سطر التحويل، الزميل يظهر، وموسيقى انتظار حتى يرد
+        const from = CHAT.member;
+        CHAT.msgs.push({ role: 'sys', text: `حوّلت ${memberName(from)} المحادثة إلى ${memberName(r.member)}، ${memberRole(r.member)} — على الخط لحظات 🎵` });
+        CHAT.busy = true; setMember(r.member, false); chatRender(); if (STAGE.on) stageState('hold');
+        HOLD.start();
+        let p;
+        try { [p] = await Promise.all([api('POST', '/api/team/pickup', { conv: teamConv() }), wait(3500)]); } finally { HOLD.stop(); }
+        for (const [i, x] of p.replies.entries()) await say(x, i === p.replies.length - 1);
       }
     } else { const r = await api('POST', '/api/assistant', { conv: chatConv(), text }); CHAT.msgs.push({ role: 'assistant', text: r.reply }); if (VOICE.on || byVoice) speak(r.reply, 'dallal'); }
   } catch (e) { CHAT.msgs.push({ role: 'assistant', member: CHAT.member, text: e.code === 'FORBIDDEN' ? 'بدأت محادثة جديدة، أعد سؤالك.' : e.message }); if (e.code === 'FORBIDDEN') chatReset(true); }
