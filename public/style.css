@@ -1169,3 +1169,5 @@ body.bzs-open .bzc,body.bzs-open .bzc-fab{visibility:hidden}
 .bzc-who.leave,.bzs-who.leave{animation:bzLeave .32s ease-in forwards}
 @keyframes bzLeave{to{opacity:0;transform:translateY(-12px) scale(.85)}}
 @media (prefers-reduced-motion:reduce){.bzc-who.leave,.bzs-who.leave{animation:none}}
+
+.bzm-sys{align-self:center;margin:8px auto;padding:4px 12px;border-radius:999px;background:#eef3ea;color:var(--green);font-size:12px;font-weight:700;text-align:center;max-width:90%}

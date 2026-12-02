@@ -27,7 +27,7 @@ function fakeAI(log) {
     const tr = Array.isArray(last.content) && last.content[0]?.type === 'tool_result';
     if (b.system.includes('سكرتيرة استقبال')) {
       if (tr) return R('end_turn', [{ type: 'text', text: 'أبشر، هلّق بيكون معك الدكتور.' }]);
-      if (/نعجة|المهندس|الدلال/.test(lastText)) return R('tool_use', [{ type: 'tool_use', id: 'c1', name: 'call_colleague', input: { to: /المهندس/.test(lastText) ? 'agri' : /الدلال/.test(lastText) ? 'dallal' : 'vet' } }]);
+      if (/نعجة|المهندس|الدلال/.test(lastText)) return R('tool_use', [{ type: 'tool_use', id: 'c1', name: 'call_colleague', input: { to: /المهندس/.test(lastText) ? 'agri' : /الدلال/.test(lastText) ? 'dallal' : 'vet', note: 'نعجة لا تأكل منذ يومين' } }]);
       return R('end_turn', [{ type: 'text', text: 'أهلين، معك ريم.' }]);
     }
     if (b.system.includes('طبيب بيطري خبير')) {
@@ -54,9 +54,10 @@ test('السكرتيرة تحوّل للطبيب فيرحّب ويجيب، وا�
   assert.equal(r.replies[0].member, 'sec'); assert.match(r.replies[0].text, /أبشر/);
   assert.equal(r.replies[1].name, 'د. أحمد الوردي'); assert.match(r.replies[1].text, /اعزل/);
   const vetCall = log.find((b) => b.system.includes('طبيب بيطري خبير'));
-  assert.match(vetCall.system, /حوّل ريم المستخدم إليك/); assert.match(vetCall.system, /الشامية/);
+  assert.match(vetCall.system, /ريم حوّلت\/حوّل الزبون إليك/); assert.doesNotMatch(vetCall.system, /ولست إنسانًا/); assert.match(vetCall.system, /فلا تكذب/); assert.match(vetCall.system, /الشامية/);
   assert.ok(!vetCall.tools.some((t) => t.name === 'call_colleague')); // لا تحويل متسلسل
   assert.match(JSON.stringify(vetCall.messages), /ريم \(سكرتيرة البيزار\) قال/);
+  assert.match(vetCall.system, /نعجة لا تأكل منذ يومين/);
   r = await TEAM.ask(s.db, { user: s.farmer, member: 'vet', conv, text: 'إيفرمكتين متوفر؟', now: T0 + 1, cfg: CFG, fetchImpl: f });
   assert.match(r.replies[0].text, /إيفرمكتين 1%/); assert.match(r.replies[0].text, /صيدلية الشفاء/);
   // صورة: للمسجّل فقط

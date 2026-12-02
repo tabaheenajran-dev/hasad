@@ -3700,7 +3700,7 @@ function chatRender() {
   const k = CHAT.mode === 'team' ? CHAT.member : 'dallal';
   const who = (m) => CHAT.mode === 'team' ? `<span class="bzm-who"><img src="${avatarOf(m.member || 'dallal')}" alt="" width="22" height="22">${esc(memberName(m.member || 'dallal'))}</span>` : '';
   log.innerHTML = (CHAT.msgs.length ? '' : `<div class="bzm assistant">${who({ member: k })}${esc(CHAT.mode === 'team' ? greetOf(k) : 'أهلًا، أنا الدلال، أخدمك في سوق البيزار. اسألني كتابةً أو بصوتك عن الأسعار، أو العروض، أو طريقة البيع والشراء، أو حالة طلبك.')}</div>`)
-    + CHAT.msgs.map((m, i) => m.role === 'user' ? `<div class="bzm user">${m.img ? '<span class="small">📷 صورة</span><br>' : ''}${esc(m.text).replace(/\n/g, '<br>')}</div>`
+    + CHAT.msgs.map((m, i) => m.role === 'sys' ? `<div class="bzm-sys" role="status">↪ ${esc(m.text)}</div>` : m.role === 'user' ? `<div class="bzm user">${m.img ? '<span class="small">📷 صورة</span><br>' : ''}${esc(m.text).replace(/\n/g, '<br>')}</div>`
       : `<div class="bzm assistant">${who(m)}${chatHtml(m.text)}${TTS || CHAT.natural ? `<button type="button" class="bzc-play" data-chat="play" data-i="${i}" aria-label="استمع للرد">${IC_SPK}</button>` : ''}${m.id ? `<span class="bzc-rate"><button type="button" data-chat="rate" data-id="${m.id}" data-s="1" class="${m.r === 1 ? 'on' : ''}" aria-label="مفيد">👍</button><button type="button" data-chat="rate" data-id="${m.id}" data-s="-1" class="${m.r === -1 ? 'on' : ''}" aria-label="غير مفيد">👎</button></span>` : ''}</div>`).join('')
     + (CHAT.busy ? `<div class="bzm assistant typing" aria-label="يكتب">${who({ member: k })}<i></i><i></i><i></i></div>` : '');
   $('#bzc-sug').hidden = CHAT.msgs.length > 0 && !CHAT.switched;
@@ -3729,11 +3729,20 @@ async function chatSend(text, byVoice) {
     if (CHAT.mode === 'team') {
       const image = file ? { media_type: 'image/jpeg', data: await shrinkImage(file) } : undefined; if (file) $('#bzc-file').value = '', $('#bzc-img').classList.remove('on');
       const r = await api('POST', `/api/team/${CHAT.member}/ask`, { conv: teamConv(), text, image });
+      const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
+      const spoke = () => new Promise((ok) => { const w = () => (VOICE.audio && !VOICE.audio.ended && !VOICE.audio.paused) || TTS?.speaking ? setTimeout(w, 250) : ok(); setTimeout(w, 600); });
       for (const [i, x] of r.replies.entries()) {
-        CHAT.msgs.push({ role: 'assistant', member: x.member, text: x.text, id: x.id });
-        if (x.member !== CHAT.member) { CHAT.busy = i < r.replies.length - 1; setMember(x.member, false); }
+        if (x.member !== CHAT.member) {
+          // تحويل احترافي: سطر «تم التحويل»، ثم الزميل «يكتب…» لحظة، ثم يدخل ويرد
+          CHAT.msgs.push({ role: 'sys', text: `حوّلت ${memberName(CHAT.member)} المحادثة إلى ${memberName(x.member)}، ${memberRole(x.member)}` });
+          CHAT.busy = true; setMember(x.member, false); chatRender();
+          await wait(1400);
+        }
+        CHAT.busy = i < r.replies.length - 1;
+        CHAT.msgs.push({ role: 'assistant', member: x.member, text: x.text, id: x.id }); chatRender();
         if (STAGE.on) stageCaption(x.text);
-        if (VOICE.on || byVoice) { if (i === 0 && r.replies.length > 1) { await new Promise((ok) => { speak(x.text, x.member); const wait = () => (VOICE.audio && !VOICE.audio.ended) || TTS?.speaking ? setTimeout(wait, 250) : ok(); setTimeout(wait, 600); }); } else speak(x.text, x.member); }
+        if (VOICE.on || byVoice) { speak(x.text, x.member); if (i < r.replies.length - 1) await spoke(); }
+        else if (i < r.replies.length - 1) await wait(700);
       }
     } else { const r = await api('POST', '/api/assistant', { conv: chatConv(), text }); CHAT.msgs.push({ role: 'assistant', text: r.reply }); if (VOICE.on || byVoice) speak(r.reply, 'dallal'); }
   } catch (e) { CHAT.msgs.push({ role: 'assistant', member: CHAT.member, text: e.code === 'FORBIDDEN' ? 'بدأت محادثة جديدة، أعد سؤالك.' : e.message }); if (e.code === 'FORBIDDEN') chatReset(true); }
@@ -3766,7 +3775,7 @@ async function chatInit() {
     <form class="bzc-f" id="bzc-f">${SR ? `<button type="button" id="bzc-mic" class="bzc-mic" data-chat="mic" aria-pressed="false" aria-label="اسأل بصوتك" title="اسأل بصوتك">${IC_MIC}</button>` : ''}<label class="bzc-mic bzc-img" id="bzc-img" title="أرفق صورة" hidden>📷<input type="file" id="bzc-file" accept="image/*" capture="environment" hidden></label><input id="bzc-q" name="q" maxlength="1000" placeholder="اكتب سؤالك هنا" autocomplete="off" aria-label="سؤالك"><button class="btn" type="submit">أرسل</button></form>
     <form class="bzc-human" id="bzc-human" hidden><input name="contact" maxlength="120" placeholder="اسمك ورقم جوالك" aria-label="اسمك ورقم جوالك" required><button class="btn sm" type="submit">أرسل للموظف</button></form>
     <button type="button" class="bzc-staff" id="bzc-staff" data-chat="human">كلّم موظفًا</button>
-    <p class="bzc-note">${team ? 'فريق ذكاء اصطناعي قد يخطئ، ولا يغني عن معاينة الطبيب أو المهندس. لا يبيع ولا يشتري عنك.' : 'مساعد آلي قد يخطئ. لا يبيع ولا يشتري عنك، ولا تكتب له كلمات مرور.'}</p>
+    <p class="bzc-note">${team ? 'فريق البيزار الذكي، يخدمك على مدار الساعة. نصائحه لا تغني عن معاينة الطبيب أو المهندس عند الحاجة.' : 'مساعد آلي قد يخطئ. لا يبيع ولا يشتري عنك، ولا تكتب له كلمات مرور.'}</p>
   </section>`);
   chatHead();
   $('#bzc-fab').addEventListener('click', () => chatOpen($('#bzc').hidden));
