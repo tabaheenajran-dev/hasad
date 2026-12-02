@@ -111,4 +111,11 @@ CREATE INDEX IF NOT EXISTS team_time ON team_msgs(created_at);
 -- خبرة فريق البيزار: دروس تكتبها الإدارة (أو يقترحها النظام من التقييمات) وتُضاف لتعليمات الأعضاء
 CREATE TABLE IF NOT EXISTS team_lessons (id INTEGER PRIMARY KEY, member TEXT NOT NULL CHECK (member IN ('all','sec','vet','agri','dallal')), text TEXT NOT NULL,
   active INTEGER NOT NULL DEFAULT 1, origin TEXT NOT NULL DEFAULT 'admin' CHECK (origin IN ('admin','ai')), created_by INTEGER REFERENCES users(id), created_at INTEGER NOT NULL);
+
+-- ذاكرة الفريق عن الزبون (حقائق قالها هو: قطيعه، أرضه، حالاته السابقة) والمتابعات المجدولة
+CREATE TABLE IF NOT EXISTS team_memory (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), member TEXT NOT NULL, fact TEXT NOT NULL, created_at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS team_memory_user ON team_memory(user_id, id);
+CREATE TABLE IF NOT EXISTS team_followups (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), member TEXT NOT NULL, conv TEXT NOT NULL, note TEXT NOT NULL,
+  due_at INTEGER NOT NULL, sent_at INTEGER, created_at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS team_followups_due ON team_followups(sent_at, due_at);
 `;

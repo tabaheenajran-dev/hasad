@@ -137,3 +137,37 @@ test('خبرة الفريق: دروس الإدارة تدخل تعليمات ا�
   await TEAM.ask(s.db, { user: s.farmer, member: 'vet', conv: 'team-learn-1', text: 'سؤال آخر', now: T0 + 1, cfg: CFG, fetchImpl: f });
   assert.match(log.at(-1).system, /اسأل عن وزن الحيوان/); assert.doesNotMatch(log.at(-1).system, /درس عام/);
 });
+
+test('موظف حقيقي: يتذكر الزبون، يجدول متابعة تصله إشعارًا، ويظهر زر طلب لصنف متوفر', async () => {
+  const s = setup(), log = [];
+  const st = PH.saveStore(s.db, s.ph, null, { kind: 'vet', name: 'صيدلية الشفاء', license_no: 'VP-1', governorate: 'حلب' }, T0);
+  const pr = PH.saveProduct(s.db, s.ph, null, { store_id: st.id, category: 'antiparasitic', name: 'إيفرمكتين 1%', ingredient: 'Ivermectin', pack: '50 مل', price: 8_00, currency: 'USD', stock: 5 }, T0);
+  PH.approveStore(s.db, s.ops, st.id, true, T0);
+  let step = 0;
+  const f = async (u, o) => { const b = JSON.parse(o.body); log.push(b); step++;
+    const R = (stop, content) => ({ ok: true, json: async () => ({ stop_reason: stop, content }) });
+    if (step === 1) return R('tool_use', [{ type: 'tool_use', id: 'a', name: 'remember_customer', input: { fact: 'عنده 40 راس عواس بمنبج' } },
+      { type: 'tool_use', id: 'b', name: 'schedule_followup', input: { days: 2, note: 'كيف صارت النعجة؟' } },
+      { type: 'tool_use', id: 'c', name: 'offer_product', input: { kind: 'pharmacy', id: pr.id ?? 1, qty: 2 } }]);
+    return R('end_turn', [{ type: 'text', text: 'تمام، بتابع معك.' }]); };
+  assert.ok(log.length === 0);
+  const r = await TEAM.ask(s.db, { user: s.farmer, member: 'vet', conv: 'team-real-1', text: 'عندي 40 راس', now: T0, cfg: CFG, fetchImpl: f });
+  assert.ok(log[0].tools.some((t) => t.name === 'remember_customer') && log[0].tools.some((t) => t.name === 'offer_product'));
+  assert.equal(r.replies[0].offers.length, 1); assert.equal(r.replies[0].offers[0].store, 'صيدلية الشفاء'); assert.equal(r.replies[0].offers[0].qty, 2);
+  // محادثة جديدة لاحقة: الذاكرة داخل التعليمات
+  await TEAM.ask(s.db, { user: s.farmer, member: 'sec', conv: 'team-real-2', text: 'مرحبا', now: T0 + 5, cfg: CFG, fetchImpl: f });
+  assert.match(log.at(-1).system, /40 راس عواس بمنبج/);
+  // الزائر لا ذاكرة له ولا أدوات حفظ
+  await TEAM.ask(s.db, { user: null, ip: '7.7.7.7', member: 'vet', conv: 'team-real-3', text: 'سؤال', now: T0, cfg: CFG, fetchImpl: f });
+  assert.ok(!log.at(-1).tools.some((t) => ['remember_customer', 'schedule_followup', 'offer_product'].includes(t.name)));
+  // المتابعة: لا شيء قبل الموعد، وإشعار بعده مرة واحدة
+  TEAM.runFollowups(s.db, T0 + 86400_000);
+  assert.equal(s.db.prepare("SELECT COUNT(*) n FROM notifications WHERE user_id=? AND body='كيف صارت النعجة؟'").get(s.farmer.id).n, 0);
+  TEAM.runFollowups(s.db, T0 + 2 * 86400_000 + 1); TEAM.runFollowups(s.db, T0 + 3 * 86400_000);
+  assert.equal(s.db.prepare("SELECT COUNT(*) n FROM notifications WHERE user_id=? AND body='كيف صارت النعجة؟'").get(s.farmer.id).n, 1);
+  // الزبون يرى ذاكرته ويمسحها
+  const mem = TEAM.myMemory(s.db, s.farmer); assert.equal(mem.facts.length, 1);
+  assert.equal(TEAM.myMemory(s.db, s.other).facts.length, 0);
+  TEAM.forget(s.db, s.other, mem.facts[0].id); assert.equal(TEAM.myMemory(s.db, s.farmer).facts.length, 1);
+  TEAM.forget(s.db, s.farmer, 'all'); assert.equal(TEAM.myMemory(s.db, s.farmer).facts.length, 0);
+});

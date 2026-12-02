@@ -1171,3 +1171,7 @@ body.bzs-open .bzc,body.bzs-open .bzc-fab{visibility:hidden}
 @media (prefers-reduced-motion:reduce){.bzc-who.leave,.bzs-who.leave{animation:none}}
 
 .bzm-sys{align-self:center;margin:8px auto;padding:4px 12px;border-radius:999px;background:#eef3ea;color:var(--green);font-size:12px;font-weight:700;text-align:center;max-width:90%}
+
+.bzc-offer{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:8px;padding:8px;border:1px solid var(--line);border-radius:10px;background:#f6faf3}
+.bzs-cam{width:56px;height:56px;border-radius:50%;display:grid;place-items:center;background:#ffffff26;font-size:24px;cursor:pointer}.bzs-cam[hidden]{display:none}.bzs-cam input{display:none!important}
+.bzstage.speaking .bzs-who{cursor:pointer}

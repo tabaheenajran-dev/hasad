@@ -1176,6 +1176,7 @@ V.team = async () => {
   const R = await api('GET', '/api/team'), ord = ['sec', 'vet', 'agri', 'dallal'];
   const av = (k) => (R.members[k].photo ? `/team-av/${R.members[k].photo}` : k === 'dallal' ? '/assets/assistant.webp' : `/assets/team/${k}.svg`);
   const mg = S.me && ['admin', 'ops'].includes(S.me.role);
+  const MEM = S.me && !mg ? await api('GET', '/api/team/memory').catch(() => null) : null;
   const [LS, RT] = mg ? await Promise.all([api('GET', '/api/team/lessons'), api('GET', '/api/team/rated')]) : [[], []];
   const MN = { all: 'كل الفريق', ...Object.fromEntries(ord.map((k) => [k, R.members[k].name])) };
   const learn = mg ? `<details class="card"><summary><b>خبرة الفريق وتحسينه</b> <span class="small muted">(${LS.filter((l) => l.active).length} درسًا فعّالًا)</span></summary>
@@ -1194,6 +1195,10 @@ V.team = async () => {
     <p class="small">تستقبلك وتسمع طلبك، وتحوّلك للشخص المناسب في الفريق: ${ord.filter((k) => k !== 'sec').map((k) => `${esc(R.members[k].name)} (${esc(R.members[k].role)})`).join('، ')}.</p>
     ${R.ready ? '<button type="button" class="btn wide" data-act="teamOpen" data-id="sec">تكلّم مع ${esc(R.members.sec.name)}</button>' : ''}</div>
   ${R.ready ? '' : '<div class="card empty">الفريق غير متاح الآن.</div>'}
+  ${MEM ? `<details class="card"><summary><b>ما يتذكره الفريق عنك</b> <span class="small muted">(${MEM.facts.length})</span></summary>
+    <p class="small">يحفظ الفريق ما تخبره به عن حلالك وأرضك وحالاتك، ليخدمك في المرة القادمة دون أن تعيد. تقدر تحذف أي شيء.</p>
+    ${MEM.facts.length ? MEM.facts.map((f) => `<div class="row between" style="border-top:1px solid var(--line);padding:6px 0;gap:8px"><span class="small">${esc(f.fact)} <span class="muted">· ${new Date(f.created_at).toLocaleDateString('ar', { numberingSystem: 'latn' })}</span></span><button type="button" class="linkbtn" data-act="teamForget" data-id="${f.id}">حذف</button></div>`).join('') + '<button type="button" class="btn sm ghost" data-act="teamForget" data-id="all" style="margin-top:8px">امسح كل ما يتذكره</button>' : '<p class="small muted">لا شيء بعد.</p>'}
+    ${MEM.followups.filter((x) => !x.sent_at).length ? `<p class="small" style="margin-top:8px">متابعات قادمة: ${MEM.followups.filter((x) => !x.sent_at).map((x) => `«${esc(x.note)}» ${new Date(x.due_at).toLocaleDateString('ar', { numberingSystem: 'latn' })}`).join('، ')}</p>` : ''}</details>` : ''}
   ${learn}
   <p class="small muted">إجابات الذكاء الاصطناعي إرشادية ولا تغني عن معاينة الطبيب البيطري أو المهندس الزراعي. اقرأ نشرة الدواء أو المبيد والتزم بها، وفي الحالات الطارئة أو عند الاشتباه بمرض معدٍ اتصل بالطبيب البيطري الرسمي في منطقتك فورًا.</p>
   ${S.me?.role === 'admin' || isOps() ? `<details class="card" open><summary><b>إدارة الفريق</b></summary>
@@ -3140,6 +3145,7 @@ async function route() {
   else if (h === '/fees') view = V.fees();
   else if (h === '/book') view = V.book();
   else if (h === '/team' || h === '/experts') view = V.team();
+  else if ((x = m(/^\/team\/(sec|vet|agri|dallal)$/))) { view = V.team(); setTimeout(() => $('#bzc') && chatOpen(true, x[1]), 400); }
   else if (h === '/pharmacy') view = V.pharmacy();
   else if (h === '/calendar') view = V.calendar();
   else if (h === '/live') view = V.live();
@@ -3557,6 +3563,7 @@ const ACTS = {
   teamOpen: (k) => { if (!$('#bzc')) return toast('الفريق غير متاح الآن.', true); chatOpen(true, k); },
   teamSuggest: () => run(async () => { const r = await api('POST', '/api/team/lessons/suggest'); toast(`اقتُرح ${r.added} درسًا. راجعها وفعّل ما يعجبك.`); }),
   teamLessonToggle: (v) => { const [id, on] = String(v).split(':'); run(() => api('POST', `/api/team/lessons/${id}/toggle`, { on: on === '1' }), on === '1' ? 'فُعّل الدرس.' : 'أُوقف الدرس.'); },
+  teamForget: (id) => { if (id !== 'all' || confirm('مسح كل ما يتذكره الفريق عنك؟')) run(() => api('POST', `/api/team/memory/${id}/delete`), 'تم.'); },
   teamLessonDel: (id) => { if (confirm('حذف هذا الدرس؟')) run(() => api('POST', `/api/team/lessons/${id}/delete`), 'حُذف.'); },
   teamToggle: (on) => run(() => api('POST', '/api/team/toggle', { on: on === '1' }), 'تم.'),
   teamPhotoReset: (k) => run(() => api('POST', `/api/team/photo/${k}`, { reset: true }), 'رجعت الصورة الأصلية.'),
@@ -3663,7 +3670,7 @@ async function speak(text, member = CHAT.member || 'dallal') {
 // ───── المكالمة الصوتية: صورة الشخص كاملة في الصفحة وحده، وتتبدّل حين يُستدعى زميله ─────
 const STAGE = { on: false };
 function talking(on) { $('#bzc')?.classList.toggle('speaking', on); $('#bzstage')?.classList.toggle('speaking', on); if (!on && STAGE.on && !VOICE.listening && !CHAT.busy) stageState('idle'); else if (on) stageState('speak'); }
-const STAGE_TXT = { idle: 'اضغط الميكروفون واحكي', listen: 'عم يسمعك…', think: 'عم يفكّر…', speak: 'عم يحكي…', hold: 'على الخط… لحظات ويرد عليك 🎵' };
+const STAGE_TXT = { idle: 'اضغط الميكروفون واحكي', listen: 'عم يسمعك… احكي، وسكوتك يرسل', think: 'عم يفكّر…', speak: 'عم يحكي… اضغط الميكروفون لتقاطعه', hold: 'على الخط… لحظات ويرد عليك 🎵' };
 // موسيقى انتظار هادئة تُولَّد في المتصفح (لحن بسيط من تأليفنا، بلا ملفات ولا حقوق)
 const HOLD = {
   start() {
@@ -3703,7 +3710,7 @@ function stageState(st) { const g = $('#bzstage'); if (!g) return; g.dataset.sta
 function stageCaption(t, mine) { const c = $('#bzs-cap'); if (!c) return; c.innerHTML = t ? `${mine ? '<span class="small">أنت: </span>' : ''}${esc(spoken(t))}` : ''; c.classList.toggle('mine', !!mine); }
 function stageWho(k, enter) {
   const g = $('#bzstage'); if (!g) return;
-  g.dataset.member = k;
+  g.dataset.member = k; const cm = $('#bzs-cam'); if (cm) cm.hidden = !['vet', 'agri'].includes(k);
   $('#bzs-who').innerHTML = `<img class="bzs-pic${enter ? ' enter' : ''}" src="${avatarOf(k)}" alt="${esc(memberName(k))}"><b>${esc(memberName(k))}</b><small>${esc(memberRole(k))}</small>`;
 }
 function stageOpen() {
@@ -3711,10 +3718,15 @@ function stageOpen() {
   if (!$('#bzstage')) document.body.insertAdjacentHTML('beforeend', `<div id="bzstage" class="bzstage" role="dialog" aria-label="مكالمة صوتية مع فريق البيزار" data-state="idle">
     <button type="button" class="bzs-x" data-stage="close" aria-label="رجوع للمحادثة">✕</button>
     <div class="bzs-who" id="bzs-who"></div><p class="bzs-st" id="bzs-st"></p><div class="bzs-cap" id="bzs-cap" aria-live="polite"></div>
-    <div class="bzs-ctl">${SR || canRec() ? `<button type="button" class="bzs-mic" data-stage="mic" aria-label="احكي">${IC_MIC}</button>` : '<p class="small">متصفحك لا يدعم الكلام، اكتب من المحادثة.</p>'}<button type="button" class="bzs-txt" data-stage="close">اكتب بدل الكلام</button></div></div>`);
+    <div class="bzs-ctl">${SR || canRec() ? `<button type="button" class="bzs-mic" data-stage="mic" aria-label="احكي">${IC_MIC}</button>` : '<p class="small">متصفحك لا يدعم الكلام، اكتب من المحادثة.</p>'}<label class="bzs-cam" id="bzs-cam" title="صوّر الحيوان أو النبات" aria-label="صوّر">📷<input type="file" accept="image/*" capture="environment" hidden></label><button type="button" class="bzs-txt" data-stage="close">اكتب بدل الكلام</button></div></div>`);
   STAGE.on = true; $('#bzstage').hidden = false; document.body.classList.add('bzs-open');
   stageWho(CHAT.member, true); stageCaption(''); stageState('idle');
-  $('#bzstage').onclick = (e) => { const b = e.target.closest('[data-stage]'); if (!b) return; if (b.dataset.stage === 'close') stageClose(); else if (b.dataset.stage === 'mic') listen(); };
+  $('#bzstage').onclick = (e) => {
+    if (e.target.closest('.bzs-who') && $('#bzstage').classList.contains('speaking')) { hush(); listen(); return; } // مقاطعة: لمسة على الصورة
+    const b = e.target.closest('[data-stage]'); if (!b) return; if (b.dataset.stage === 'close') stageClose(); else if (b.dataset.stage === 'mic') listen();
+  };
+  const cam = $('#bzs-cam input');
+  cam.onchange = () => { const f = cam.files[0]; cam.value = ''; if (!f) return; if (!S.me) return toast('سجّل الدخول لترسل صورة.', true); hush(); REC.stop(); stageCaption('📷 أرسلت صورة', true); chatSend('', true, f); };
 }
 function stageClose() { STAGE.on = false; VOICE.rec?.abort?.(); REC.stop(); hush(); HOLD.stop(); const g = $('#bzstage'); if (g) g.hidden = true; document.body.classList.remove('bzs-open'); chatRender(); }
 // التسجيل وإرسال الصوت للخادم: يفهم الشامي ويعمل على الآيفون؛ يتوقف وحده بعد ثانية ونصف من السكوت
@@ -3803,10 +3815,25 @@ function chatRender() {
   const who = (m) => CHAT.mode === 'team' ? `<span class="bzm-who"><img src="${avatarOf(m.member || 'dallal')}" alt="" width="22" height="22">${esc(memberName(m.member || 'dallal'))}</span>` : '';
   log.innerHTML = (CHAT.msgs.length ? '' : `<div class="bzm assistant">${who({ member: k })}${esc(CHAT.mode === 'team' ? greetOf(k) : 'أهلًا، أنا الدلال، أخدمك في سوق البيزار. اسألني كتابةً أو بصوتك عن الأسعار، أو العروض، أو طريقة البيع والشراء، أو حالة طلبك.')}</div>`)
     + CHAT.msgs.map((m, i) => m.role === 'sys' ? `<div class="bzm-sys" role="status">↪ ${esc(m.text)}</div>` : m.role === 'user' ? `<div class="bzm user">${m.img ? '<span class="small">📷 صورة</span><br>' : ''}${esc(m.text).replace(/\n/g, '<br>')}</div>`
-      : `<div class="bzm assistant">${who(m)}${chatHtml(m.text)}${TTS || CHAT.natural ? `<button type="button" class="bzc-play" data-chat="play" data-i="${i}" aria-label="استمع للرد">${IC_SPK}</button>` : ''}${m.id ? `<span class="bzc-rate"><button type="button" data-chat="rate" data-id="${m.id}" data-s="1" class="${m.r === 1 ? 'on' : ''}" aria-label="مفيد">👍</button><button type="button" data-chat="rate" data-id="${m.id}" data-s="-1" class="${m.r === -1 ? 'on' : ''}" aria-label="غير مفيد">👎</button></span>` : ''}</div>`).join('')
+      : `<div class="bzm assistant">${who(m)}${chatHtml(m.text)}${TTS || CHAT.natural ? `<button type="button" class="bzc-play" data-chat="play" data-i="${i}" aria-label="استمع للرد">${IC_SPK}</button>` : ''}${(m.offers || []).map((o, j) => offerCard(o, i, j)).join('')}${m.id ? `<span class="bzc-rate"><button type="button" data-chat="rate" data-id="${m.id}" data-s="1" class="${m.r === 1 ? 'on' : ''}" aria-label="مفيد">👍</button><button type="button" data-chat="rate" data-id="${m.id}" data-s="-1" class="${m.r === -1 ? 'on' : ''}" aria-label="غير مفيد">👎</button></span>` : ''}</div>`).join('')
     + (CHAT.busy ? `<div class="bzm assistant typing" aria-label="يكتب">${who({ member: k })}<i></i><i></i><i></i></div>` : '');
   $('#bzc-sug').hidden = CHAT.msgs.length > 0 && !CHAT.switched;
   log.scrollTop = log.scrollHeight;
+}
+// زر طلب جاهز لما وصفه الطبيب أو المهندس: من صيدلية البيزار أو من مركز الأعلاف
+const offerCard = (o, i, j) => `<div class="bzc-offer"><div><b>${esc(o.name)}</b>${o.pack ? ` <span class="small">${esc(o.pack)}</span>` : ''}${o.unit ? ` <span class="small">(${esc(o.unit)})</span>` : ''}<br><span class="small">${esc(o.store)} · ${esc(o.price)}${o.rx ? ' · بوصفة' : ''}</span></div>
+  <div class="row" style="gap:6px"><input type="number" min="1" max="1000" value="${o.qty || 1}" aria-label="الكمية" id="bzq-${i}-${j}" style="width:62px;padding:6px"><button type="button" class="btn sm" data-chat="order" data-i="${i}" data-j="${j}">${o.kind === 'feed' ? 'احجزه' : 'اطلبه'}</button></div></div>`;
+async function chatOrder(i, j) {
+  const o = CHAT.msgs[i]?.offers?.[j]; if (!o) return;
+  if (!S.me) { toast('سجّل الدخول لتطلب.', true); return; }
+  const qty = Math.max(1, Math.round(+$(`#bzq-${i}-${j}`)?.value || o.qty || 1));
+  try {
+    if (o.kind === 'pharmacy') await api('POST', '/api/pharmacy/orders', { store_id: o.store_id, items: [{ product_id: o.id, qty }], delivery: false });
+    else await api('POST', `/api/feed/stock/${o.id}/reserve`, { bags: qty, idem: uuid(), pay: 'cash' });
+    CHAT.msgs.push({ role: 'sys', text: o.kind === 'pharmacy' ? `أُنشئ طلب ${o.name} × ${qty} من ${o.store}. أكمل الدفع من صفحة الصيدليات.` : `حُجز ${o.name} × ${qty} في ${o.store}.` });
+    chatSave(); chatRender();
+    toast(o.kind === 'pharmacy' ? 'تم الطلب. ادفعه من «الصيدليات».' : 'تم الحجز.');
+  } catch (e) { toast(e.message, true); }
 }
 function chatSave() { store.set('bz-msgs', JSON.stringify(CHAT.msgs.slice(-40))); store.set('bz-member', CHAT.member || 'sec'); }
 // يبدّل العضو الظاهر: يدخل بصورته واسمه ويرحّب
@@ -3822,22 +3849,22 @@ function setMember(k, greet = true) {
 function shrinkImage(file) {
   return new Promise((res, rej) => { const im = new Image(), u = URL.createObjectURL(file); im.onload = () => { const r = Math.min(1, 1280 / Math.max(im.width, im.height)), c = document.createElement('canvas'); c.width = Math.round(im.width * r); c.height = Math.round(im.height * r); c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); URL.revokeObjectURL(u); res(c.toDataURL('image/jpeg', 0.82).split(',')[1]); }; im.onerror = rej; im.src = u; });
 }
-async function chatSend(text, byVoice) {
-  text = (text || '').trim(); const file = $('#bzc-file')?.files?.[0];
+async function chatSend(text, byVoice, fileArg) {
+  text = (text || '').trim(); const file = fileArg || $('#bzc-file')?.files?.[0];
   if ((!text && !file) || CHAT.busy) return;
   CHAT.switched = false;
   CHAT.msgs.push({ role: 'user', text: text || 'شو شايف بهالصورة؟', img: !!file }); CHAT.busy = true; chatRender(); if (STAGE.on) { byVoice = true; stageState('think'); }
   try {
     if (CHAT.mode === 'team') {
-      const image = file ? { media_type: 'image/jpeg', data: await shrinkImage(file) } : undefined; if (file) $('#bzc-file').value = '', $('#bzc-img').classList.remove('on');
+      const image = file ? { media_type: 'image/jpeg', data: await shrinkImage(file) } : undefined; if (file && !fileArg) $('#bzc-file').value = '', $('#bzc-img').classList.remove('on');
       const r = await api('POST', `/api/team/${CHAT.member}/ask`, { conv: teamConv(), text, image, defer: true });
       const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
-      const voiced = VOICE.on || byVoice;
+      const voiced = VOICE.on || byVoice; let lastSpeech = null;
       const say = async (x, waitVoice) => {
         if (x.member !== CHAT.member) setMember(x.member, false);
-        CHAT.msgs.push({ role: 'assistant', member: x.member, text: x.text, id: x.id }); chatRender();
+        CHAT.msgs.push({ role: 'assistant', member: x.member, text: x.text, id: x.id, offers: x.offers?.length ? x.offers : undefined }); chatRender();
         if (STAGE.on) stageCaption(x.text);
-        if (voiced) { const p = speak(x.text, x.member); if (waitVoice) await p; }
+        if (voiced) { const p = speak(x.text, x.member); lastSpeech = p; if (waitVoice) await p; }
       };
       // طلب رد الزميل يبدأ فورًا بالتوازي مع كلام السكرتيرة، كي لا يطول الانتظار
       const pk = r.pending ? api('POST', '/api/team/pickup', { conv: teamConv() }) : null;
@@ -3856,6 +3883,8 @@ async function chatSend(text, byVoice) {
         CHAT.busy = false;
         for (const [i, x] of p.replies.entries()) await say(x, i < p.replies.length - 1);
       }
+      // في المكالمة: بعد ما يخلص الرد يرجع الميكروفون يسمع وحده، مثل مكالمة هاتف
+      if (STAGE.on && voiced) (lastSpeech || Promise.resolve()).then(() => setTimeout(() => { if (STAGE.on && !REC.on && !VOICE.listening && !CHAT.busy) listen(); }, 350));
     } else { const r = await api('POST', '/api/assistant', { conv: chatConv(), text }); CHAT.msgs.push({ role: 'assistant', text: r.reply }); if (VOICE.on || byVoice) speak(r.reply, 'dallal'); }
   } catch (e) { CHAT.msgs.push({ role: 'assistant', member: CHAT.member, text: e.code === 'FORBIDDEN' ? 'بدأت محادثة جديدة، أعد سؤالك.' : e.message }); if (e.code === 'FORBIDDEN') chatReset(true); }
   CHAT.busy = false; chatSave(); chatRender(); if (STAGE.on && !VOICE.audio && !TTS?.speaking) stageState('idle');
@@ -3902,6 +3931,7 @@ async function chatInit() {
     else if (b.dataset.chat === 'new') chatReset();
     else if (b.dataset.chat === 'member') setMember(b.dataset.m);
     else if (b.dataset.chat === 'ask') chatSend(b.textContent);
+    else if (b.dataset.chat === 'order') chatOrder(+b.dataset.i, +b.dataset.j);
     else if (b.dataset.chat === 'mic') { if (CHAT.mode === 'team') stageOpen(); listen(); }
     else if (b.dataset.chat === 'voice') setVoice(!VOICE.on);
     else if (b.dataset.chat === 'play') { const m = CHAT.msgs[+b.dataset.i]; speak(m?.text || '', m?.member || 'dallal'); }

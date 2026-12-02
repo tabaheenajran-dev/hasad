@@ -89,15 +89,21 @@ const PROMPTS = {
 
 const CALL = (M, me) => ({ name: 'call_colleague', description: `حوّل المستخدم إلى زميل في الفريق: ${Object.keys(M).filter((k) => k !== me).map((k) => `${k} = ${who(M, k)}`).join('، ')}.`,
   input_schema: { type: 'object', properties: { to: { type: 'string', enum: Object.keys(M).filter((k) => k !== me) }, note: { type: 'string', description: 'ملخص حالة الزبون لزميلك: ما طلبه وما قاله من تفاصيل (النوع، العدد، الأعراض، المحصول، المنطقة...)' } }, required: ['to', 'note'] } });
+const REMEMBER = { name: 'remember_customer', description: 'احفظ حقيقة مهمة ودائمة قالها الزبون عن نفسه أو عن حلاله أو أرضه لتتذكرها في المحادثات القادمة (مثل: عنده 40 راس عواس بمنبج؛ يزرع 50 دونم قمح بعل؛ حالة اليوم: إسهال دموي بالخواريف عمر شهر وأُعطي كذا). جملة قصيرة مع التاريخ للحالات. لا تحفظ أرقام حسابات أو كلمات سر.',
+  input_schema: { type: 'object', properties: { fact: { type: 'string' } }, required: ['fact'] } };
+const FOLLOWUP = { name: 'schedule_followup', description: 'جدول متابعة: يصل الزبون إشعار منك بعد عدد الأيام لتسأله عن الحالة (مثل: كيف صارت النعجة بعد العلاج؟). استعمله بعد كل علاج أو مشكلة تحتاج متابعة، وأخبر الزبون أنك ستتابع معه.',
+  input_schema: { type: 'object', properties: { days: { type: 'integer', minimum: 1, maximum: 14 }, note: { type: 'string', description: 'سؤال المتابعة كما سيصل للزبون، باللهجة' } }, required: ['days', 'note'] } };
+const OFFER = { name: 'offer_product', description: 'أظهر للزبون زر طلب جاهز لصنف وجدته بأداة البحث (دواء أو مبيد من صيدليات البيزار، أو علف من مراكزه)، مع الكمية المقترحة. استعمله حين توصي بصنف متوفر في البيزار.',
+  input_schema: { type: 'object', properties: { kind: { type: 'string', enum: ['pharmacy', 'feed'] }, id: { type: 'integer', description: 'رقم الصنف من نتيجة البحث' }, qty: { type: 'integer', minimum: 1, maximum: 1000 } }, required: ['kind', 'id'] } };
 const SEARCH_PH = (kind) => ({ name: 'search_pharmacy', description: kind === 'vet' ? 'ابحث في أصناف الصيدليات البيطرية المعتمدة في البيزار (أدوية، لقاحات، مضادات طفيليات، فيتامينات): الاسم والمادة الفعالة والعبوة والسعر والصيدلية ومحافظتها والوصفة.' : 'ابحث في أصناف الصيدليات الزراعية المعتمدة في البيزار (مبيدات، أسمدة، بذور): الاسم والمادة الفعالة والعبوة والسعر والصيدلية ومحافظتها.',
   input_schema: { type: 'object', properties: { query: { type: 'string', description: 'اسم الصنف أو المادة الفعالة أو الغرض' } }, required: ['query'] } });
 const OWN_TOOLS = {
   sec: [],
-  vet: [
+  vet: [OFFER, FOLLOWUP,
     SEARCH_PH('vet'),
     { name: 'search_feed', description: 'الأعلاف والحبوب المتوفرة الآن في مراكز البيزار، بالسعر والمركز.', input_schema: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'] } },
     { name: 'my_herd', description: 'ملخص دفتر قطيع المستخدم في البيزار: الرؤوس بالنوع، وآخر اللقاحات والعلاجات والولادات والنفوق والمواعيد القادمة.', input_schema: { type: 'object', properties: {} } }],
-  agri: [SEARCH_PH('agri'),
+  agri: [OFFER, FOLLOWUP, SEARCH_PH('agri'),
     { name: 'crop_calendar', description: 'مواعيد الأعمال الزراعية في تقويم البيزار لمحافظة المستخدم.', input_schema: { type: 'object', properties: { crop: { type: 'string', description: 'اختياري: wheat, barley, olive, cotton, lentil, chickpea, vegetables, fruit, pasture' } } } }],
   dallal: DALLAL_TOOLS,
 };
@@ -108,14 +114,14 @@ function ownTool(db, member, name, input, ctx) {
   const q = `%${String(input?.query ?? '').trim().slice(0, 60)}%`;
   const gov = user ? one(db, 'SELECT governorate FROM users WHERE id=?', user.id)?.governorate : null;
   if (name === 'search_pharmacy') {
-    const rows = all(db, `SELECT p.name, p.ingredient, p.pack, p.price, p.currency, p.rx, p.withdrawal, s.name store, s.governorate, s.village FROM ph_products p JOIN ph_stores s ON s.id=p.store_id
+    const rows = all(db, `SELECT p.id, p.name, p.ingredient, p.pack, p.price, p.currency, p.rx, p.withdrawal, s.name store, s.governorate, s.village FROM ph_products p JOIN ph_stores s ON s.id=p.store_id
       WHERE s.kind=? AND s.approved=1 AND s.active=1 AND p.active=1 AND (p.stock IS NULL OR p.stock>0) AND (p.name LIKE ? OR p.ingredient LIKE ? OR p.usage LIKE ? OR p.category LIKE ?)
       ORDER BY (s.governorate=?) DESC, p.price LIMIT 8`, member, q, q, q, q, gov ?? '');
     return rows.length ? rows.map(({ currency, ...r }) => ({ ...r, price: d.moneyText(db, r.price, currency), rx: !!r.rx, link: '#/pharmacy' })) : { none: 'لا يتوفر صنف مطابق في صيدليات البيزار الآن.' };
   }
   if (name === 'search_feed') {
-    const rows = all(db, 'SELECT s.product, s.price, s.currency, s.unit, s.bag_kg, s.bags, c.name center FROM feed_stock s JOIN feed_centers c ON c.id=s.center_id WHERE c.active=1 AND s.bags>0 AND s.product LIKE ? ORDER BY s.price LIMIT 8', q);
-    return rows.length ? rows.map((r) => ({ product: r.product, price: `${d.moneyText(db, r.price, r.currency)} ${r.unit === 'ton' ? 'للطن' : `للكيس ${r.bag_kg} كغ`}`, available: r.bags, center: r.center, link: '#/feed' })) : { none: 'لا يتوفر صنف مطابق في مراكز البيزار الآن.' };
+    const rows = all(db, 'SELECT s.id, s.product, s.price, s.currency, s.unit, s.bag_kg, s.bags, c.name center FROM feed_stock s JOIN feed_centers c ON c.id=s.center_id WHERE c.active=1 AND s.bags>0 AND s.product LIKE ? ORDER BY s.price LIMIT 8', q);
+    return rows.length ? rows.map((r) => ({ id: r.id, product: r.product, price: `${d.moneyText(db, r.price, r.currency)} ${r.unit === 'ton' ? 'للطن' : `للكيس ${r.bag_kg} كغ`}`, available: r.bags, center: r.center, link: '#/feed' })) : { none: 'لا يتوفر صنف مطابق في مراكز البيزار الآن.' };
   }
   if (name === 'my_herd') {
     if (!user) return { none: 'المستخدم غير مسجّل الدخول.' };
@@ -145,12 +151,12 @@ function buildMessages(M, rows, me) {
 }
 
 async function speakAs(db, M, member, { user, conv, now, demo, cfg, fetchImpl, rows, img, intro, allowCall }) {
-  const system = `${member === 'dallal' ? dallalPrompt(db, user, demo) : PROMPTS[member](M)}\n${TEAM_RULES(M, member)}\nاليوم ${new Date(now).toISOString().slice(0, 10)}. ${user ? `اسم المستخدم: ${user.name}.` : 'المستخدم زائر غير مسجّل.'}${intro ? `\n${intro}` : ''}`;
-  const tools = [...OWN_TOOLS[member], ...(allowCall ? [CALL(M, member)] : [])];
+  const system = `${member === 'dallal' ? dallalPrompt(db, user, demo) : PROMPTS[member](M)}\n${TEAM_RULES(M, member)}\nاليوم ${new Date(now).toISOString().slice(0, 10)}. ${user ? `اسم المستخدم: ${user.name}.` : 'المستخدم زائر غير مسجّل.'}${intro ? `\n${intro}` : ''}${memoryOf(db, user)}`;
+  const tools = [...OWN_TOOLS[member], ...(user ? [REMEMBER, ...(member === 'dallal' ? [FOLLOWUP] : [])] : []), ...(allowCall ? [CALL(M, member)] : [])].filter((x) => user || !['schedule_followup', 'offer_product'].includes(x.name));
   const messages = buildMessages(M, rows, member);
   if (img) { const last = messages.at(-1); last.content = [img, { type: 'text', text: last.content }]; }
   if (!messages.length || messages.at(-1).role !== 'user') messages.push({ role: 'user', content: 'تابع.' });
-  let reply = '', handoff = null, ticket = null, note = '';
+  let reply = '', handoff = null, ticket = null, note = ''; const offers = [];
   for (let round = 0; round < 5; round++) {
     const res = await callClaude(cfg, { model: cfg.model, max_tokens: ['vet', 'agri'].includes(member) ? 2200 : 1000, system, ...(tools.length ? { tools } : {}), messages }, fetchImpl);
     const blocks = res.content || [];
@@ -161,13 +167,16 @@ async function speakAs(db, M, member, { user, conv, now, demo, cfg, fetchImpl, r
     messages.push({ role: 'user', content: uses.map((u) => {
       let out;
       if (u.name === 'call_colleague') { handoff = M[u.input?.to] && u.input.to !== member ? u.input.to : null; note = String(u.input?.note || '').slice(0, 600); out = handoff ? { ok: true, note: `${M[handoff].name} سيكمل مع الزبون الآن. اكتب له جملة تحويل واحدة لطيفة فقط.` } : { error: 'زميل غير معروف' }; }
+      else if (u.name === 'remember_customer') out = remember(db, user, member, u.input?.fact, now);
+      else if (u.name === 'schedule_followup') out = scheduleFollowup(db, user, member, conv, u.input, now);
+      else if (u.name === 'offer_product') { const o = offerOf(db, u.input); if (o) { offers.push(o); out = { ok: true, shown: o.name }; } else out = { error: 'الصنف غير متوفر' }; }
       else { try { out = ownTool(db, member, u.name, u.input, { user, conv, now }); } catch (e) { out = { error: e.message }; } if (u.name === 'handoff_to_staff' && out?.ticket) ticket = out.ticket; }
       return { type: 'tool_result', tool_use_id: u.id, content: JSON.stringify(out) };
     }) });
     if (handoff && round >= 1) break;
   }
   if (handoff && !reply) reply = `تكرم عينك، خليك على الخط لحظات، رح حوّلك على ${M[handoff].name}.`;
-  return { reply, handoff, ticket, note };
+  return { reply, handoff, ticket, note, offers };
 }
 
 const save = (db, { user, ip, member, conv, role, content, image, now }) =>
@@ -208,7 +217,7 @@ export async function ask(db, { user, ip, member, conv, text, image, now, demo =
   try {
     const a = await speakAs(db, M, member, { user, conv, now, demo, cfg, fetchImpl, rows: hist(), img, allowCall: true });
     ticket = a.ticket;
-    if (a.reply) replies.push({ id: save(db, { user, ip, member, conv, role: 'assistant', content: a.reply, now }), member, name: M[member].name, text: a.reply });
+    if (a.reply) replies.push({ id: save(db, { user, ip, member, conv, role: 'assistant', content: a.reply, now }), member, name: M[member].name, text: a.reply, offers: a.offers });
     if (a.handoff && defer) {
       for (const [k, v] of PENDING) if (v.at < now - 300_000) PENDING.delete(k);
       PENDING.set(conv, { from: member, to: a.handoff, note: a.note, img, at: now, uid: user?.id ?? null, ip: user ? null : ip });
@@ -217,9 +226,9 @@ export async function ask(db, { user, ip, member, conv, text, image, now, demo =
     if (a.handoff) {
       final = a.handoff;
       const b = await speakAs(db, M, final, { user, conv, now, demo, cfg, fetchImpl, rows: hist(), img, intro: introFor(M, member, a.note), allowCall: false });
-      ticket ??= b.ticket;
+      ticket ??= b.ticket; a.offers = b.offers;
       const text = b.reply || `أهلين، معك ${M[final].name}. تفضّل، شو بتحتاج؟`;
-      replies.push({ id: save(db, { user, ip, member: final, conv, role: 'assistant', content: text, now }), member: final, name: M[final].name, text });
+      replies.push({ id: save(db, { user, ip, member: final, conv, role: 'assistant', content: text, now }), member: final, name: M[final].name, text, offers: b.offers });
     }
   } catch (e) {
     console.error('team:', e.status || '', e.message);
@@ -237,13 +246,13 @@ export async function pickup(db, { user, ip, conv, now, demo = true, cfg = teamC
   PENDING.delete(conv);
   const M = members(db), to = p.to;
   const rows = all(db, 'SELECT member, role, content, has_image FROM team_msgs WHERE conv=? ORDER BY id DESC LIMIT 16', conv).reverse();
-  let text, ticket = null;
+  let text, ticket = null, offers = [];
   try {
     const b = await speakAs(db, M, to, { user, conv, now, demo, cfg, fetchImpl, rows, img: p.img, intro: introFor(M, p.from, p.note), allowCall: false });
-    text = b.reply || `أهلين، شكرًا على انتظارك، معك ${M[to].name}. تفضّل، شو بتحتاج؟`; ticket = b.ticket;
+    text = b.reply || `أهلين، شكرًا على انتظارك، معك ${M[to].name}. تفضّل، شو بتحتاج؟`; ticket = b.ticket; offers = b.offers;
   } catch (e) { console.error('team pickup:', e.status || '', e.message); text = `شكرًا على انتظارك، معك ${M[to].name}. صار عندي ضغط هلّق، فيك تعيد سؤالك بعد لحظات؟`; }
   const id = save(db, { user, ip, member: to, conv, role: 'assistant', content: text, now });
-  return { replies: [{ id, member: to, name: M[to].name, text }], member: to, ticket };
+  return { replies: [{ id, member: to, name: M[to].name, text, offers }], member: to, ticket };
 }
 
 export function rate(db, user, ip, id, stars) {
@@ -304,4 +313,61 @@ export async function suggestLessons(db, actor, { now, cfg = teamConfig(), fetch
   }
   d.audit(db, actor, 'team.lesson.suggest', 'team_lessons', null, { n: ids.length }, now);
   return { added: ids.length };
+}
+
+// ── ذاكرة الزبون، والمتابعات، وأزرار الطلب ──
+function remember(db, user, member, fact, now) {
+  if (!user) return { error: 'الزبون غير مسجّل' };
+  const f = txt(fact, 300); if (!f) return { error: 'فارغ' };
+  if (/\b\d{12,}\b|كلمة\s*(السر|المرور)|password/i.test(f)) return { error: 'لا تحفظ بيانات حساسة' };
+  run(db, 'INSERT INTO team_memory (user_id,member,fact,created_at) VALUES (?,?,?,?)', user.id, member, f, now);
+  run(db, 'DELETE FROM team_memory WHERE user_id=? AND id NOT IN (SELECT id FROM team_memory WHERE user_id=? ORDER BY id DESC LIMIT 60)', user.id, user.id);
+  return { ok: true };
+}
+function memoryOf(db, user) {
+  if (!user) return '';
+  const M = members(db);
+  const facts = all(db, 'SELECT member, fact, created_at FROM team_memory WHERE user_id=? ORDER BY id DESC LIMIT 30', user.id).reverse();
+  const fu = all(db, 'SELECT member, note, sent_at FROM team_followups WHERE user_id=? AND sent_at IS NOT NULL AND sent_at>? ORDER BY id DESC LIMIT 3', user.id, Date.now() - 14 * 86400_000);
+  if (!facts.length && !fu.length) return '';
+  return `\nما تعرفه عن هذا الزبون من محادثات سابقة مع الفريق (استعمله بشكل طبيعي دون أن تسرده، ولا تقل «حسب سجلاتي»):\n${facts.map((x) => `- ${new Date(x.created_at).toISOString().slice(0, 10)} (${M[x.member]?.name ?? ''}): ${x.fact}`).join('\n')}${fu.length ? `\nمتابعات أُرسلت له مؤخرًا: ${fu.map((x) => `«${x.note}»`).join('، ')} — إن رجع فاسأله عن النتيجة.` : ''}`;
+}
+function scheduleFollowup(db, user, member, conv, input, now) {
+  if (!user) return { error: 'الزبون غير مسجّل' };
+  const days = Math.min(14, Math.max(1, Math.round(+input?.days || 2))), note = txt(input?.note, 240);
+  if (!note) return { error: 'اكتب سؤال المتابعة' };
+  need(one(db, 'SELECT COUNT(*) n FROM team_followups WHERE user_id=? AND sent_at IS NULL', user.id).n < 10, 'RATE_LIMIT', 'متابعات كثيرة معلّقة');
+  run(db, 'INSERT INTO team_followups (user_id,member,conv,note,due_at,created_at) VALUES (?,?,?,?,?,?)', user.id, member, conv, note, now + days * 86400_000, now);
+  return { ok: true, in_days: days };
+}
+export function runFollowups(db, now) {
+  const M = members(db);
+  for (const f of all(db, 'SELECT * FROM team_followups WHERE sent_at IS NULL AND due_at<=? LIMIT 100', now)) {
+    run(db, 'UPDATE team_followups SET sent_at=? WHERE id=?', now, f.id);
+    d.notify(db, f.user_id, `${M[f.member]?.name ?? 'فريق البيزار'}: متابعة`, f.note, `#/team?with=${f.member}`, now);
+  }
+}
+function offerOf(db, input) {
+  const id = +input?.id, qty = Math.min(1000, Math.max(1, Math.round(+input?.qty || 1)));
+  if (input?.kind === 'pharmacy') {
+    const p = one(db, 'SELECT p.*, s.name store, s.id sid FROM ph_products p JOIN ph_stores s ON s.id=p.store_id WHERE p.id=? AND p.active=1 AND s.approved=1 AND s.active=1', id);
+    return p && { kind: 'pharmacy', id: p.id, store_id: p.sid, name: p.name, pack: p.pack, store: p.store, price: d.moneyText(db, p.price, p.currency), qty, rx: !!p.rx };
+  }
+  if (input?.kind === 'feed') {
+    const f = one(db, 'SELECT s.*, c.name center FROM feed_stock s JOIN feed_centers c ON c.id=s.center_id WHERE s.id=? AND c.active=1 AND s.bags>0', id);
+    return f && { kind: 'feed', id: f.id, name: f.product, store: f.center, price: d.moneyText(db, f.price, f.currency), qty: Math.min(qty, f.bags), unit: f.unit === 'ton' ? 'طن' : `كيس ${f.bag_kg} كغ` };
+  }
+  return null;
+}
+// ما يتذكره الفريق عن الزبون: يراه ويحذفه بنفسه
+export function myMemory(db, user) {
+  d.requireUser(user);
+  return { facts: all(db, 'SELECT id, member, fact, created_at FROM team_memory WHERE user_id=? ORDER BY id DESC', user.id),
+    followups: all(db, 'SELECT id, member, note, due_at, sent_at FROM team_followups WHERE user_id=? ORDER BY id DESC LIMIT 20', user.id) };
+}
+export function forget(db, user, id) {
+  d.requireUser(user);
+  if (id === 'all') { run(db, 'DELETE FROM team_memory WHERE user_id=?', user.id); run(db, 'DELETE FROM team_followups WHERE user_id=? AND sent_at IS NULL', user.id); }
+  else run(db, 'DELETE FROM team_memory WHERE id=? AND user_id=?', +id, user.id);
+  return { ok: true };
 }
