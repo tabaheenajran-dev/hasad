@@ -53,3 +53,26 @@ test('صنف الوصفة: لا دفع قبل رفع الوصفة وموافقة
   PH.deleteStore(s.db, s.admin, st.id, T0);
   assert.equal(PH.listStores(s.db, s.farmer, {}).length, 0);
 });
+test('متجر زراعي كامل: آفة ومحصول وخصم وباقة، بحث بالآفة، واتساب وإرجاع، وتقييم بعد الاستلام مرة واحدة', () => {
+  const s = setup(); s.db.prepare("UPDATE users SET governorate='حلب' WHERE id=14").run();
+  code(() => PH.saveStore(s.db, s.aph, null, { kind: 'agri', name: 'صيدلية الحقل', license_no: 'AG-1', governorate: 'حلب', whatsapp: 'abc' }, T0), 'INVALID');
+  const st = PH.saveStore(s.db, s.aph, null, { kind: 'agri', name: 'صيدلية الحقل', license_no: 'AG-1', governorate: 'حلب', whatsapp: '+963 944 000 000', return_days: 7 }, T0);
+  assert.equal(st.return_days, 7); PH.approveStore(s.db, s.ops, st.id, true, T0);
+  code(() => PH.saveProduct(s.db, s.aph, null, { store_id: st.id, category: 'acaricide', name: 'x', price: 10_00, old_price: 9_00, currency: 'USD' }, T0), 'INVALID'); // قبل الخصم أعلى
+  const ab = PH.saveProduct(s.db, s.aph, null, { store_id: st.id, category: 'acaricide', name: 'أبامكس', ingredient: 'Abamectin 1.8%', targets: 'العنكبوت الأحمر، صانعات الأنفاق', crops: 'خيار، بندورة', price: 9_00, old_price: 12_00, currency: 'USD' }, T0);
+  PH.saveProduct(s.db, s.aph, null, { store_id: st.id, category: 'bundle', name: 'باقة البيت البلاستيكي', usage: 'مبيد عنكبوت + مصائد صفراء + سماد ورقي', price: 30_00, currency: 'USD' }, T0);
+  assert.deepEqual(PH.searchProducts(s.db, { kind: 'agri', q: 'العنكبوت' }).map((p) => p.name), ['أبامكس']);
+  assert.equal(PH.searchProducts(s.db, { kind: 'agri', q: 'خيار' })[0].category_label, 'مبيدات العنكبوت الأحمر (أكاروس)');
+  assert.equal(PH.searchProducts(s.db, { kind: 'vet', q: 'العنكبوت' }).length, 0);
+  const o = PH.placeOrder(s.db, s.farmer, { store_id: st.id, items: [{ product_id: ab.id, qty: 2 }] }, T0);
+  code(() => PH.reviewOrder(s.db, s.farmer, o.id, { stars: 5 }, T0), 'BAD_STATE');
+  PH.payOrder(s.db, s.farmer, o.id, T0); PH.markReady(s.db, s.aph, o.id, T0); PH.confirmReceived(s.db, s.farmer, o.id, T0);
+  code(() => PH.reviewOrder(s.db, s.aph, o.id, { stars: 5 }, T0), 'FORBIDDEN');
+  code(() => PH.reviewOrder(s.db, s.farmer, o.id, { stars: 6 }, T0), 'INVALID');
+  assert.equal(PH.reviewOrder(s.db, s.farmer, o.id, { stars: 4, comment: 'وصل بسرعة' }, T0).review.stars, 4);
+  code(() => PH.reviewOrder(s.db, s.farmer, o.id, { stars: 5 }, T0), 'DUPLICATE');
+  const r = PH.listStores(s.db, s.farmer, { kind: 'agri' })[0].rating;
+  assert.equal(r.avg, 4); assert.equal(r.recent[0].name, 'مربّي');
+  PH.hideReview(s.db, s.ops, s.db.prepare('SELECT id FROM ph_reviews').get().id, T0);
+  assert.equal(PH.listStores(s.db, s.farmer, { kind: 'agri' })[0].rating.count, 0);
+});

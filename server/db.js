@@ -590,6 +590,13 @@ CREATE TABLE IF NOT EXISTS order_files (
       review_note TEXT, opportunity_id INTEGER, created_at INTEGER NOT NULL, reviewed_at INTEGER);
     CREATE TABLE IF NOT EXISTS salam_settle (id INTEGER PRIMARY KEY, opportunity_id INTEGER NOT NULL REFERENCES opportunities(id), label TEXT NOT NULL, amount INTEGER NOT NULL CHECK (amount > 0), idem_key TEXT NOT NULL, created_at INTEGER NOT NULL, UNIQUE (opportunity_id, idem_key));`);
   db.exec(SCHEMA2); // الأقسام الجديدة
+  // الصيدليات كمتجر متكامل (على طريقة متاجر المبيدات والأسمدة): الآفة والمحصول للصنف، السعر قبل الخصم، واتساب الصيدلية، مدة الإرجاع، وتقييم الزبائن
+  { const pc = db.prepare('PRAGMA table_info(ph_products)').all().map((c) => c.name);
+    for (const [c, t] of [['targets', 'TEXT'], ['crops', 'TEXT'], ['old_price', 'INTEGER']]) if (!pc.includes(c)) db.exec(`ALTER TABLE ph_products ADD COLUMN ${c} ${t}`);
+    const sc = db.prepare('PRAGMA table_info(ph_stores)').all().map((c) => c.name);
+    for (const [c, t] of [['whatsapp', 'TEXT'], ['return_days', 'INTEGER NOT NULL DEFAULT 0']]) if (!sc.includes(c)) db.exec(`ALTER TABLE ph_stores ADD COLUMN ${c} ${t}`);
+    db.exec(`CREATE TABLE IF NOT EXISTS ph_reviews (id INTEGER PRIMARY KEY, order_id INTEGER NOT NULL UNIQUE REFERENCES ph_orders(id), store_id INTEGER NOT NULL REFERENCES ph_stores(id),
+      customer_id INTEGER NOT NULL REFERENCES users(id), stars INTEGER NOT NULL CHECK (stars BETWEEN 1 AND 5), comment TEXT, hidden INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL)`); }
   // «احجز بيعك»: المقيّمون المعتمدون، وطلبات حجز البيع التي يتابعها التشغيل ويعرضها المقيّم
   db.exec(`CREATE TABLE IF NOT EXISTS assessors (id INTEGER PRIMARY KEY, name TEXT NOT NULL, cert_no TEXT NOT NULL UNIQUE, phone TEXT, governorate TEXT NOT NULL, area TEXT,
       kinds TEXT NOT NULL DEFAULT '', user_id INTEGER UNIQUE REFERENCES users(id), active INTEGER NOT NULL DEFAULT 1, note TEXT, created_at INTEGER NOT NULL);

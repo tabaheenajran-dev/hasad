@@ -1,6 +1,7 @@
 // فريق البيزار الذكي: السكرتيرة تستقبل وتحوّل، والطبيب البيطري، والمهندس الزراعي، والدلال، في محادثة واحدة.
 // كل عضو بشخصيته واسمه ولهجته الشامية، ويستطيع أن يستدعي زميله («ابعتلي المهندس» ← «أبشر، هلّق بيكون معك»).
 // المفتاح على الخادم فقط (ANTHROPIC_API_KEY). الإدارة تسمّي الأعضاء وتغيّر صورهم وتوقف الفريق وتشغّله.
+import { pestGuide } from './agriref.js';
 import * as d from './domain.js';
 import { DEFAULT_LEXICON, applyLexicon } from '../public/speechnorm.js';
 import { callClaude as callOnce, TOOLS as DALLAL_TOOLS, runTool as dallalTool, systemPrompt as dallalPrompt } from './assistant.js';
@@ -93,6 +94,7 @@ const PROMPTS = {
 4. الوقاية للموسم القادم.
 وفي أسئلة التسميد والري أعطِ برنامجًا بالأرقام والتواريخ للدونم.
 إن نقص شيء حاسم لا يصحّ الجواب بدونه (المحصول، المرحلة، المنطقة، بعل أم مروي، المساحة)، فاسأل سؤالًا واحدًا قصيرًا فقط وانتظر جوابه، بلا شرح طويل قبله ولا قائمة أسئلة.
+- قبل أن توصي بمبيد راجع pest_guide لتعطي المادة الفعالة ومجموعتها وتبدّل بين المجموعات، ثم ابحث بالمادة الفعالة أو اسم الآفة في صيدليات البيزار (search_pharmacy) وأظهر المتوفر بزر طلب (offer_product). سمِّ المادة الفعالة دائمًا لأن الأسماء التجارية تختلف.
 - قدّم المكافحة الزراعية والحيوية حين تكفي. لا رشّ وقت الريح أو الحر أو قرب النحل وقت الإزهار، ولا خلط مبيدات دون معرفة توافقها، ولا مبيدًا محظورًا.
 - إذا لم تكن متأكدًا من رقم فقل ذلك بصراحة بدل التخمين.
 - أدواتك: البحث في الصيدليات الزراعية المعتمدة في البيزار (لتدلّ على المتوفر وسعره)، وتقويم المزارع لمحافظة المستخدم.`,
@@ -115,6 +117,7 @@ const OWN_TOOLS = {
     { name: 'search_feed', description: 'الأعلاف والحبوب المتوفرة الآن في مراكز البيزار، بالسعر والمركز.', input_schema: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'] } },
     { name: 'my_herd', description: 'ملخص دفتر قطيع المستخدم في البيزار: الرؤوس بالنوع، وآخر اللقاحات والعلاجات والولادات والنفوق والمواعيد القادمة.', input_schema: { type: 'object', properties: {} } }],
   agri: [OFFER, FOLLOWUP, SEARCH_PH('agri'),
+    { name: 'pest_guide', description: 'مرجع المكافحة: لآفة أو مرض أو عشب (أو مادة فعالة) يعطي المواد الفعالة الشائعة ومجموعة طريقة تأثيرها (IRAC/FRAC/HRAC) للتبديل ومنع المقاومة، والمكافحة غير الكيميائية، والتحذيرات. استعمله قبل أن توصي بمبيد، ثم ابحث بالمادة الفعالة في الصيدليات.', input_schema: { type: 'object', properties: { query: { type: 'string', description: 'مثل: من، بياض دقيقي، عنكبوت أحمر، شوفان بري، أبامكتين' } }, required: ['query'] } },
     { name: 'crop_calendar', description: 'مواعيد الأعمال الزراعية في تقويم البيزار لمحافظة المستخدم.', input_schema: { type: 'object', properties: { crop: { type: 'string', description: 'اختياري: wheat, barley, olive, cotton, lentil, chickpea, vegetables, fruit, pasture' } } } }],
   dallal: DALLAL_TOOLS,
 };
@@ -124,10 +127,11 @@ function ownTool(db, member, name, input, ctx) {
   if (member === 'dallal') return dallalTool(db, name, input, ctx);
   const q = `%${String(input?.query ?? '').trim().slice(0, 60)}%`;
   const gov = user ? one(db, 'SELECT governorate FROM users WHERE id=?', user.id)?.governorate : null;
+  if (name === 'pest_guide') return pestGuide(input?.query);
   if (name === 'search_pharmacy') {
-    const rows = all(db, `SELECT p.id, p.name, p.ingredient, p.pack, p.price, p.currency, p.rx, p.withdrawal, s.name store, s.governorate, s.village FROM ph_products p JOIN ph_stores s ON s.id=p.store_id
-      WHERE s.kind=? AND s.approved=1 AND s.active=1 AND p.active=1 AND (p.stock IS NULL OR p.stock>0) AND (p.name LIKE ? OR p.ingredient LIKE ? OR p.usage LIKE ? OR p.category LIKE ?)
-      ORDER BY (s.governorate=?) DESC, p.price LIMIT 8`, member, q, q, q, q, gov ?? '');
+    const rows = all(db, `SELECT p.id, p.name, p.ingredient, p.pack, p.price, p.currency, p.rx, p.withdrawal, p.targets, p.crops, s.name store, s.governorate, s.village FROM ph_products p JOIN ph_stores s ON s.id=p.store_id
+      WHERE s.kind=? AND s.approved=1 AND s.active=1 AND p.active=1 AND (p.stock IS NULL OR p.stock>0) AND (p.name LIKE ? OR p.ingredient LIKE ? OR p.usage LIKE ? OR p.category LIKE ? OR p.targets LIKE ? OR p.crops LIKE ?)
+      ORDER BY (s.governorate=?) DESC, p.price LIMIT 8`, member, q, q, q, q, q, q, gov ?? '');
     return rows.length ? rows.map(({ currency, ...r }) => ({ ...r, price: d.moneyText(db, r.price, currency), rx: !!r.rx, link: '#/pharmacy' })) : { none: 'لا يتوفر صنف مطابق في صيدليات البيزار الآن.' };
   }
   if (name === 'search_feed') {

@@ -216,3 +216,10 @@ test('الاستماع الذاتي: يسمع صوته، يلتقط الكلمة
   assert.ok(TEAM.lexicon(s.db).some((x) => x.word === 'مبكير'));
   assert.equal((await TEAM.selfListen(s.db, { now: Date.now(), cfg: CFG, fetchImpl: coachAI, tts: { enabled: false }, stt })).skipped, true);
 });
+test('مرجع المكافحة: الآفة بأسمائها الشائعة ← المواد الفعالة ومجموعاتها للتبديل، وبالمادة الفعالة أيضًا', async () => {
+  const { pestGuide } = await import('../server/agriref.js');
+  const mite = pestGuide('العنكبوت الأحمر'); assert.equal(mite[0].type, 'أكاروس'); assert.ok(mite[0].actives.some((a) => a.includes('abamectin') && a.includes('مجموعة 6')));
+  assert.deepEqual(pestGuide('بياض').map((x) => x.for), ['بياض دقيقي', 'بياض زغبي']);
+  assert.ok(pestGuide('مبيد للقمح من الشوفان البري').every((x) => x.type === 'أعشاب'));
+  assert.ok(pestGuide('xyz').none);
+});
