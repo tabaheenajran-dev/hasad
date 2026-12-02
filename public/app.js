@@ -1,5 +1,5 @@
 // واجهة البيزار. العرض فقط هنا؛ كل الحسابات الملزمة والوقت والصلاحيات على الخادم.
-import { speechText } from './speechnorm.js';
+import { speechText, applyLexicon } from './speechnorm.js';
 const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -1186,6 +1186,11 @@ V.team = async () => {
     <div class="row" style="gap:8px;margin:8px 0"><button type="button" class="btn sm ghost" data-act="teamSuggest">اقترح دروسًا من التقييمات 👎</button></div>
     ${LS.length ? LS.map((l) => `<div class="row between" style="border-top:1px solid var(--line);padding:6px 0;gap:8px;${l.active ? '' : 'opacity:.6'}"><div class="small"><b>${esc(MN[l.member] || l.member)}:</b> ${esc(l.text)} ${l.origin === 'ai' ? '<span class="chip sm">مقترح</span>' : ''}</div>
       <div class="row" style="gap:6px;flex-shrink:0"><button type="button" class="btn sm ${l.active ? 'ghost' : ''}" data-act="teamLessonToggle" data-id="${l.id}:${l.active ? 0 : 1}">${l.active ? 'إيقاف' : 'تفعيل'}</button><button type="button" class="linkbtn" data-act="teamLessonDel" data-id="${l.id}">حذف</button></div></div>`).join('') : '<p class="small muted">لا دروس بعد.</p>'}
+    <h3 style="margin-top:14px">قاموس النطق الشامي</h3>
+    <p class="small">إذا لفظ الصوت كلمة غلط، اكتبها هنا كما تُكتب، واكتب بجانبها كيف تُلفظ بالحركات (مثل: هلّق ← هَلَّأ، قديش ← أَدِّيش). يُطبَّق فورًا على كل الأصوات.</p>
+    <form data-form="lexSave" class="row" style="gap:8px;flex-wrap:wrap"><input name="word" maxlength="40" required placeholder="الكلمة كما تُكتب" style="flex:1;min-width:120px"><input name="say" maxlength="60" required placeholder="كيف تُلفظ" style="flex:1;min-width:120px">
+      <select name="m" style="width:auto">${ord.map((k) => `<option value="${k}">${esc(R.members[k].name)}</option>`).join('')}</select><button type="button" class="btn sm ghost" data-act="lexTry">جرّب 🔊</button><button class="btn sm">احفظ</button></form>
+    <div style="max-height:260px;overflow-y:auto;margin-top:6px">${(R.lexicon || []).map((w) => `<div class="row between small" style="border-top:1px solid var(--line);padding:4px 0"><span>${esc(w.word)} ← <b>${esc(w.say)}</b></span><span class="row" style="gap:8px"><button type="button" class="linkbtn" data-act="lexPlay" data-id="${esc(w.say)}">🔊</button><button type="button" class="linkbtn" data-act="lexDel" data-id="${w.id}">حذف</button></span></div>`).join('')}</div>
     <h3 style="margin-top:14px">محادثات قيّمها أصحابها</h3>
     ${RT.length ? RT.map((c) => `<details style="border-top:1px solid var(--line);padding:6px 0"><summary class="small">${c.down ? `👎 ${c.down}` : ''} ${c.up ? `👍 ${c.up}` : ''} · ${new Date(c.last).toLocaleString('ar', { numberingSystem: 'latn' })}</summary>
       ${c.msgs.map((m) => `<p class="small" style="margin:4px 0;${m.rating === -1 ? 'background:#fdecea;padding:4px;border-radius:6px' : ''}"><b>${m.role === 'user' ? 'الزبون' : esc(MN[m.member] || '')}:</b> ${esc(m.content)}</p>`).join('')}</details>`).join('') : '<p class="small muted">لا تقييمات بعد.</p>'}
@@ -3335,6 +3340,7 @@ const FORMS = {
   lvSettings: (f) => run(() => api('POST', '/api/live/settings', { mode: f.mode.value, page_id: f.page_id.value, page_url: f.page_url.value, rtmp: f.rtmp.value, api: f.api.value, ...(f.token.value ? { token: f.token.value } : {}), ...(f.key.value ? { key: f.key.value } : {}) }), 'حُفظت إعدادات البث.'),
   chatSend: async (f) => { try { await api('POST', `/api/live/chat/${f.dataset.ch}`, { text: f.text.value }); f.text.value = ''; chatPoll(); } catch (e) { toast(e.message, true); } },
   lotSet: (f) => run(() => api('POST', '/api/live/general/lot', { auction_id: f.lot.value ? +f.lot.value : null }), 'تغيّر العرض المعروض للمزايدة.'),
+  lexSave: (f) => run(() => api('POST', '/api/team/lexicon', { word: f.word.value, say: f.say.value }), 'حُفظ. يُلفظ هكذا من الآن.'),
   teamLesson: (f) => run(() => api('POST', '/api/team/lessons', { member: f.member.value, text: f.text.value }), 'أُضيف الدرس، والفريق يلتزم به من الآن.'),
   teamNames: (f) => run(() => api('POST', '/api/team/names', Object.fromEntries(['sec', 'vet', 'agri', 'dallal'].map((k) => [k, f[k].value]))), 'حُفظت الأسماء. تظهر للناس بعد تحديث الصفحة.'),
   teamPhoto: async (f) => { const file = f.f.files[0]; if (!file) return; run(async () => api('POST', `/api/team/photo/${f.dataset.id}`, { data: await shrinkImage(file) }), 'تغيّرت الصورة.'); },
@@ -3563,6 +3569,9 @@ const ACTS = {
   teamOpen: (k) => { if (!$('#bzc')) return toast('الفريق غير متاح الآن.', true); chatOpen(true, k); },
   teamSuggest: () => run(async () => { const r = await api('POST', '/api/team/lessons/suggest'); toast(`اقتُرح ${r.added} درسًا. راجعها وفعّل ما يعجبك.`); }),
   teamLessonToggle: (v) => { const [id, on] = String(v).split(':'); run(() => api('POST', `/api/team/lessons/${id}/toggle`, { on: on === '1' }), on === '1' ? 'فُعّل الدرس.' : 'أُوقف الدرس.'); },
+  lexTry: () => { const f = $('[data-form=lexSave]'); const t = f.say.value || f.word.value; if (!t) return toast('اكتب الكلمة أولًا.', true); playSample(`${t}`, f.m.value); },
+  lexPlay: (t) => playSample(t, 'sec'),
+  lexDel: (id) => run(() => api('POST', `/api/team/lexicon/${id}/delete`), 'حُذف.'),
   teamForget: (id) => { if (id !== 'all' || confirm('مسح كل ما يتذكره الفريق عنك؟')) run(() => api('POST', `/api/team/memory/${id}/delete`), 'تم.'); },
   teamLessonDel: (id) => { if (confirm('حذف هذا الدرس؟')) run(() => api('POST', `/api/team/lessons/${id}/delete`), 'حُذف.'); },
   teamToggle: (on) => run(() => api('POST', '/api/team/toggle', { on: on === '1' }), 'تم.'),
@@ -3635,7 +3644,7 @@ const VOICE = { on: store.get('bz-voice') === '1', ar: null, rec: null, listenin
 function pickVoice() { const vs = TTS?.getVoices() || []; VOICE.ar = vs.find((v) => /^ar[-_]SY/i.test(v.lang)) || vs.find((v) => /^ar[-_](JO|LB|SA|EG)/i.test(v.lang)) || vs.find((v) => /^ar/i.test(v.lang)) || null; }
 if (TTS) { pickVoice(); TTS.addEventListener?.('voiceschanged', pickVoice); }
 // ما يُقرأ: بلا روابط ولا رموز، والعملة بالكلمات
-const spoken = (t) => speechText(t); // «د.» تُقرأ «الدكتور»، والوحدات والرموز تُنطق كلامًا
+const spoken = (t) => speechText(applyLexicon(t, CHAT.lex)); // «د.» تُقرأ «الدكتور»، والوحدات والرموز تُنطق كلامًا
 // الصوت الطبيعي من الخادم إن فُعّل (Azure أو OpenAI أو ElevenLabs)، وإلا صوت المتصفح
 function hush() { TTS?.cancel(); if (VOICE.audio) { VOICE.audio.pause(); URL.revokeObjectURL(VOICE.audio.src); VOICE.audio = null; } talking(false); }
 // صوت أنثوي للسكرتيرة وذكوري للباقين حين يُقرأ بصوت المتصفح
@@ -3823,6 +3832,11 @@ function chatRender() {
 // زر طلب جاهز لما وصفه الطبيب أو المهندس: من صيدلية البيزار أو من مركز الأعلاف
 const offerCard = (o, i, j) => `<div class="bzc-offer"><div><b>${esc(o.name)}</b>${o.pack ? ` <span class="small">${esc(o.pack)}</span>` : ''}${o.unit ? ` <span class="small">(${esc(o.unit)})</span>` : ''}<br><span class="small">${esc(o.store)} · ${esc(o.price)}${o.rx ? ' · بوصفة' : ''}</span></div>
   <div class="row" style="gap:6px"><input type="number" min="1" max="1000" value="${o.qty || 1}" aria-label="الكمية" id="bzq-${i}-${j}" style="width:62px;padding:6px"><button type="button" class="btn sm" data-chat="order" data-i="${i}" data-j="${j}">${o.kind === 'feed' ? 'احجزه' : 'اطلبه'}</button></div></div>`;
+// تجربة نطق كلمة بصوت أحد أعضاء الفريق (بلا قاموس، لنسمع الإملاء كما هو)
+async function playSample(text, member) {
+  try { const r = await fetch('/api/assistant/speak', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text, member, raw: true }) }); if (!r.ok) throw 0; new Audio(URL.createObjectURL(await r.blob())).play(); }
+  catch { toast('تعذّر تشغيل الصوت. تأكد من إعداد الصوت الطبيعي.', true); }
+}
 async function chatOrder(i, j) {
   const o = CHAT.msgs[i]?.offers?.[j]; if (!o) return;
   if (!S.me) { toast('سجّل الدخول لتطلب.', true); return; }
@@ -3899,7 +3913,7 @@ function chatOpen(on, member) {
 async function chatInit() {
   let st = null;
   try { st = await api('GET', '/api/team'); } catch {}
-  if (st?.ready) { CHAT.mode = 'team'; CHAT.on = true; CHAT.team = st.members; CHAT.natural = !!st.voice; CHAT.stt = !!st.stt; }
+  if (st?.ready) { CHAT.mode = 'team'; CHAT.on = true; CHAT.team = st.members; CHAT.natural = !!st.voice; CHAT.stt = !!st.stt; CHAT.lex = st.lexicon || []; }
   else { try { const a = await api('GET', '/api/assistant'); CHAT.on = a.enabled; CHAT.natural = !!a.voice; CHAT.mode = 'old'; } catch { CHAT.on = false; } }
   if (!CHAT.on || $('#bzc-fab')) return;
   CHAT.member = 'sec'; // السكرتيرة أول من يرد كلما فُتح التطبيق

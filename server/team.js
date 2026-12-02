@@ -2,6 +2,7 @@
 // كل عضو بشخصيته واسمه ولهجته الشامية، ويستطيع أن يستدعي زميله («ابعتلي المهندس» ← «أبشر، هلّق بيكون معك»).
 // المفتاح على الخادم فقط (ANTHROPIC_API_KEY). الإدارة تسمّي الأعضاء وتغيّر صورهم وتوقف الفريق وتشغّله.
 import * as d from './domain.js';
+import { DEFAULT_LEXICON } from '../public/speechnorm.js';
 import { callClaude, TOOLS as DALLAL_TOOLS, runTool as dallalTool, systemPrompt as dallalPrompt } from './assistant.js';
 import { one, all, run, fail, need, txt, isManage, setting, setSetting } from './xcommon.js';
 
@@ -371,3 +372,22 @@ export function forget(db, user, id) {
   else run(db, 'DELETE FROM team_memory WHERE id=? AND user_id=?', +id, user.id);
   return { ok: true };
 }
+
+// ── قاموس النطق ──
+export function lexicon(db) {
+  if (!one(db, 'SELECT 1 x FROM settings WHERE key=?', 'lexicon_seeded')) {
+    const ins = db.prepare('INSERT OR IGNORE INTO tts_lexicon (word,say,created_at) VALUES (?,?,?)');
+    for (const e of DEFAULT_LEXICON) ins.run(e.word, e.say, Date.now());
+    run(db, "INSERT OR REPLACE INTO settings (key,value) VALUES ('lexicon_seeded','1')");
+  }
+  return all(db, 'SELECT id, word, say FROM tts_lexicon ORDER BY word');
+}
+export function saveWord(db, actor, b, now) {
+  d.requireRole(actor, 'manage');
+  const word = txt(b.word, 40)?.replace(/[\u064B-\u0652\u0670]/g, ''), say = txt(b.say, 60);
+  need(word && say, 'INVALID', 'اكتب الكلمة وطريقة نطقها');
+  run(db, 'INSERT INTO tts_lexicon (word,say,created_at) VALUES (?,?,?) ON CONFLICT(word) DO UPDATE SET say=excluded.say', word, say, now);
+  d.audit(db, actor, 'tts.lexicon', 'tts_lexicon', null, { word, say }, now);
+  return lexicon(db);
+}
+export function deleteWord(db, actor, id, now) { d.requireRole(actor, 'manage'); run(db, 'DELETE FROM tts_lexicon WHERE id=?', id); d.audit(db, actor, 'tts.lexicon.delete', 'tts_lexicon', id, null, now); return lexicon(db); }

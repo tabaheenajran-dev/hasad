@@ -118,4 +118,7 @@ CREATE INDEX IF NOT EXISTS team_memory_user ON team_memory(user_id, id);
 CREATE TABLE IF NOT EXISTS team_followups (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), member TEXT NOT NULL, conv TEXT NOT NULL, note TEXT NOT NULL,
   due_at INTEGER NOT NULL, sent_at INTEGER, created_at INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS team_followups_due ON team_followups(sent_at, due_at);
+
+-- قاموس النطق لأصوات الفريق: الكلمة كما تُكتب ← كيف تُرسل للصوت كي تُلفظ شاميًا صحيحًا
+CREATE TABLE IF NOT EXISTS tts_lexicon (id INTEGER PRIMARY KEY, word TEXT NOT NULL UNIQUE, say TEXT NOT NULL, created_at INTEGER NOT NULL);
 `;

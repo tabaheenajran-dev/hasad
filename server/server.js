@@ -25,6 +25,7 @@ import * as EX from './extras.js';
 import * as PH from './pharmacy.js';
 import * as TEAM from './team.js';
 import { makeSTT } from './stt.js';
+import { applyLexicon } from '../public/speechnorm.js';
 import * as LP from './livepush.js';
 import { xfileSlot, addXFile, listXFiles, xfileForServe, removeXFile } from './xfiles.js';
 import * as CR from './credit.js';
@@ -490,7 +491,7 @@ export function createApp(db, { clock = () => Date.now(), uploads = process.env.
     ['POST', /^\/api\/calendar\/entries\/(\d+)$/, ({ user, m, b, now }) => EX.saveEntry(db, user, +m[1], b, now)],
     ['POST', /^\/api\/calendar\/entries\/(\d+)\/delete$/, ({ user, m, now }) => EX.deleteEntry(db, user, +m[1], now)],
     // الصيدليات البيطرية والزراعية
-    ['GET', /^\/api\/team$/, ({ user, now }) => ({ members: TEAM.members(db), ready: !!teamCfg.key && TEAM.enabled(db), on: TEAM.enabled(db), voice: tts.enabled ? { provider: tts.provider } : null, stt: stt.enabled,
+    ['GET', /^\/api\/team$/, ({ user, now }) => ({ members: TEAM.members(db), ready: !!teamCfg.key && TEAM.enabled(db), on: TEAM.enabled(db), voice: tts.enabled ? { provider: tts.provider } : null, stt: stt.enabled, lexicon: TEAM.lexicon(db),
       stats: ['admin', 'ops'].includes(user?.role) ? TEAM.stats(db, user, now) : null })],
     ['POST', /^\/api\/team\/toggle$/, ({ user, b, now }) => TEAM.setEnabled(db, user, !!b.on, now)],
     ['POST', /^\/api\/team\/names$/, ({ user, b, now }) => TEAM.setNames(db, user, b, now)],
@@ -507,6 +508,8 @@ export function createApp(db, { clock = () => Date.now(), uploads = process.env.
     ['POST', /^\/api\/team\/(sec|vet|agri|dallal)\/ask$/, ({ req, user, m, b, now }) => TEAM.ask(db, { user, ip: clientIp(req), member: m[1], conv: b.conv, text: b.text, image: b.image, now, demo: DEMO, defer: !!b.defer, cfg: teamCfg, fetchImpl: aiFetch })],
     ['GET', /^\/api\/team\/memory$/, ({ user }) => TEAM.myMemory(db, user)],
     ['POST', /^\/api\/team\/memory\/(all|\d+)\/delete$/, ({ user, m }) => TEAM.forget(db, user, m[1])],
+    ['POST', /^\/api\/team\/lexicon$/, ({ user, b, now }) => TEAM.saveWord(db, user, b, now)],
+    ['POST', /^\/api\/team\/lexicon\/(\d+)\/delete$/, ({ user, m, now }) => TEAM.deleteWord(db, user, +m[1], now)],
     ['GET', /^\/api\/team\/lessons$/, ({ user }) => TEAM.lessons(db, user)],
     ['POST', /^\/api\/team\/lessons$/, ({ user, b, now }) => TEAM.saveLesson(db, user, null, b, now)],
     ['POST', /^\/api\/team\/lessons\/suggest$/, ({ user, now }) => TEAM.suggestLessons(db, user, { now, cfg: teamCfg, fetchImpl: aiFetch })],
@@ -653,7 +656,7 @@ export function createApp(db, { clock = () => Date.now(), uploads = process.env.
         if (!tts.enabled) throw new d.AppError('TTS_OFF', 'الصوت الطبيعي غير مفعّل على الخادم', 404);
         const b = await body(req), who = currentUser(req)?.id ? `u${currentUser(req).id}` : `ip${clientIp(req)}`;
         let audio;
-        try { audio = await tts.speak(b.text, who, now, ['sec', 'vet', 'agri'].includes(b.member) ? b.member : 'dallal'); }
+        try { audio = await tts.speak((b.raw ? String(b.text || "") : applyLexicon(b.text, TEAM.lexicon(db))), who, now, ['sec', 'vet', 'agri'].includes(b.member) ? b.member : 'dallal'); }
         catch (e) { throw new d.AppError(e.code === 'RATE' ? 'RATE' : e.code === 'INVALID' ? 'INVALID' : 'TTS_FAIL', e.code === 'RATE' ? 'طلبات صوت كثيرة. انتظر قليلًا.' : e.code === 'INVALID' ? 'لا نص للقراءة' : 'تعذّر توليد الصوت الآن', e.code === 'RATE' ? 429 : e.code === 'INVALID' ? 400 : 502); }
         res.writeHead(200, { 'Content-Type': 'audio/mpeg', 'Content-Length': audio.length, 'Cache-Control': 'private, max-age=86400', 'X-Content-Type-Options': 'nosniff' });
         return res.end(audio);
