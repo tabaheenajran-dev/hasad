@@ -139,11 +139,11 @@ phone.addEventListener('change', () => { if ((location.hash || '') === '#/admin'
 const NAV = PANEL ? [
   ['التشغيل', [['#/admin', 'الإدارة والتسويات', 'shield'], ['#/ops', 'أكمل الشحنة', 'board'], ['#/supply', 'توريد المنصة', 'truck'], ['#/make', 'التصنيع والتعبئة', 'factory'], ['#/support', 'خدمة العملاء', 'slip']]],
   ['السوق والتمويل', [['#/auctions', 'العروض والاعتماد', 'gavel'], ['#/livestock', 'المواشي', 'sheep'], ['#/opps', 'فرص الحصص', 'shares'], ['#/farm', 'تمويل الموسم', 'leaf'], ['#/credit', 'الشراء بالأجل', 'slip'], ['#/feed', 'مراكز العلف والحبوب', 'feed'], ['#/requests', 'طلبات الشراء', 'slip'], ['#/prices', 'نشرة الأسعار', 'chart']]],
-  ['الأقسام الجديدة', [['#/sacrifice', 'أضحيتك من البيزار', 'sheep'], ['#/book', 'احجز بيعك', 'board'], ['#/warehouse', 'إيصال المستودع', 'feed'], ['#/herd', 'دفتر المربّي', 'slip'], ['#/services', 'المعدات والعمالة', 'truck'], ['#/team', 'فريق البيزار', 'vet'], ['#/vetref', 'المرجع البيطري', 'pharm'], ['#/pharmacy', 'الصيدليات البيطرية والزراعية', 'pharm'], ['#/group', 'الشراء الجماعي والحملات', 'feed'], ['#/live', 'بث مباشر', 'gavel'], ['#/byproducts', 'المنتجات الجانبية', 'board'], ['#/calendar', 'تقويم المزارع', 'leaf']]],
+  ['الأقسام الجديدة', [['#/sacrifice', 'أضحيتك من البيزار', 'sheep'], ['#/book', 'احجز بيعك', 'board'], ['#/warehouse', 'إيصال المستودع', 'feed'], ['#/herd', 'دفتر المربّي', 'slip'], ['#/services', 'المعدات والعمالة', 'truck'], ['#/team', 'فريق البيزار', 'vet'], ['#/pharmacy', 'الصيدليات البيطرية والزراعية', 'pharm'], ['#/group', 'الشراء الجماعي والحملات', 'feed'], ['#/live', 'بث مباشر', 'gavel'], ['#/byproducts', 'المنتجات الجانبية', 'board'], ['#/calendar', 'تقويم المزارع', 'leaf']]],
   ['النماذج', [['#/notary', 'توثيق العقود لدى الكاتب بالعدل', 'slip'], ['#/print/vet', 'نموذج الشهادة البيطرية', 'slip'], ['#/verify', 'التحقق من شهادة أو عقد', 'shield']]],
 ] : [
   ['السوق', [['#/', 'الرئيسية', 'home'], ['#/auctions', 'السوق والمزادات', 'gavel'], ['#/livestock', 'المواشي', 'sheep'], ['#/oil', 'زيت الزيتون', 'oil'], ['#/opps', 'فرص الحصص', 'shares'], ['#/mine', 'حصصي', 'slip'], ['#/record', 'سجل الأداء', 'chart'], ['#/requests', 'طلبات الشراء', 'slip'], ['#/urgent', 'بيع مستعجل', 'truck'], ['#/feed', 'مراكز العلف والحبوب', 'feed'], ['#/feed/mix', 'حاسبة خلطة العلف', 'feed'], ['#/credit', 'الشراء بالأجل', 'slip'], ['#/farm', 'تمويل الموسم', 'leaf'], ['#/prices', 'نشرة الأسعار', 'chart']]],
-  ['خدمات المزارع والمربّي', [['#/sacrifice', 'أضحيتك من البيزار', 'sheep'], ['#/book', 'احجز بيعك', 'board'], ['#/warehouse', 'إيصال المستودع', 'feed'], ['#/herd', 'دفتر المربّي', 'slip'], ['#/services', 'المعدات والعمالة', 'truck'], ['#/team', 'فريق البيزار', 'vet'], ['#/vetref', 'المرجع البيطري', 'pharm'], ['#/pharmacy', 'الصيدليات البيطرية والزراعية', 'pharm'], ['#/group', 'الشراء الجماعي والحملات', 'feed'], ['#/live', 'بث مباشر', 'gavel'], ['#/byproducts', 'المنتجات الجانبية', 'board'], ['#/calendar', 'تقويم المزارع', 'leaf']]],
+  ['خدمات المزارع والمربّي', [['#/sacrifice', 'أضحيتك من البيزار', 'sheep'], ['#/book', 'احجز بيعك', 'board'], ['#/warehouse', 'إيصال المستودع', 'feed'], ['#/herd', 'دفتر المربّي', 'slip'], ['#/services', 'المعدات والعمالة', 'truck'], ['#/team', 'فريق البيزار', 'vet'], ['#/pharmacy', 'الصيدليات البيطرية والزراعية', 'pharm'], ['#/group', 'الشراء الجماعي والحملات', 'feed'], ['#/live', 'بث مباشر', 'gavel'], ['#/byproducts', 'المنتجات الجانبية', 'board'], ['#/calendar', 'تقويم المزارع', 'leaf']]],
   ['قريبًا', [['#/veg', 'سوق الخضار', 'leaf'], ['#/fruits', 'سوق الفواكه والثمار', 'fruit'], ['#/export', 'التصدير', 'ship']]],
   ['عن التطبيق', [['#/scenario', 'كيف يعمل التطبيق', 'route']]],
 ];
@@ -1189,45 +1189,6 @@ V.team = async () => {
       <input name="f" type="file" accept="image/*" required style="margin:6px 0"><button class="btn sm">غيّر الصورة</button>${R.members[k].photo ? ` <button type="button" class="linkbtn" data-act="teamPhotoReset" data-id="${k}">الصورة الأصلية</button>` : ''}</form>`).join('')}</div>` : ''}</details>` : ''}</div>`;
 };
 
-// ───────── المرجع البيطري للبيزار ─────────
-const VR_ST = { reviewed: ['راجعه طبيب ✓', 'ok'], draft: ['مسودة بانتظار المراجعة', 'warn'] };
-V.vetref = async () => {
-  const f = S.vr || (S.vr = { kind: 'disease', species: '', q: '' });
-  const qs = new URLSearchParams({ kind: f.kind, ...(f.species ? { species: f.species } : {}), ...(f.q ? { q: f.q } : {}), ...(f.status ? { status: f.status } : {}) });
-  const R = await api('GET', `/api/vetref?${qs}`);
-  const K = R.kinds[f.kind], sp = (v) => String(v || '').split(',').filter(Boolean).map((x) => `<span class="chip sm">${esc(R.species[x] || x)}</span>`).join(' ');
-  const cnt = (k, st) => R.counts.find((c) => c.kind === k && c.status === st)?.n || 0;
-  const editing = S.vrEdit != null ? (S.vrEdit === 'new' ? { kind: f.kind, species: f.species || '' } : R.items.find((x) => x.id === S.vrEdit)) : null;
-  const card = (x) => `<div class="card"><div class="row between"><div><b>${esc(x.name)}</b>${x.name_en ? ` <span class="small muted" dir="ltr">${esc(x.name_en)}</span>` : ''}</div>
-      ${R.canEdit ? `<span class="badge ${VR_ST[x.status][1]}">${VR_ST[x.status][0]}</span>` : ''}</div>
-    <div style="margin:6px 0">${sp(x.species)}${x.notifiable === '1' ? ' <span class="chip sm warn">يجب الإبلاغ عنه</span>' : ''}${x.zoonotic === '1' ? ' <span class="chip sm warn">ينتقل للإنسان</span>' : ''}${x.rx === '1' ? ' <span class="chip sm">بوصفة</span>' : ''}</div>
-    ${Object.entries(K.fields).filter(([k]) => !['name', 'name_en', 'species', 'zoonotic', 'notifiable', 'rx'].includes(k) && x[k]).map(([k, t]) => `<p class="small" style="margin:4px 0"><b>${esc(t)}:</b> ${esc(x[k])}</p>`).join('')}
-    ${x.source ? `<p class="small muted" style="margin:4px 0">المصدر: ${esc(x.source)}</p>` : ''}
-    ${R.canEdit ? `<div class="row" style="gap:6px;margin-top:6px"><button type="button" class="btn sm ghost" data-act="vrEdit" data-id="${x.id}">تعديل</button>${x.status === 'draft' ? `<button type="button" class="btn sm" data-act="vrApprove" data-id="${x.id}">اعتماد ✓</button>` : ''}${S.me?.role === 'admin' || isOps() ? `<button type="button" class="linkbtn" data-act="vrDel" data-id="${x.id}">حذف</button>` : ''}</div>` : ''}</div>`;
-  const form = (x) => { const KK = R.kinds[x.kind]; return `<form class="card" data-form="vrSave" data-id="${x.id || ''}" data-kind="${x.kind}"><h2 style="margin-top:0">${x.id ? 'تعديل' : 'إضافة'}: ${esc(KK.title)}</h2>
-    <label>${esc(KK.fields.name)}<input name="name" required maxlength="120" value="${esc(x.name || '')}"></label>
-    <div class="small">الأنواع:</div><div class="row" style="flex-wrap:wrap;gap:8px;margin-bottom:8px">${Object.entries(R.species).map(([k, t]) => `<label class="small" style="margin:0"><input type="checkbox" name="sp" value="${k}" ${String(x.species || '').split(',').includes(k) ? 'checked' : ''} style="width:auto"> ${esc(t)}</label>`).join('')}</div>
-    ${Object.entries(KK.fields).filter(([k]) => !['name', 'species'].includes(k)).map(([k, t]) => `<label>${esc(t)}${['signs', 'diff', 'first_aid', 'treatment', 'prevention', 'uses', 'dose', 'cautions'].includes(k) ? `<textarea name="${k}" rows="2" maxlength="2000">${esc(x[k] || '')}</textarea>` : `<input name="${k}" maxlength="300" value="${esc(x[k] || '')}">`}</label>`).join('')}
-    <label>المصدر (نشرة الدواء، مرجع رسمي، جدول تركيب…)<input name="source" maxlength="300" value="${esc(x.source || '')}"></label>
-    <label class="small"><input type="checkbox" name="approve" style="width:auto"> راجعته وأعتمده (يظهر للمربّين ويستعمله الطبيب الذكي بثقة)</label>
-    <p class="small muted">أي تعديل بدون علامة الاعتماد يعيد المدخل مسودة.</p>
-    <div class="row" style="gap:8px"><button class="btn">حفظ</button><button type="button" class="btn ghost" data-act="vrEdit" data-id="">إلغاء</button></div></form>`; };
-  return `<div><h1 class="title">المرجع البيطري</h1><p class="lead">أمراض وأدوية وأعلاف لكل الحيوانات.</p><p class="small muted">للأغنام والماعز والأبقار والإبل والدواجن والخيول والنحل. ${R.canEdit ? 'المسودات لا تظهر للمربّين حتى يعتمدها طبيب.' : 'كل ما هنا راجعه طبيب بيطري.'}</p>
-  <div class="row tabs">${Object.entries(R.kinds).map(([k, v]) => `<button type="button" class="chip ${k === f.kind ? 'on' : ''}" data-act="vrKind" data-id="${k}">${esc(v.title)}${R.canEdit ? ` <span class="small">(${cnt(k, 'reviewed')}✓ / ${cnt(k, 'draft')})</span>` : ''}</button>`).join('')}</div>
-  <form class="row" data-form="vrFilter" style="gap:8px;flex-wrap:wrap;margin:10px 0"><select name="species" style="width:auto"><option value="">كل الحيوانات</option>${Object.entries(R.species).map(([k, t]) => `<option value="${k}" ${k === f.species ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>
-    ${R.canEdit ? `<select name="status" style="width:auto"><option value="">كل الحالات</option><option value="draft" ${f.status === 'draft' ? 'selected' : ''}>المسودات</option><option value="reviewed" ${f.status === 'reviewed' ? 'selected' : ''}>المعتمدة</option></select>` : ''}
-    <input name="q" placeholder="ابحث: اسم مرض، عرَض، دواء، علف" value="${esc(f.q || '')}" style="flex:1;min-width:180px"><button class="btn">بحث</button>
-    ${R.canEdit ? '<button type="button" class="btn ghost" data-act="vrEdit" data-id="new">+ إضافة</button>' : ''}</form>
-  ${editing ? form(editing) : ''}
-  ${R.items.length ? R.items.map(card).join('') : `<div class="card empty">${R.canEdit ? 'لا مدخلات مطابقة.' : 'لا توجد مدخلات معتمدة هنا بعد.'}</div>`}
-  ${R.canEdit ? `<details class="card"><summary><b>استيراد من Excel (CSV)</b></summary><p class="small">احفظ الجدول من Excel بصيغة CSV UTF-8 والصق محتواه هنا. السطر الأول أسماء الأعمدة:
-    <code dir="ltr">kind,name,species,name_en,…,source</code>. kind = drug أو disease أو feed، و species مثل <code dir="ltr">sheep,goat</code>.
-    أعمدة الأدوية: <code dir="ltr">${Object.keys(R.kinds.drug.fields).join(',')}</code><br>الأمراض: <code dir="ltr">${Object.keys(R.kinds.disease.fields).join(',')}</code><br>الأعلاف: <code dir="ltr">${Object.keys(R.kinds.feed.fields).join(',')}</code>. كل ما يُستورد يدخل مسودة.</p>
-    <form data-form="vrImport"><textarea name="csv" rows="6" dir="ltr" required></textarea><button class="btn" style="margin-top:6px">استيراد</button></form></details>` : ''}
-  ${S.me?.role === 'admin' ? `<details class="card"><summary><b>المراجعون البيطريون</b></summary><p class="small">أرقام حسابات الأطباء البيطريين المرخّصين الذين يحق لهم التعديل والاعتماد (مفصولة بفواصل). الحاليون: ${R.reviewers?.length ? R.reviewers.map((r) => `${esc(r.name)} (#${r.id})`).join('، ') : 'لا أحد'}.</p>
-    <form data-form="vrReviewers" class="row" style="gap:8px"><input name="ids" dir="ltr" value="${esc((R.reviewers || []).map((r) => r.id).join(','))}" placeholder="مثال: 45,67"><button class="btn">حفظ</button></form></details>` : ''}
-  <p class="small muted">المرجع للإرشاد. الجرعة النهائية حسب وزن الحيوان ونشرة الدواء المسجّل، وفي الحالات الطارئة راجع طبيبًا بيطريًا فورًا.</p></div>`;
-};
 
 // ───────── «احجز بيعك» ─────────
 const STG_TONE = { new: 'warn', contacted: 'info', assessing: 'info', assessed: 'info', listed: 'ok', sold: 'ok', unsold: '', cancelled: 'bad' };
@@ -3162,7 +3123,6 @@ async function route() {
   else if (h === '/prices') view = V.prices();
   else if (h === '/fees') view = V.fees();
   else if (h === '/book') view = V.book();
-  else if (h === '/vetref') view = V.vetref();
   else if (h === '/team' || h === '/experts') view = V.team();
   else if (h === '/pharmacy') view = V.pharmacy();
   else if (h === '/calendar') view = V.calendar();
@@ -3355,12 +3315,6 @@ const FORMS = {
   lotSet: (f) => run(() => api('POST', '/api/live/general/lot', { auction_id: f.lot.value ? +f.lot.value : null }), 'تغيّر العرض المعروض للمزايدة.'),
   teamNames: (f) => run(() => api('POST', '/api/team/names', Object.fromEntries(['sec', 'vet', 'agri', 'dallal'].map((k) => [k, f[k].value]))), 'حُفظت الأسماء. تظهر للناس بعد تحديث الصفحة.'),
   teamPhoto: async (f) => { const file = f.f.files[0]; if (!file) return; run(async () => api('POST', `/api/team/photo/${f.dataset.id}`, { data: await shrinkImage(file) }), 'تغيّرت الصورة.'); },
-  vrFilter: (f) => { S.vr = { ...S.vr, species: f.species.value, q: f.q.value.trim(), status: f.status?.value || '' }; S.vrEdit = null; route(); },
-  vrSave: (f) => { const b = { kind: f.dataset.kind, species: [...f.querySelectorAll('[name=sp]:checked')].map((x) => x.value).join(','), approve: f.approve.checked };
-    for (const el of f.elements) if (el.name && !['sp', 'approve'].includes(el.name)) b[el.name] = el.value;
-    run(async () => { await api('POST', f.dataset.id ? `/api/vetref/${f.dataset.id}` : '/api/vetref', b); S.vrEdit = null; }, b.approve ? 'حُفظ واعتُمد.' : 'حُفظ مسودة.'); },
-  vrImport: (f) => run(async () => { const r = await api('POST', '/api/vetref/import', { csv: f.csv.value }); toast(`أُضيف ${r.added}، وحُدّث ${r.updated}${r.errors.length ? `، وأخطاء: ${r.errors.join(' | ')}` : ''}`, !!r.errors.length); }),
-  vrReviewers: (f) => run(() => api('POST', '/api/vetref/reviewers', { ids: f.ids.value }), 'حُفظ المراجعون.'),
   bookNew: (f) => run(() => api('POST', '/api/bookings', { ...bookBody(f), seller_name: f.seller_name.value, phone: f.phone.value, ...(f.dataset.staff && f.seller_id.value ? { seller_id: +f.seller_id.value } : {}) }), 'أُرسل الحجز. سيتصل بك فريق البيزار.', () => route()),
   bookEdit: (f) => run(() => api('POST', `/api/bookings/${f.dataset.id}`, { ...bookBody(f), seller_name: f.seller_name.value, phone: f.phone.value, seller_id: f.seller_id.value ? +f.seller_id.value : null,
     status: f.status.value, assessor_id: f.assessor_id.value ? +f.assessor_id.value : null, sale_date: f.sale_date.value, cancel_reason: f.cancel_reason.value, staff_note: f.staff_note.value }), 'حُفظ الحجز.', () => route()),
@@ -3586,10 +3540,6 @@ const ACTS = {
   teamOpen: (k) => { if (!$('#bzc')) return toast('الفريق غير متاح الآن.', true); chatOpen(true, k); },
   teamToggle: (on) => run(() => api('POST', '/api/team/toggle', { on: on === '1' }), 'تم.'),
   teamPhotoReset: (k) => run(() => api('POST', `/api/team/photo/${k}`, { reset: true }), 'رجعت الصورة الأصلية.'),
-  vrKind: (k) => { S.vr = { ...(S.vr || {}), kind: k }; S.vrEdit = null; route(); },
-  vrEdit: (id) => { S.vrEdit = id === 'new' ? 'new' : id ? +id : null; route(); },
-  vrApprove: (id) => run(() => api('POST', `/api/vetref/${id}/approve`), 'اعتُمد.'),
-  vrDel: (id) => { if (confirm('حذف هذا المدخل نهائيًا؟')) run(() => api('POST', `/api/vetref/${id}/delete`), 'حُذف.'); },
   bookCancel: (id) => confirm('تلغي هذا الحجز؟') && run(() => api('POST', `/api/bookings/${id}/cancel`), 'أُلغي الحجز.', () => route()),
   bookDel: (id) => confirm('حذف الحجز نهائيًا؟ العرض الذي نشأ منه، إن وُجد، يبقى.') && run(() => api('POST', `/api/bookings/${id}/delete`), 'حُذف الحجز.', () => route()),
   asDel: (id) => confirm('حذف المقيّم نهائيًا؟ حجوزاته التي لم تُقيَّم تعود إلى «تم الاتصال».') && run(() => api('POST', `/api/assessors/${id}/delete`), 'حُذف المقيّم.', () => route()),
