@@ -24,6 +24,7 @@ import * as GD from './groupdeals.js';
 import * as EX from './extras.js';
 import * as PH from './pharmacy.js';
 import * as TEAM from './team.js';
+import * as VR from './vetref.js';
 import * as LP from './livepush.js';
 import { xfileSlot, addXFile, listXFiles, xfileForServe, removeXFile } from './xfiles.js';
 import * as CR from './credit.js';
@@ -488,6 +489,13 @@ export function createApp(db, { clock = () => Date.now(), uploads = process.env.
     ['POST', /^\/api\/calendar\/entries\/(\d+)$/, ({ user, m, b, now }) => EX.saveEntry(db, user, +m[1], b, now)],
     ['POST', /^\/api\/calendar\/entries\/(\d+)\/delete$/, ({ user, m, now }) => EX.deleteEntry(db, user, +m[1], now)],
     // الصيدليات البيطرية والزراعية
+    ['GET', /^\/api\/vetref$/, ({ user, url }) => ({ ...VR.list(db, user, Object.fromEntries(url.searchParams)), species: VR.SPECIES, kinds: VR.KINDS, reviewers: user?.role === 'admin' ? VR.reviewerList(db) : undefined })],
+    ['POST', /^\/api\/vetref$/, ({ user, b, now }) => VR.save(db, user, null, b, now)],
+    ['POST', /^\/api\/vetref\/import$/, ({ user, b, now }) => VR.importCsv(db, user, b.csv, now)],
+    ['POST', /^\/api\/vetref\/reviewers$/, ({ user, b, now }) => VR.setReviewers(db, user, b.ids, now)],
+    ['POST', /^\/api\/vetref\/(\d+)$/, ({ user, m, b, now }) => VR.save(db, user, +m[1], b, now)],
+    ['POST', /^\/api\/vetref\/(\d+)\/approve$/, ({ user, m, now }) => VR.approve(db, user, +m[1], now)],
+    ['POST', /^\/api\/vetref\/(\d+)\/delete$/, ({ user, m, now }) => VR.remove(db, user, +m[1], now)],
     ['GET', /^\/api\/team$/, ({ user, now }) => ({ members: TEAM.members(db), ready: !!teamCfg.key && TEAM.enabled(db), on: TEAM.enabled(db), voice: tts.enabled ? { provider: tts.provider } : null,
       stats: ['admin', 'ops'].includes(user?.role) ? TEAM.stats(db, user, now) : null })],
     ['POST', /^\/api\/team\/toggle$/, ({ user, b, now }) => TEAM.setEnabled(db, user, !!b.on, now)],
@@ -730,7 +738,7 @@ export function createApp(db, { clock = () => Date.now(), uploads = process.env.
           const m = re.exec(url.pathname);
           if (!m || method !== req.method) continue;
           const user = currentUser(req);
-          const b = req.method === 'POST' ? await body(req, url.pathname.startsWith('/api/team/') ? 3_000_000 : 64_000) : {};
+          const b = req.method === 'POST' ? await body(req, url.pathname.startsWith('/api/team/') || url.pathname === '/api/vetref/import' ? 3_000_000 : 64_000) : {};
           const data = await handler({ req, res, url, m, b, user, now });
           res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
           return res.end(JSON.stringify({ ok: true, now, data: data ?? null }));
